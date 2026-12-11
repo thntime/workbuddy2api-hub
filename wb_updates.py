@@ -76,15 +76,20 @@ POLL_SECONDS = 300
 
 # 只认 vX.Y.Z 这种能排序的稳定版本号。带后缀的（-rc1）、日期 tag、移动分支名
 # 一律跳过：猜一个顺序比不报更糟。
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 
 
 def parse_version(text):
-    """vX.Y.Z / X.Y.Z -> (major, minor, patch)；其它一律 None。"""
+    """vX.Y.Z / X.Y.Z / vX.Y.Z.W -> 版本元组；其它一律 None。
+
+    第四段可省略：v2.5.3 -> (2, 5, 3)，v2.5.3.1 -> (2, 5, 3, 1)。元组长度不同
+    也能正确比较（Python 逐位比较，同前缀下短的小于长的），所以「上游 v2.5.4」
+    与「自建发行版 v2.5.3.1」之间的先后关系自然成立。
+    """
     match = VERSION_RE.match(str(text or "").strip())
     if not match:
         return None
-    return tuple(int(part) for part in match.groups())
+    return tuple(int(part) for part in match.groups() if part is not None)
 
 
 def is_newer(candidate, current):
@@ -108,8 +113,8 @@ def safe_url(value):
 def pick_latest(releases, current_version):
     """从一份 releases 文档里挑出最新的稳定版，没有就返回 None。
 
-    草稿与预发布跳过；tag 不是纯 vX.Y.Z 的跳过；取版本号最大的那个而不是列表
-    里第一个——重新发布的旧 tag 不能靠排序取胜。
+    草稿与预发布跳过；tag 不是 vX.Y.Z 或 vX.Y.Z.W 的跳过；取版本号最大的那个
+    而不是列表里第一个——重新发布的旧 tag 不能靠排序取胜。
     """
     best = None
     for entry in releases if isinstance(releases, list) else []:
@@ -125,7 +130,7 @@ def pick_latest(releases, current_version):
     if best is None:
         return None
     version, entry = best
-    text = "%d.%d.%d" % version
+    text = ".".join(str(part) for part in version)
     return {
         "version": text,
         "tag": str(entry.get("tag_name") or "").strip()[:64],

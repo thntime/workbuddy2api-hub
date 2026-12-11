@@ -263,8 +263,14 @@ class VersionComparisonTests(unittest.TestCase):
         self.assertEqual(wb_updates.parse_version("1.2.3"), (1, 2, 3))
         self.assertEqual(wb_updates.parse_version(" v10.0.4 "), (10, 0, 4))
 
+    def test_four_part_version_keeps_its_own_segment(self):
+        """自建发行版用 vA.B.C.D：上游 A.B.C 不动时靠 D 递增。"""
+        self.assertEqual(wb_updates.parse_version("v2.5.3.1"), (2, 5, 3, 1))
+        self.assertEqual(wb_updates.parse_version("2.5.3.0"), (2, 5, 3, 0))
+
     def test_unorderable_tags_are_rejected(self):
-        for tag in ("v1.2", "v1.2.3.4", "v1.2.3-rc1", "nightly", "", None, "v1.x.3"):
+        for tag in ("v1.2", "v1.2.3-rc1", "v1.2.3.4.5", "nightly", "", None,
+                    "v1.x.3"):
             self.assertIsNone(wb_updates.parse_version(tag), tag)
 
     def test_is_newer_orders_three_parts(self):
@@ -274,6 +280,15 @@ class VersionComparisonTests(unittest.TestCase):
         self.assertFalse(wb_updates.is_newer("1.6.17", "1.6.17"))
         self.assertFalse(wb_updates.is_newer("1.6.16", "1.6.17"))
         self.assertFalse(wb_updates.is_newer("garbage", "1.6.17"))
+
+    def test_is_newer_orders_mixed_three_and_four_parts(self):
+        """三段与四段混排：同前缀下纯上游版本早于自建发行版。"""
+        self.assertTrue(wb_updates.is_newer("2.5.3.0", "2.5.3"))
+        self.assertTrue(wb_updates.is_newer("2.5.3.1", "2.5.3.0"))
+        self.assertTrue(wb_updates.is_newer("2.5.4", "2.5.3.1"))
+        self.assertTrue(wb_updates.is_newer("2.5.4.0", "2.5.4"))
+        self.assertFalse(wb_updates.is_newer("2.5.3", "2.5.3.0"))
+        self.assertFalse(wb_updates.is_newer("2.5.3.1", "2.5.3.1"))
 
 
 class ReleasePickingTests(unittest.TestCase):

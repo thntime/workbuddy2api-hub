@@ -18,7 +18,7 @@ import sys
 from wb_update_portable import (UpdateError, _write_status, keep_backups_setting,
                                 recover_incomplete, run_rollback, run_update)
 
-TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 ACTIONS = ("install", "rollback")
 
 
@@ -92,7 +92,9 @@ def main(argv=None):
             if not tag:
                 tag = "v" + version
         match = TAG_RE.fullmatch(tag)
-        if not match or version != "%d.%d.%d" % tuple(int(x) for x in match.groups()):
+        parts = ([int(x) for x in match.groups() if x is not None]
+                 if match else [])
+        if not match or version != ".".join(str(x) for x in parts):
             raise UpdateError("更新请求版本无效")
         root = str(payload.get("root") or "").strip() or os.getcwd()
         if not os.path.isdir(root) or not os.path.isfile(

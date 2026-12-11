@@ -101,6 +101,12 @@ class ChecksumTests(unittest.TestCase):
     def test_default_repository_is_the_migrated_repository(self):
         self.assertEqual(U.REPO_DEFAULT, "thntime/workbuddy2api-hub")
 
+    def test_four_part_tag_is_accepted(self):
+        """自建发行版用 vA.B.C.D；第四段不能把 tag 判成非法。"""
+        self.assertEqual(U._version_tuple("v2.5.3.1"), (2, 5, 3, 1))
+        self.assertEqual(U._version_tuple("v2.5.3.0"), (2, 5, 3, 0))
+        self.assertIsNone(U._version_tuple("v2.5.3.1.2"))
+
     def test_parse_checksums(self):
         text = "%s  workbuddy2api-hub-v2.0.0.zip\n%s *other.ipk\n" % ("a" * 64, "b" * 64)
         parsed = U.parse_checksums(text)

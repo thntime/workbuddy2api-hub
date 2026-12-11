@@ -48,7 +48,7 @@ INVENTORY_FILE = os.path.join(REQUEST_DIR, "backups.json")
 BACKUP_META = "backup-meta.json"
 DEFAULT_KEEP_BACKUPS = 1
 MAX_KEEP_BACKUPS = 3
-VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 CHECKSUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
 MANIFEST_LIMIT = 1024 * 1024
@@ -87,7 +87,7 @@ def _version_tuple(tag):
     match = VERSION_RE.fullmatch(str(tag or ""))
     if not match:
         return None
-    return tuple(int(value) for value in match.groups())
+    return tuple(int(value) for value in match.groups() if value is not None)
 
 
 def _wbproxy_ids():
@@ -178,7 +178,7 @@ def _read_request():
     tag = payload.get("tag")
     version = payload.get("version")
     parsed = _version_tuple(tag)
-    if parsed is None or version != "%d.%d.%d" % parsed:
+    if parsed is None or version != ".".join(str(x) for x in parsed):
         raise UpdateError("更新请求版本无效")
     return {"action": action, "tag": tag, "version": version}
 

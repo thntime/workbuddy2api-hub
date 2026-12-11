@@ -34,7 +34,7 @@ BACKUP_PREFIX = "backup-"
 #: exists so a rollback that ends in a gateway that will not start can be undone
 #: without re-downloading anything.
 SAFETY_DIR = ".rollback-safety"
-TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 ACTIVE_STATES = frozenset((
     "queued", "downloading", "verifying", "backing_up", "stopping",
     "applying", "restoring", "restarting", "checking", "rolling_back",
@@ -463,7 +463,7 @@ def backup_complete(backup, dir_version=None):
                 return False, "备份缺少文件 %s" % rel
         except OSError:
             return False, "备份缺少文件 %s" % rel
-    if not re.fullmatch(r"\d+\.\d+\.\d+", backup_version(backup)):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", backup_version(backup)):
         return False, "备份里的 wb_proxy.py 没有可识别的版本"
     # A profile-filtered backup manages fewer files than the manifest lists,
     # so the recorded set wins when the backup has one (#573).
@@ -515,7 +515,7 @@ def list_backups(root):
         if not os.path.isdir(path):
             continue
         dir_version = name[len(BACKUP_PREFIX):]
-        if not re.fullmatch(r"\d+\.\d+\.\d+", dir_version):
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", dir_version):
             continue
         ok, reason = backup_complete(path, dir_version)
         meta = read_backup_meta(path) or ("", [], [])
@@ -701,7 +701,9 @@ def _header_version(headers):
 
 def _version_tuple(tag):
     match = TAG_RE.fullmatch(str(tag or "").strip())
-    return tuple(int(x) for x in match.groups()) if match else None
+    if not match:
+        return None
+    return tuple(int(x) for x in match.groups() if x is not None)
 
 
 def _spawn_helper(cmd, version, failure):
@@ -735,7 +737,7 @@ def request_install(tag, current_version, port=8788, lan=False, repo=None):
     state = status()
     if state.get("state") in ACTIVE_STATES:
         raise UpdateError("已有更新任务正在运行")
-    version = "%d.%d.%d" % target
+    version = ".".join(str(part) for part in target)
     _write_status("queued", version, "更新任务已排队")
     helper = os.path.join(app_root(), HELPER_NAME)
     cmd = [sys.executable, helper, "--action", "install",
@@ -755,7 +757,7 @@ def request_rollback(version, current_version, port=8788, lan=False):
     target = _version_tuple("v" + str(version or "").strip().lstrip("v"))
     if target is None:
         raise UpdateError("回退目标版本无效")
-    resolved = "%d.%d.%d" % target
+    resolved = ".".join(str(part) for part in target)
     current = _version_tuple("v" + str(current_version or "").strip().lstrip("v"))
     if current is not None and target == current:
         raise UpdateError("回退目标与当前版本相同")

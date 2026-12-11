@@ -26,8 +26,9 @@ BACKUPS_FILE = os.path.join(REQUEST_DIR, "backups.json")
 PATH_UNIT_FILE = "/etc/systemd/system/workbuddy2api-hub-updater.path"
 ENABLED_UNIT_LINK = ("/etc/systemd/system/multi-user.target.wants/"
                      "workbuddy2api-hub-updater.path")
-TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
-VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+# 第四段可省略：上游用 v2.5.3，自建发行版用 v2.5.3.1（d 段在上游 a.b.c 变动时归零）。
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
+VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 ACTIVE_STATES = frozenset((
     "queued", "downloading", "verifying", "backing_up", "stopping",
     "applying", "restoring", "restarting", "checking", "rolling_back",
@@ -79,7 +80,9 @@ def install_enabled():
 
 def _version_tuple(tag):
     match = TAG_RE.fullmatch(str(tag or "").strip())
-    return tuple(int(value) for value in match.groups()) if match else None
+    if not match:
+        return None
+    return tuple(int(value) for value in match.groups() if value is not None)
 
 
 def _read_root_status():
@@ -307,7 +310,7 @@ def request_install(tag, current_version, port=8788, lan=False, repo=None):
     if existing.get("state") in ACTIVE_STATES or os.path.exists(REQUEST_FILE):
         raise UpdateRequestError("已有更新任务正在运行")
 
-    version = "%d.%d.%d" % target
+    version = ".".join(str(part) for part in target)
     fields = _request_fields(version, port)
     fields["action"] = "install"
     fields["tag"] = tag
@@ -331,7 +334,8 @@ def request_rollback(version, current_version, port=8788, lan=False):
     match = VERSION_RE.fullmatch(target)
     if not match:
         raise UpdateRequestError("回退目标版本无效")
-    target = "%d.%d.%d" % tuple(int(part) for part in match.groups())
+    target = ".".join(str(int(part)) for part in match.groups()
+                      if part is not None)
     current = str(current_version or "").strip().lstrip("v")
     if target == current:
         raise UpdateRequestError("回退目标与当前版本相同")

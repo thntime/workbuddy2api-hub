@@ -76,6 +76,12 @@ class VersionAndPathTests(unittest.TestCase):
         for value in ("1.7.13", "v1.7", "v1.7.13-rc1", "../v1.7.13"):
             self.assertIsNone(wb_systemd_updater._version_tuple(value), value)
 
+    def test_four_part_tag_is_accepted(self):
+        """自建发行版用 vA.B.C.D；执行器也要认，否则请求会被判无效。"""
+        self.assertEqual(wb_systemd_updater._version_tuple("v2.5.3.1"),
+                         (2, 5, 3, 1))
+        self.assertIsNone(wb_systemd_updater._version_tuple("v2.5.3.1.2"))
+
     def test_package_paths_reject_traversal_and_windows_separators(self):
         for value in ("../etc/passwd", "/etc/passwd", "ops\\update.py", "a/../../b"):
             self.assertFalse(wb_systemd_updater._safe_relative(value), value)
