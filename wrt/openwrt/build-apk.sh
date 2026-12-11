@@ -27,7 +27,7 @@ usage() {
                                   [--with-bridge | --bridge-bin <目录>]
 
   --with-bridge    用 Go 交叉编译 linux/amd64、linux/arm64、linux/arm(GOARM=7)
-                   并放进包内；需要 Go 1.24+ 与 tools/wb-tls-bridge。
+                   并放进包内；需要 Go 1.25+ 与 tools/wb-tls-bridge。
   --bridge-bin <目录>
                    直接复用目录下三个约定文件名的桥二进制，不重新编译。
   -h, --help       显示本帮助
@@ -108,7 +108,7 @@ prepare_bridge_bins() {
 	mkdir -p "$_out"
 	if [ "$BRIDGE_MODE" = build ]; then
 		command -v go >/dev/null 2>&1 || {
-			echo "错误: --with-bridge 需要 Go 1.24+（PATH 里找不到 go）" >&2; exit 1; }
+			echo "错误: --with-bridge 需要 Go 1.25+（PATH 里找不到 go）" >&2; exit 1; }
 		[ -f "$BRIDGE_SRC/go.mod" ] && [ -f "$BRIDGE_SRC/main.go" ] || {
 			echo "错误: 找不到桥源码 $BRIDGE_SRC" >&2; exit 1; }
 		echo "    交叉编译 Go/uTLS bridge（linux/amd64、linux/arm64、linux/arm GOARM=7）"

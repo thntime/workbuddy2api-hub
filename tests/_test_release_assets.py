@@ -876,7 +876,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_bridge_binaries_are_cross_built_from_source_on_pinned_go(self):
         bridge = workflow_jobs(self.text)["tls-bridge"]
-        self.assertIn("go-version: \"1.24.0\"", bridge)
+        self.assertIn("go-version: \"1.25.0\"", bridge)
         self.assertIn("GOTOOLCHAIN: local", bridge)
         self.assertIn("working-directory: tools/wb-tls-bridge", bridge)
         self.assertIn("GOOS: ${{ matrix.goos }}", bridge)

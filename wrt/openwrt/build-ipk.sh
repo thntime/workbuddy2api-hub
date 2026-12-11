@@ -18,7 +18,7 @@
 #   私有源」这类场景用。
 #
 # 依赖：基础包只需要 POSIX sh + python3（只用标准库）。可选桥构建还需要 Go
-#   1.24+；--bridge-bin 则可直接复用别处构建好的三个固定命名文件。
+#   1.25+；--bridge-bin 则可直接复用别处构建好的三个固定命名文件。
 #   不需要 OpenWrt SDK，不需要 ar/tar/gzip；路由器（busybox ash）或任意
 #   Linux/macOS 上都能直接跑。Windows 上要先有 POSIX sh（WSL / Git Bash）。
 #
@@ -52,7 +52,7 @@ usage() {
                    默认纯脚本包用 all 即可；带桥的 all 包只含三个 Linux 目标。
   --app-src <目录> 含 wb_*.py + dashboard.html 的目录（可选，默认本仓库检出）。
   --with-bridge    用 Go 交叉编译 linux/amd64、linux/arm64、linux/arm(GOARM=7)
-                   并放入包内；需要 Go 1.24+ 与 tools/wb-tls-bridge。
+                   并放入包内；需要 Go 1.25+ 与 tools/wb-tls-bridge。
   --bridge-bin <目录>
                    不重新编译，直接装入该目录下三个约定文件名的桥二进制。
   -h, --help       显示本帮助
@@ -230,7 +230,7 @@ prepare_bridge_bins() {
 	mkdir -p "$_out"
 	if [ "$BRIDGE_MODE" = build ]; then
 		command -v go >/dev/null 2>&1 || {
-			echo "错误: --with-bridge 需要 Go 1.24+（PATH 里找不到 go）" >&2; exit 1; }
+			echo "错误: --with-bridge 需要 Go 1.25+（PATH 里找不到 go）" >&2; exit 1; }
 		[ -f "$BRIDGE_SRC/go.mod" ] && [ -f "$BRIDGE_SRC/main.go" ] || {
 			echo "错误: 找不到桥源码 $BRIDGE_SRC" >&2; exit 1; }
 		echo "    交叉编译 Go/uTLS bridge（linux/amd64、linux/arm64、linux/arm GOARM=7）"

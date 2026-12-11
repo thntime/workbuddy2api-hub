@@ -1,5 +1,5 @@
 # Stage 1: Build the local Go/uTLS ClientHello bridge
-FROM golang:1.24-alpine AS tls-bridge
+FROM golang:1.25-alpine AS tls-bridge
 WORKDIR /src
 COPY tools/wb-tls-bridge/go.mod tools/wb-tls-bridge/go.sum* tools/wb-tls-bridge/main.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /wb-tls-bridge .
