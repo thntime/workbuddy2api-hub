@@ -18,7 +18,7 @@
 This project is for protocol research and personal use only. Use the official client whenever possible, do not log in with your primary account, do not share accounts, and do not use this for commercial resale.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.5.3-2496ED?style=flat-square" alt="Version 2.5.3"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.5.3.1-2496ED?style=flat-square" alt="Version 2.5.3.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -43,7 +43,7 @@ This project is for protocol research and personal use only. Use the official cl
 
 ## Sponsors
 
-> Want to be listed here? Contact [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)
+> This is a private personal fork; the sponsor list is kept from upstream for reference.
 
 <table>
 <tr>
@@ -71,14 +71,13 @@ This project is for protocol research and personal use only. Use the official cl
 
 Prebuilt multi-arch images are published on GHCR, so no local build is needed.
 
-**Option 1: One-Line Script (Recommended)**
+**Option 1: One-Line Script**
+
+> This repository is private, so anonymous `raw.githubusercontent.com` URLs return nothing. Clone it first and run the script locally.
 
 ```bash
-# Official GitHub source:
-curl -fsSL https://raw.githubusercontent.com/niyouqianma/workbuddy2api-hub/main/quick-deploy.sh | bash
-
-# Mainland China / NAS mirror:
-curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/niyouqianma/workbuddy2api-hub/main/quick-deploy.sh | sudo bash
+git clone https://github.com/thntime/workbuddy2api-hub.git
+bash workbuddy2api-hub/quick-deploy.sh
 ```
 
 > For public-facing setups or reverse proxies, pass `WB_DEPLOY_MODE=public` before `bash` and terminate TLS with Nginx, Caddy, or Cloudflare Tunnel.
@@ -88,7 +87,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/niyouqianma/wo
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/niyouqianma/workbuddy2api-hub:latest
+    image: ghcr.io/thntime/workbuddy2api-hub:latest
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -322,11 +321,3 @@ Thanks to everyone who contributed PRs, bug reports, and real-world test samples
 ## 9. Disclaimer
 
 This project is provided strictly for protocol research and personal development testing, with no commercial service or uptime guarantee. Any account risk, rate limiting, or ban resulting from using an unofficial client is solely the user's responsibility. Please use the official client first.
-
-## Star History
-
-<p align="center">
-  <a href="https://star-history.com/#niyouqianma/workbuddy2api-hub&Date">
-    <img src="https://api.star-history.com/svg?repos=niyouqianma/workbuddy2api-hub&type=Date" alt="Star History Chart" width="760">
-  </a>
-</p>

@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.5.3-2496ED?style=flat-square" alt="Version 2.5.3"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.5.3.1-2496ED?style=flat-square" alt="Version 2.5.3.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -47,7 +47,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ## 💖 赞助商
 
-> 想出现在这里？联系 [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)
+> 本仓库为私有自用分支，赞助商列表沿用上游记录，仅供参考。
 
 <table>
 <tr>
@@ -76,14 +76,13 @@ This project is for protocol research and personal use only. Prefer the official
 
 预编译多架构镜像发布在 GHCR，无需本地构建：
 
-**方式一：一键脚本（推荐）**
+**方式一：一键脚本**
+
+> 本仓库是私有仓库，`raw.githubusercontent.com` 的匿名地址读不到内容，请先 clone 再本地执行。
 
 ```bash
-# 官方源（直连 GitHub 环境）：
-curl -fsSL https://raw.githubusercontent.com/niyouqianma/workbuddy2api-hub/main/quick-deploy.sh | bash
-
-# 国内网络 / NAS 加速：
-curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/niyouqianma/workbuddy2api-hub/main/quick-deploy.sh | sudo bash
+git clone https://github.com/thntime/workbuddy2api-hub.git
+bash workbuddy2api-hub/quick-deploy.sh
 ```
 
 > 公网部署或配合反向代理：在管道前指定 `WB_DEPLOY_MODE=public bash`，并搭配 Nginx / Caddy / Cloudflare Tunnel 配置 TLS。
@@ -93,7 +92,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/niyouqianma/wo
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/niyouqianma/workbuddy2api-hub:latest
+    image: ghcr.io/thntime/workbuddy2api-hub:latest
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -341,11 +340,3 @@ python tests/run_all.py realm      # 只跑名字里含 realm 的
 ## 九、免责声明 (Disclaimer)
 
 本项目仅用于协议学习与个人开发测试，不提供任何商业服务或可用性担保。因使用非官方客户端产生的账号风控、限制或封禁由使用者自行承担，请优先使用官方客户端。
-
-## ⭐ Star 趋势
-
-<p align="center">
-  <a href="https://star-history.com/#niyouqianma/workbuddy2api-hub&Date">
-    <img src="https://api.star-history.com/svg?repos=niyouqianma/workbuddy2api-hub&type=Date" alt="Star History Chart" width="760">
-  </a>
-</p>

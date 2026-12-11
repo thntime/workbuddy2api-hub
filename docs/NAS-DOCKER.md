@@ -2,7 +2,7 @@
 
 针对群晖 Synology（DSM 7.2+ Container Manager）、威联通 QNAP、飞牛 fnOS、绿联等 NAS 设备，推荐使用官方发布的多架构 Docker 镜像，而不单独维护 `.spk` 原生套件：
 
-- **镜像地址**：`ghcr.io/niyouqianma/workbuddy2api-hub:latest`（也提供固定版本标签，如 `:v2.5.3`）
+- **镜像地址**：`ghcr.io/thntime/workbuddy2api-hub:latest`（也提供固定版本标签，如 `:v2.5.3`）
 - **支持架构**：`linux/amd64`（Intel / AMD x86 NAS）与 `linux/arm64`（Arm64 NAS，镜像内已预编译 Go/uTLS 客户端指纹桥，开箱即用，无需宿主机安装 Go/Node）
 - **数据完全持久化**：所有账号凭证、配置与用量统计都存放在挂载卷 `/app/accounts` 与 `/app/usage` 中，后续拉取新版镜像重建容器**不会丢失任何数据**。
 
@@ -21,7 +21,7 @@
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/niyouqianma/workbuddy2api-hub:latest
+    image: ghcr.io/thntime/workbuddy2api-hub:latest
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -58,7 +58,7 @@ services:
   docker compose pull && docker compose up -d
   ```
 - **Container Manager 图形界面**：
-  - 在 **映像** 中对 `ghcr.io/niyouqianma/workbuddy2api-hub:latest` 点击 **更新 / 重新拉取**；
+  - 在 **映像** 中对 `ghcr.io/thntime/workbuddy2api-hub:latest` 点击 **更新 / 重新拉取**；
   - 回到 **项目 → `workbuddy2api` → 操作 → 重建 / 清理并重启**。
 
 > 国内 NAS 网络拉取 GHCR 较慢时，可在 DSM Docker 注册表或镜像加速配置中添加可用镜像代理（或通过梯子代理拉取镜像）。

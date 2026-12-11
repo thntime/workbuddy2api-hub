@@ -3,7 +3,9 @@
 # WorkBuddy2API-Hub 一键安装与快速更新脚本
 # 支持系统: Linux, macOS, NAS (fnOS / 群晖 / 威联通 / Unraid 等)
 # 用法:
-#   首次部署: curl -fsSL https://raw.githubusercontent.com/niyouqianma/workbuddy2api-hub/main/quick-deploy.sh | bash
+#   首次部署: 本仓库为私有仓库，raw 地址匿名不可读，请先 clone 再本地执行:
+#             git clone https://github.com/thntime/workbuddy2api-hub.git
+#             bash workbuddy2api-hub/quick-deploy.sh
 #   快速更新: 再次运行相同的命令即可完成平滑无感升级（账号配置绝不丢失）
 #   部署模式: WB_DEPLOY_MODE=local|lan|public（默认 lan）
 #             local/public 只把 8788 绑到 127.0.0.1，公网机请再套 Nginx/Caddy/Tunnel
@@ -84,7 +86,7 @@ else
     cat > docker-compose.yml << EOF
 services:
   wb-proxy:
-    image: ghcr.io/niyouqianma/workbuddy2api-hub:latest
+    image: ghcr.io/thntime/workbuddy2api-hub:latest
     container_name: wb-proxy
     restart: unless-stopped
     ports:
