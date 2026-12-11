@@ -252,19 +252,27 @@ try:
 
     print("[5] 缓存没重建：tag 稳定，同一个 tag 一直命中 304（省流量的主体）")
     for path in COVERED:
-        _s, headers, first = poll(path)
-        tag = etag_of(headers)
-        if not is_strong_tag(tag):
-            # 刚重建的那一轮可能不发 tag，重取一次再断言。
+        # 一轮 5 个请求必须在同一份缓存期内跑完才有意义。慢机器（CI 的
+        # windows 腿）上整轮可能超过 WB_STATS_TTL，缓存到期重建会让窗口边界
+        # 漂移、body 跟着变——那是「缓存到期」而不是「同一份缓存期不稳定」。
+        # 所以用 ETag 有没有变来判断是否重建过：变了就换一份新基准重来，最多
+        # 三轮；三轮都拿不到稳定的一对，才说明真有不确定性。
+        for _round in range(3):
             _s, headers, first = poll(path)
             tag = etag_of(headers)
-        hits = []
-        for _ in range(3):
-            status, _h, body = poll(path, {"If-None-Match": tag})
-            hits.append((status, len(body)))
+            if not is_strong_tag(tag):
+                # 刚重建的那一轮可能不发 tag，重取一次再断言。
+                _s, headers, first = poll(path)
+                tag = etag_of(headers)
+            hits = []
+            for _ in range(3):
+                status, _h, body = poll(path, {"If-None-Match": tag})
+                hits.append((status, len(body)))
+            status, headers2, again = poll(path)
+            if etag_of(headers2) == tag:
+                break
         check("%s 连续三次条件请求都是 304 且 0 字节" % path,
               all(s == 304 and n == 0 for s, n in hits), hits)
-        status, headers2, again = poll(path)
         check("%s 同一份缓存期间两次 200 逐字节一致、tag 不变" % path,
               status == 200 and again == first and etag_of(headers2) == tag,
               "%s / %d vs %d bytes" % (status, len(again), len(first)))
