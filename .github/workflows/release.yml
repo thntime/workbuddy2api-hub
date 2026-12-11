@@ -45,6 +45,10 @@ on:
 
 permissions:
   contents: write
+  # 矩阵 gate 要用 GITHUB_TOKEN 调 GET /actions/workflows 与 /actions/runs。
+  # 显式声明 permissions 时未列出的权限一律为 none，私有仓库缺这一条会直接 403
+  # （上游是公开仓库，同一份文件在那边可降级读取，问题到私有化后才暴露）。
+  actions: read
 
 # A release must not be built twice at once, and an in-flight run is worth
 # finishing (it is about to upload assets), so unlike tests.yml this one does
