@@ -20488,6 +20488,32 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
                                      allowed=allowed_accounts)
         return texts.count_ready(realm, model=target_model)
 
+    def _scope_waiting_on_model(target_model):
+        """本次请求能用的号，是不是全都只差 `target_model` 的上游窗口。
+
+        与 realm_model_throttled() 的唯一区别是范围：那个看整个 realm，这里看
+        这次请求的候选（realm + 启用 + 有凭证 + Key 白名单）。Key 只绑几个号
+        时，池子里别的号还好着，全池口径会判成「没限流」，于是整条降级链被
+        跳过、请求直接 429 去等窗口——2026-12-14 线上实例：Key 绑的 3 个号全
+        在 flash 窗口里，池里另 4 个号正常，flash 请求全部失败，而 flash-sg
+        一次都没被尝试过。
+
+        报错那条路（no usable account 的 429）用的就是同一份「按 Key 过滤后的
+        candidates」口径，两处必须一致，否则同一个事实在派发和降级里给出相反
+        的结论。
+        """
+        if not target_model or texts is None:
+            return False
+        try:
+            pool_accounts = texts.accounts()
+        except Exception:
+            return False
+        scope = [a for a in pool_accounts
+                 if a.realm == realm and a.enabled and a.access_token
+                 and (allowed_accounts is None or a.uid in allowed_accounts)]
+        return bool(scope) and all(
+            a.blocked_by_model_cooldown(target_model) for a in scope)
+
     def _pick_fallback_model(current_model, visited_set):
         if not fb_enabled:
             return ""
@@ -21324,7 +21350,11 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
             and not last_403_detail
             and (saw_6004
                  or (last_429 is not None and rate_limit_is_cap(last_429_detail))
-                 or (last_error is None and realm_model_throttled(realm, model)[0]))
+                 # 全池口径与「这个 Key 能用的号」口径都要认：Key 只绑几个号
+                 # 时，前者会说「别的号还能跑」，于是整条降级链被跳过。
+                 or (last_error is None
+                     and (_scope_waiting_on_model(model)
+                          or realm_model_throttled(realm, model)[0])))
         )
         next_model = _pick_fallback_model(model, visited_models) if can_fallback else ""
         if not next_model:

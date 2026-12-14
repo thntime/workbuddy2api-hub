@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 
@@ -221,6 +222,53 @@ class OpenUpstreamFallbackTests(unittest.TestCase):
                 target_realm="intl",
             )
         self.assertEqual(tried_models, ["deepseek-v4.1-flash-sg"])
+
+    def test_falls_back_when_key_scoped_accounts_all_wait_on_the_model(self):
+        """Key 能用的号全在这个模型的窗口里、池子别的号还好着 —— 仍应降级。
+
+        回归：can_fallback 曾经只认 realm_model_throttled（整个 realm），于是
+        「这个 Key 能用的号全满了、池子里还有号能用」被判成没限流，请求直接
+        429 去等窗口，降级链形同不存在。报错那条路用的是按 Key 过滤后的
+        candidates，两条路必须同口径。
+        """
+        wb_settings.set_model_fallback_config(self.tmp.name, {
+            "enabled": True,
+            "auto_chain": False,
+            "chains": {"deepseek-v4.1-flash": ["deepseek-v4.1-flash-sg"]},
+        })
+        waiting = wb_accounts.Account(
+            {"uid": "fb-key-1", "accessToken": "tok-k1", "realm": "intl"})
+        healthy = wb_accounts.Account(
+            {"uid": "fb-key-2", "accessToken": "tok-k2", "realm": "intl"})
+        # 只让 Key 绑的那个号卡在窗口里；另一个号完全健康，因此
+        # realm_model_throttled 会是 False —— 正是漏判的场景。
+        waiting.model_cooldowns["deepseek-v4.1-flash"] = time.time() + 3600
+        P.POOL = _StubPool([waiting, healthy])
+        self.assertFalse(P.realm_model_throttled("intl", "deepseek-v4.1-flash")[0])
+        # 让 intl 的实时目录认得免费 flash：否则 intl_model_alias() 会先把请求
+        # 改写成 -sg，这个用例就测不到「flash 不可用 -> 降级」了。
+        prev_live = P._intl_live_model_ids
+        P._intl_live_model_ids = frozenset(
+            {"deepseek-v4.1-flash", "deepseek-v4.1-flash-sg"})
+        tried_models = []
+
+        def fake_urlopen(req, timeout=None, proxy=None):
+            tried_models.append(json.loads(req.data.decode("utf-8"))["model"])
+            return _DummyResp()
+
+        wb_accounts.urlopen = fake_urlopen
+        try:
+            resp, account, _ = P.open_upstream(
+                {"model": "deepseek-v4.1-flash",
+                 "messages": [{"role": "user", "content": "hi"}]},
+                target_realm="intl",
+                allowed_accounts={"fb-key-1"},
+            )
+        finally:
+            P._intl_live_model_ids = prev_live
+        resp.close()
+        self.assertEqual(tried_models, ["deepseek-v4.1-flash-sg"])
+        self.assertEqual(account.uid, "fb-key-1")
 
 
 if __name__ == "__main__":
