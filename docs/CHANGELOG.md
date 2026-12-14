@@ -1,3 +1,11 @@
+## v2.6.1.1
+
+- **模型 6004 降级链按 API Key 的账号范围判定**：
+  - 修复 Key 只绑定少数账号时的漏判：降级判断原先只看整个 realm（`realm_model_throttled`），池子里别的号还能跑就被判成「没限流」，降级链被整条跳过、请求直接 429 去等上游窗口。
+  - 现在同时认「本次请求的候选账号（realm + 启用 + 有凭证 + Key 白名单）是否全部只差该模型的窗口」，与 `no usable account` 报错所用的 candidates 口径一致，派发与降级不再给出相反结论。
+  - 线上实例（2026-12-14）：某 Key 绑的 3 个号全在 `deepseek-v4.1-flash` 的额度窗口里，池里另 4 个号正常，flash 请求全部 429，而 `deepseek-v4.1-flash-sg` 一次都没被尝试过。
+  - 测试：新增 `test_falls_back_when_key_scoped_accounts_all_wait_on_the_model`（修复前红），全量 383 passed, 0 failed, 0 skipped。
+
 ## v2.6.1
 
 - **纯 Python 标准库 SOCKS5 代理隧道支持**（[#99](https://github.com/niyouqianma/workbuddy2api-hub/issues/99)）：
@@ -1668,4 +1676,3 @@ Windows 便携包补一个可选的前台窗口启动入口：默认仍是静默
 ## v1.4.5
 
 - **GPT 系列流式 Token 与生成速度修复**：忽略中间帧全 0 的 usage 占位，并加入断流 Fallback 估算，修复 `gpt-5.6-luna` / `gpt-6-astra` 等模型输入输出为 0、生成速度缺失的问题。
-
