@@ -3,7 +3,7 @@
 
 只做四件事，测试与推送交给 workflow：
 1. 找出上游最新的稳定 tag（vX.Y.Z，草稿与预发布一律跳过）；
-2. 与本仓库 wb_proxy.py 里的 server_version 比较，判断是否真有新版；
+2. 与本仓库 backend/wb_proxy.py 里的 server_version 比较，判断是否真有新版；
 3. 按固定规则解决合并冲突：冲突块取上游内容，再把「版本号四段式」与
    「仓库/镜像地址保持 thntime」两条本仓库规则重新应用上去；
 4. 把版本号统一成上游的 X.Y.Z 加第四段 0。
@@ -24,6 +24,7 @@ import sys
 
 UPSTREAM_URL = "https://github.com/niyouqianma/workbuddy2api-hub.git"
 STABLE_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+VERSION_FILE = "backend/wb_proxy.py"
 
 # 冲突文件 -> 在该文件的冲突块里，需要把上游的 X.Y.Z 改写成的样子。
 # 键是文件路径，值是按 {ver}（三段版本号）格式化的 (old, new) 规则。
@@ -33,12 +34,14 @@ CONFLICT_RULES = {
          "https://github.com/thntime/workbuddy2api-hub"),
         ("Release-v{ver}-2496ED", "Release-v{ver}.0-2496ED"),
         ('alt="Version {ver}"', 'alt="Version {ver}.0"'),
+        (":v{ver}`", ":v{ver}.0`"),
     ],
     "README_EN.md": [
         ("https://github.com/niyouqianma/workbuddy2api-hub",
          "https://github.com/thntime/workbuddy2api-hub"),
         ("Release-v{ver}-2496ED", "Release-v{ver}.0-2496ED"),
         ('alt="Version {ver}"', 'alt="Version {ver}.0"'),
+        (":v{ver}`", ":v{ver}.0`"),
     ],
     "docs/NAS-DOCKER.md": [
         ("ghcr.io/niyouqianma/workbuddy2api-hub",
@@ -47,12 +50,24 @@ CONFLICT_RULES = {
     ],
     "wrt/openwrt/workbuddy2api/Makefile": [
         ("PKG_VERSION:={ver}", "PKG_VERSION:={ver}.0"),
+        ("PKG_MAINTAINER:=niyouqianma", "PKG_MAINTAINER:=thntime"),
     ],
-    "wb_proxy.py": [
+    "docker-compose.yml": [],
+    "docs/CHANGELOG.md": [],
+    "backend/wb_proxy.py": [
         ('"version": "{ver}",', '"version": "{ver}.0",'),
         ('server_version = "wb-proxy/{ver}"', 'server_version = "wb-proxy/{ver}.0"'),
     ],
+    "backend/wb_updates.py": [
+        ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
+    ],
+    "backend/wb_update_portable.py": [
+        ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
+    ],
 }
+
+# 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
+KEEP_BOTH_FILES = {"docs/CHANGELOG.md"}
 
 BLOCK_RE = re.compile(
     r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n",
@@ -79,10 +94,10 @@ def version_tuple(text):
 
 
 def current_version():
-    text = io.open("wb_proxy.py", encoding="utf-8").read()
+    text = io.open(VERSION_FILE, encoding="utf-8").read()
     match = re.search(r'server_version = "wb-proxy/([^"]+)"', text)
     if not match:
-        raise SystemExit("wb_proxy.py 里读不到 server_version")
+        raise SystemExit("%s 里读不到 server_version" % VERSION_FILE)
     return match.group(1)
 
 
@@ -109,41 +124,64 @@ def replace_exact(text, old, new):
     return re.sub(re.escape(old) + r"(?![\d.])", lambda _match: new, text)
 
 
-def resolve_conflicts(version):
-    """按规则表解决冲突；出现规则表以外的文件直接失败。"""
-    unknown = [
-        path
-        for path in git("diff", "--name-only", "--diff-filter=U").split("\n")
-        if path.strip() and path.strip() not in CONFLICT_RULES
-    ]
+def check_conflict_paths(paths):
+    """规则表以外的冲突路径一律报错。"""
+    unknown = [path for path in paths if path.strip() and path.strip() not in CONFLICT_RULES]
     if unknown:
         raise SystemExit(
             "有规则表以外的冲突文件，需人工处理：" + "、".join(unknown)
         )
 
+
+def ensure_no_unmerged_paths(paths):
+    """合并结束后仍有未合并路径，说明规则表没处理干净。"""
+    remaining = [path for path in paths if path.strip()]
+    if remaining:
+        raise SystemExit(
+            "合并后仍有未合并路径，需人工处理：" + "、".join(remaining)
+        )
+
+
+def resolve_conflict_text(path, text, version):
+    """把一份带冲突标记的文件文本按规则解成合并结果。
+
+    README/README_EN 取上游冲突块后重放本地定制；CHANGELOG 两边条目都留。
+    """
+    applied = [
+        (old.format(ver=version), new.format(ver=version))
+        for old, new in CONFLICT_RULES.get(path, [])
+    ]
+    keep_both = path in KEEP_BOTH_FILES
+
+    def repl(match):
+        ours = match.group(1)
+        theirs = match.group(2)
+        if keep_both:
+            return theirs.rstrip("\n") + "\n\n" + ours.lstrip("\n").rstrip("\n") + "\n"
+        for old, new in applied:
+            theirs = replace_exact(theirs, old, new)
+        return theirs
+
+    out = BLOCK_RE.sub(repl, text)
+    if re.search(r"^(?:<<<<<<<|=======|>>>>>>>)", out, re.M):
+        raise SystemExit("%s 解决后仍有冲突标记" % path)
+    return out
+
+
+def resolve_conflicts(version):
+    """按规则表解决冲突；出现规则表以外的文件直接失败。"""
+    check_conflict_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
+
     resolved = 0
     touched = []
-    for path, rules in CONFLICT_RULES.items():
+    for path in CONFLICT_RULES:
         try:
             text = io.open(path, encoding="utf-8").read()
         except FileNotFoundError:
             continue
         if "<<<<<<<" not in text:
             continue
-
-        applied = [
-            (old.format(ver=version), new.format(ver=version)) for old, new in rules
-        ]
-
-        def repl(match):
-            theirs = match.group(2)
-            for old, new in applied:
-                theirs = replace_exact(theirs, old, new)
-            return theirs
-
-        out = BLOCK_RE.sub(repl, text)
-        if re.search(r"^(?:<<<<<<<|=======|>>>>>>>)", out, re.M):
-            raise SystemExit("%s 解决后仍有冲突标记" % path)
+        out = resolve_conflict_text(path, text, version)
         io.open(path, "w", encoding="utf-8", newline="\n").write(out)
         resolved += 1
         touched.append(path)
@@ -178,7 +216,7 @@ DOC_TARGETS = [
     "docs/SUBBRIDGE.md",
     "docker-compose.yml",
     "quick-deploy.sh",
-    "dashboard.html",
+    "frontend/dashboard.html",
     "wrt/openwrt/workbuddy2api/Makefile",
 ]
 
@@ -205,32 +243,40 @@ def normalize_refs():
     return changed
 
 
-def ensure_four_part(version):
-    """兜底：把仍停留在三段形式的版本号改成四段。
+def _replace_group(text, pattern, replacement):
+    def repl(match):
+        if match.lastindex and match.lastindex >= 3:
+            return match.group(1) + replacement + match.group(3)
+        return match.group(1) + replacement
 
-    上游改版本号时必然与本仓库冲突、已被 resolve_conflicts 处理过；这里只是防
-    「上游没动版本号、但别处把三段写回来了」的漏网，改动前先确认三段确实存在。
+    return pattern.sub(repl, text)
+
+
+def ensure_four_part(version):
+    """兜底：把发布可见的版本号统一成上游 X.Y.Z 加第四段 0。
+
+    上游改版本号时通常会被 resolve_conflicts 处理；这里按锚点再扫一遍，防
+    「上游没动某个文档、但那个文档还停在旧版本」的漏网。
     """
     expected = version + ".0"
     targets = {
-        "wb_proxy.py": [
-            ('"version": "%s",' % version, '"version": "%s",' % expected),
-            ('server_version = "wb-proxy/%s"' % version,
-             'server_version = "wb-proxy/%s"' % expected),
+        VERSION_FILE: [
+            (re.compile(r'("version"\s*:\s*")([^"]+)(")'), expected),
+            (re.compile(r'(server_version\s*=\s*"wb-proxy/)([^"]+)(")'), expected),
         ],
         "wrt/openwrt/workbuddy2api/Makefile": [
-            ("PKG_VERSION:=%s" % version, "PKG_VERSION:=%s" % expected),
+            (re.compile(r"(PKG_VERSION:=)([\d.]+)"), expected),
         ],
         "README.md": [
-            ("Release-v%s-2496ED" % version, "Release-v%s-2496ED" % expected),
-            ('alt="Version %s"' % version, 'alt="Version %s"' % expected),
+            (re.compile(r"(Release-v)([\d.]+)(-2496ED)"), expected),
+            (re.compile(r'(alt="Version )([\d.]+)(")'), expected),
         ],
         "README_EN.md": [
-            ("Release-v%s-2496ED" % version, "Release-v%s-2496ED" % expected),
-            ('alt="Version %s"' % version, 'alt="Version %s"' % expected),
+            (re.compile(r"(Release-v)([\d.]+)(-2496ED)"), expected),
+            (re.compile(r'(alt="Version )([\d.]+)(")'), expected),
         ],
         "docs/NAS-DOCKER.md": [
-            (":v%s`" % version, ":v%s`" % expected),
+            (re.compile(r"(:v)([\d.]+)(`)"), expected),
         ],
     }
     touched = []
@@ -240,8 +286,13 @@ def ensure_four_part(version):
         except FileNotFoundError:
             continue
         original = text
-        for old, new in rules:
-            text = replace_exact(text, old, new)
+        for pattern, replacement in rules:
+            text = _replace_group(text, pattern, replacement)
+        if path in ("README.md", "README_EN.md"):
+            text = text.replace("blob/v%s/" % version, "blob/v%s/" % expected)
+            text = text.replace("releases/download/v%s/" % version,
+                                "releases/download/v%s/" % expected)
+            text = text.replace("-v%s.zip" % version, "-v%s.zip" % expected)
         if text != original:
             io.open(path, "w", encoding="utf-8", newline="\n").write(text)
             touched.append(path)
@@ -249,10 +300,152 @@ def ensure_four_part(version):
     return touched
 
 
+# 本地 README 定制：上游每次改文档都可能把它们冲掉，合并后按锚点重新放回去。
+README_LOCAL_MARKERS = {
+    "README.md": [
+        "本仓库是私有仓库",
+        "本仓库为私有自用分支",
+        "git clone https://github.com/thntime/workbuddy2api-hub.git",
+    ],
+    "README_EN.md": [
+        "This repository is private",
+        "This is a private personal fork",
+        "git clone https://github.com/thntime/workbuddy2api-hub.git",
+    ],
+}
+
+README_SPONSOR_RE = {
+    "README.md": re.compile(
+        r"> 想出现在这里？联系 \[ardeyouxipianyi@gmail\.com\]\(mailto:ardeyouxipianyi@gmail\.com\)"
+    ),
+    "README_EN.md": re.compile(
+        r"> Want to be listed here\? Contact \[ardeyouxipianyi@gmail\.com\]\(mailto:ardeyouxipianyi@gmail\.com\)"
+    ),
+}
+README_SPONSOR_NOTE = {
+    "README.md": "> 本仓库为私有自用分支，赞助商列表沿用上游记录，仅供参考。",
+    "README_EN.md": "> This is a private personal fork; the sponsor list is kept from upstream for reference.",
+}
+README_QUICK_RE = {
+    "README.md": re.compile(
+        r"\*\*方式一：[^\n]*\*\*\n\n```bash\n.*?\n```\n", re.S
+    ),
+    "README_EN.md": re.compile(
+        r"\*\*Option 1:[^\n]*\*\*\n\n```bash\n.*?\n```\n", re.S
+    ),
+}
+README_QUICK_BLOCK = {
+    "README.md": (
+        "**方式一：一键脚本**\n\n"
+        "> 本仓库是私有仓库，`raw.githubusercontent.com` 的匿名地址读不到内容，请先 clone 再本地执行。\n\n"
+        "```bash\n"
+        "git clone https://github.com/thntime/workbuddy2api-hub.git\n"
+        "bash workbuddy2api-hub/quick-deploy.sh\n"
+        "```\n"
+    ),
+    "README_EN.md": (
+        "**Option 1: One-Line Script**\n\n"
+        "> This repository is private, so anonymous `raw.githubusercontent.com` URLs return nothing. Clone it first and run the script locally.\n\n"
+        "```bash\n"
+        "git clone https://github.com/thntime/workbuddy2api-hub.git\n"
+        "bash workbuddy2api-hub/quick-deploy.sh\n"
+        "```\n"
+    ),
+}
+README_STAR_RE = {
+    "README.md": re.compile(r"\n## ⭐ Star 趋势.*\Z", re.S),
+    "README_EN.md": re.compile(r"\n## Star History.*\Z", re.S),
+}
+
+
+def apply_readme_overlay(text, path):
+    """把本地 README 定制重新放回去；锚点找不到就报错，不静默丢。"""
+    if path not in README_LOCAL_MARKERS:
+        return text
+
+    sponsor_note = README_SPONSOR_NOTE[path]
+    if sponsor_note not in text:
+        new_text, count = README_SPONSOR_RE[path].subn(
+            lambda _match: sponsor_note, text, count=1
+        )
+        if count == 0:
+            raise SystemExit("%s 找不到赞助商说明的上游锚点" % path)
+        text = new_text
+
+    markers = README_LOCAL_MARKERS[path]
+    if not all(marker in text for marker in markers):
+        new_text, count = README_QUICK_RE[path].subn(
+            lambda _match: README_QUICK_BLOCK[path], text, count=1
+        )
+        if count == 0:
+            raise SystemExit("%s 找不到一键脚本的上游锚点" % path)
+        text = new_text
+
+    if "star-history.com" in text:
+        new_text, count = README_STAR_RE[path].subn("", text, count=1)
+        if count == 0:
+            raise SystemExit("%s 找不到 Star History 段" % path)
+        text = new_text
+
+    missing = [marker for marker in README_LOCAL_MARKERS[path] if marker not in text]
+    if missing:
+        raise SystemExit("%s 本地定制丢失：%s" % (path, "、".join(missing)))
+    return text
+
+
+def apply_local_overlays():
+    """对 README/README_EN 无条件重放本地定制（不只冲突时才做）。"""
+    changed = []
+    for path in README_LOCAL_MARKERS:
+        try:
+            text = io.open(path, encoding="utf-8").read()
+        except FileNotFoundError:
+            continue
+        original = text
+        text = apply_readme_overlay(text, path)
+        if text != original:
+            io.open(path, "w", encoding="utf-8", newline="\n").write(text)
+            changed.append(path)
+            print("  本地定制重放：%s" % path)
+    return changed
+
+
+def changelog_headings(text):
+    return re.findall(r"^## (v[^\n]+)$", text, re.M)
+
+
+def ensure_local_changelog_entries(local_headings, upstream_tag):
+    """合并后本地独有的 CHANGELOG 条目必须还在。"""
+    if not os.path.exists("docs/CHANGELOG.md"):
+        return
+    upstream_text = git("show", "%s:docs/CHANGELOG.md" % upstream_tag, check=False)
+    upstream_headings = set(changelog_headings(upstream_text))
+    local_only = [heading for heading in local_headings
+                  if heading not in upstream_headings]
+    current = io.open("docs/CHANGELOG.md", encoding="utf-8").read()
+    missing = [heading for heading in local_only if ("## " + heading) not in current]
+    if missing:
+        raise SystemExit(
+            "本地 CHANGELOG 条目丢失，需人工处理：" + "、".join(missing)
+        )
+
+
 def cmd_merge():
     upstream_tag = latest_upstream_tag()
     upstream_version = upstream_tag.lstrip("v")
     print("合并 %s（%s）" % (upstream_tag, upstream_version))
+
+    missing_rules = [path for path in CONFLICT_RULES if not os.path.exists(path)]
+    if missing_rules:
+        raise SystemExit(
+            "规则表里的文件不存在，需人工处理：" + "、".join(missing_rules)
+        )
+
+    local_headings = []
+    if os.path.exists("docs/CHANGELOG.md"):
+        local_headings = changelog_headings(
+            io.open("docs/CHANGELOG.md", encoding="utf-8").read()
+        )
 
     merge = subprocess.run(
         ["git", "merge", upstream_tag, "--no-edit"],
@@ -262,22 +455,34 @@ def cmd_merge():
         print("  快进/无冲突合并完成")
         touched = []
     else:
+        unmerged = git("diff", "--name-only", "--diff-filter=U", check=False).split("\n")
+        if not [path for path in unmerged if path.strip()]:
+            raise SystemExit(
+                "git merge 失败：%s" % (merge.stderr or merge.stdout).strip()
+            )
         print("  出现冲突，按规则表解决")
         _resolved, touched = resolve_conflicts(upstream_version)
 
-    # 冲突解决完，再把五个已知位置的四段版本号写死一遍：上游可能改了其中某个
+    # 冲突解决完，再把已知位置的四段版本号按锚点扫一遍：上游可能改了其中某个
     # 文件但没造成冲突（比如只动了同文件别处），那也要跟上。
     touched += ensure_four_part(upstream_version)
     touched += normalize_refs()
+    touched += apply_local_overlays()
+    ensure_no_unmerged_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
+    ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
     # 只暂存规则表里的文件，别把工作区其他东西卷进这次自动提交。
     staged = sorted({path for path in touched if os.path.exists(path)})
     if staged:
         git("add", "--", *staged)
-    git("commit", "-q", "-m",
-        "chore(sync): 自动合并上游 v%s 并同步版本号 %s" % (upstream_version, expected),
-        check=False)
+    merge_head = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+    has_staged = bool(git("diff", "--cached", "--name-only", check=False).strip())
+    if merge_head or has_staged:
+        git("commit", "-q", "-m",
+            "chore(sync): 自动合并上游 v%s 并同步版本号 %s"
+            % (upstream_version, expected))
+    ensure_no_unmerged_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
     print("  版本号应为 %s，由 tests/_test_release_engineering.py 校验" % expected)
     return 0
 

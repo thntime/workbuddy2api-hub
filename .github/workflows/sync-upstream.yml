@@ -4,7 +4,7 @@ name: sync-upstream
 #
 # 三条纪律：
 # 1. 只推 main，不打 tag——发版与镜像由人工决定，避免未验证的代码自动上生产；
-# 2. 全量测试不过或出现规则表以外的冲突，一律不推，改开 issue 等人处理；
+# 2. 全量测试不过或出现规则表以外的冲突，一律不推，改开 issue 或写运行摘要等人处理；
 # 3. 手动触发入口留着，但不要随手点：它会真的改 main。
 on:
   schedule:
@@ -72,48 +72,10 @@ jobs:
           git push origin main
           echo "已推送 main：上游 v${{ steps.check.outputs.upstream_version }}"
 
-      - name: 失败时开 issue（不推送）
+      - name: 失败时写摘要（不推送）
         if: failure() && steps.check.outputs.newer == 'true'
         env:
           UPSTREAM_VERSION: ${{ steps.check.outputs.upstream_version }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const version = process.env.UPSTREAM_VERSION;
-            const title = `上游 v${version} 自动同步失败`;
-            const body = [
-              `上游发布了 v${version}，自动合并或全量测试未通过，main 没有推送。`,
-              '',
-              `运行日志：${process.env.RUN_URL}`,
-              '',
-              '常见原因有两种：',
-              '1. 出现规则表以外的冲突文件——需要在 scripts/sync_upstream.py 的 CONFLICT_RULES 里补一条规则；',
-              '2. 全量测试失败——按日志修代码，修完等下一次定时运行，或手动触发本工作流。',
-              '',
-              '本地复核：git fetch upstream --tags && python scripts/sync_upstream.py check',
-            ].join('\n');
-            const open = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              per_page: 100,
-            });
-            const hit = open.data.find((item) => item.title === title);
-            if (hit) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: hit.number,
-                body,
-              });
-              core.info(`已在该 issue 追加评论：#${hit.number}`);
-            } else {
-              const created = await github.rest.issues.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                title,
-                body,
-              });
-              core.info(`已开 issue：#${created.data.number}`);
-            }
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/notify_sync_failure.py
