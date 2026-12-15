@@ -1,8 +1,10 @@
 # NAS / 群晖 Docker 部署与升级指南
 
+源码目录重构不影响镜像内的扁平布局。已有 NAS 部署请保留原宿主机目录及容器内的 `/app/accounts`、`/app/usage` 和订阅桥挂载。源码新装的 `data/` 路径不适用于容器内的挂载目标。
+
 针对群晖 Synology（DSM 7.2+ Container Manager）、威联通 QNAP、飞牛 fnOS、绿联等 NAS 设备，推荐使用官方发布的多架构 Docker 镜像，而不单独维护 `.spk` 原生套件：
 
-- **镜像地址**：`ghcr.io/thntime/workbuddy2api-hub:latest`（也提供固定版本标签，如 `:v2.6.1.1`）
+- **镜像地址**：`ghcr.io/thntime/workbuddy2api-hub:latest`（也提供固定版本标签，如 `:v2.7.1.0`）
 - **支持架构**：`linux/amd64`（Intel / AMD x86 NAS）与 `linux/arm64`（Arm64 NAS，镜像内已预编译 Go/uTLS 客户端指纹桥，开箱即用，无需宿主机安装 Go/Node）
 - **数据完全持久化**：所有账号凭证、配置与用量统计都存放在挂载卷 `/app/accounts` 与 `/app/usage` 中，后续拉取新版镜像重建容器**不会丢失任何数据**。
 
