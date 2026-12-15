@@ -952,6 +952,12 @@ class CodeArtsPool(object):
             self.accounts.append(acct)
         self.save_state()
         self.apply_proxy_slots()
+        try:
+            wb_settings.add_account_to_rotation_keys(
+                self.accounts_dir, acct.uid, "codearts")
+        except Exception:
+            # 设置文件坏了不能反过来阻断一次有效登录/导入。
+            pass
         return acct
 
     def remove(self, uid):
@@ -962,6 +968,10 @@ class CodeArtsPool(object):
             self.accounts = [a for a in self.accounts if a.uid != uid]
         delete_auth(self.accounts_dir, uid)
         self.save_state()
+        try:
+            wb_settings.remove_account_from_rotation_keys(self.accounts_dir, uid)
+        except Exception:
+            pass
         return True
 
     def enable(self, uid):
@@ -1022,6 +1032,24 @@ class CodeArtsPool(object):
         now = time.time()
         with self._lock:
             accounts = list(self.accounts)
+        rotation = getattr(allowed_accounts, "rotation_order", None)
+        if rotation is not None:
+            # 轮播模式：顺序覆盖会话亲和与旧调度偏好，仍跳过不健康/冷却/
+            # 并发已满的账号；名单来自 Key 的范围对象。
+            order = {uid: index for index, uid in enumerate(rotation)}
+            candidates = [
+                a for a in accounts
+                if a.uid not in exclude
+                and (allowed_accounts is None or a.uid in allowed_accounts)
+                and a.healthy(now) and a.active_concurrent < a.max_concurrent
+                and a.model_usable(model, now)
+            ]
+            capable = [a for a in candidates if a.has_model(model)]
+            pool = capable or candidates
+            if not pool:
+                return None
+            pool.sort(key=lambda a: order.get(a.uid, len(order)))
+            return pool[0]
         # 会话粘性：同一段对话优先回到上次的账号。
         if session_key:
             uid = self._affinity.get(session_key)

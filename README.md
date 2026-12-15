@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.2.0-2496ED?style=flat-square" alt="Version 2.7.2.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.2.1-2496ED?style=flat-square" alt="Version 2.7.2.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.2.0 正式版**修复 Go Chat 对 pi-ai/DSH 默认发送的 `store:false` 与 `prompt_cache_retention` 的兼容性，并修复历史用量清理、积分额度统计与账号误冷却问题。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.2.0/WorkBuddy2API-windows-x64-v2.7.2.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.2.1 正式版**在 v2.7.2.0 的 Go Chat 兼容与用量清理修复基础上，新增 API Key 账号轮播模式，以及已配置降级链的免费模型在上限前 5M 提前切降级（默认关闭，可在面板设置）。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.2.1/WorkBuddy2API-windows-x64-v2.7.2.1.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -89,7 +89,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -116,7 +116,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.2.0** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.2.1** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -134,7 +134,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.2.0
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.2.1
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -164,7 +164,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -239,9 +239,10 @@ CodeArts 的模型 ID 按上游目录**精确匹配**：`deepseek-v4.1-flash` �
 ### 2. 多 API Key 权限管理
 - 「设置」页支持创建多个独立 API Key：
   - **出口绑定**：可固定走国际版、国内版、CodeArts 或小浣熊；
-  - **模型限制**：支持通配符白名单（如 `deepseek*`, `gpt-6-astra`），违规请求本机直接返回 400；
-  - **账号白名单**：可精确限定该 Key 仅允许调度的账号范围；
-  - **用量透视**：数据看板按 Key 独立统计调用次数、Token 消耗、缓存命中与积分。
+   - **模型限制**：支持通配符白名单（如 `deepseek*`, `gpt-6-astra`），违规请求本机直接返回 400；
+   - **账号白名单**：可精确限定该 Key 仅允许调度的账号范围；
+   - **账号轮播**：可把账号范围改为有序轮播列表，按顺序取第一个当前可用账号；停用、封禁、模型冷却或额度不足的账号会跳过，空列表失败关闭。该列表覆盖会话粘性，并在账号新增/删除时自动跟随；旧 Key 默认仍是账号白名单模式；
+   - **用量透视**：数据看板按 Key 独立统计调用次数、Token 消耗、缓存命中与积分。
 
 ---
 
@@ -367,7 +368,7 @@ python -X utf8 tests/run_all.py            # 全部套件
 python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ```
 
-- 384 个套件：290 个 Python + 94 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
+- 386 个套件：292 个 Python + 94 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
 - `tests/_mobile_check.py` 是独立的 Playwright 手机/桌面布局检查器（需自行安装 Playwright），按需手动运行，不在上面的套件集里。
 - `tests/_visual_recent.py` 是同一类手动检查器：用合成 fixture 起一份 1480 宽的「请求列表」，验证失败徽章点开的详情弹窗、四个过滤下拉真的把参数发到 `/usage/recent`，并把列表 / 弹窗 / 筛选条截图写到系统临时目录的 `wb-visual-recent/`。
 - CI（`.github/workflows/tests.yml`）跑同一条命令：Ubuntu 上 python 3.9 与 3.12（3.9 是本项目声称的最低版本），Windows 上 python 3.12；推送 `v*` tag 时额外断言 **tag == 源码版本**（`-ci` 演练 tag 豁免）。
@@ -375,6 +376,12 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ---
 
 ## 七、版本更新记录 (Changelog)
+
+#### v2.7.2.1
+
+- API Key 新增账号轮播模式：有序账号列表按当前可用账号依次选择，覆盖会话粘性；切换模式时自动填入同出口账号，账号新增/导入/删除时自动追加/移除。旧 Key 缺字段仍按白名单模式运行，空轮播列表不会放开整池。
+- 已配置 `model_fallback.chains` 的免费模型新增“提前切换安全余量”设置（默认 `0` 关闭，单位为 M tokens）：按该“账号 × 模型”最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到“上限 − 余量”时提前走降级目标；没有检测上限、没有降级链或阈值不大于 0 时不切换。
+- 原始 6004 降级、11140 风控和同请求不换号规则保持不变；安全余量不会采用全局写死的 45M、跨账号平均或其他模型的上限。
 
 #### v2.7.2
 

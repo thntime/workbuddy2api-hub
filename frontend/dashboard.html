@@ -4771,7 +4771,26 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '点击设置账号分组': 'Click to set account group',
     '点击设置该账号禁用的模型': 'Click to configure disabled models for this account',
     '删除选中账号': 'Delete selected accounts',
-    '小浣熊禁用总览': 'Raccoon disabled overview'
+    '小浣熊禁用总览': 'Raccoon disabled overview',
+    '账号使用模式': 'Account mode',
+    '允许账号（白名单）': 'Allowed accounts (whitelist)',
+    '轮播（按列表顺序）': 'Rotation (in list order)',
+    '轮播顺序': 'Rotation order',
+    '选择要加入的账号': 'Select an account to add',
+    '没有可加入的账号': 'No accounts available to add',
+    '轮播模式': 'Rotation mode',
+    '轮播列表为空：该 Key 不会使用任何账号。请至少加入一个账号。': 'The rotation list is empty: this key will not use any account. Add at least one account.',
+    '按列表顺序依次选择第一个当前可用账号；停用、封禁、模型冷却或额度不足的账号会被跳过，列表为空时失败关闭。老会话也不会绕回旧账号。': 'Selects the first currently usable account in list order; disabled, banned, model-cooling or quota-short accounts are skipped. An empty list fails closed. Existing sessions do not fall back to old accounts.',
+    '加入': 'Add',
+    '上移': 'Move up',
+    '下移': 'Move down',
+    '移除': 'Remove',
+    '已选': 'Selected',
+    '未配置': 'Not configured',
+    '（账号已不存在）': '(account no longer exists)',
+    '提前切换安全余量 (M tokens)': 'Early-switch safety margin (M tokens)',
+    '提前切换安全余量应为 0 至 1000 的整数（单位 M tokens）': 'Early-switch safety margin must be an integer from 0 to 1000 (M tokens).',
+    '只对已配置降级链的免费模型生效。按该「账号 × 模型」最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到「上限 − 余量」时提前走降级目标；默认 0 关闭。不会使用固定 45M、跨账号平均或别的模型的上限。': 'Only applies to free models with a fallback chain. The detected limit is this account × model\'s successful tokens in the window of its latest 6004; when the current window reaches limit − margin, traffic takes the fallback target early. Default 0 disables it. It never uses a fixed 45M, a cross-account average, or another model\'s limit.'
   };
   var HANT_PHRASES = {
     '账号和用量数据备份未通过校验，已取消安装': '帳號和用量資料備份未通過驗證，已取消安裝',
@@ -6045,7 +6064,26 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "点击设置账号分组": "點選設定帳號分組",
     "点击设置该账号禁用的模型": "點選設定此帳號停用的模型",
     "删除选中账号": "刪除選取帳號",
-    "小浣熊禁用总览": "小浣熊停用總覽"
+    "小浣熊禁用总览": "小浣熊停用總覽",
+    "账号使用模式": "帳號使用模式",
+    "允许账号（白名单）": "允許帳號（白名單）",
+    "轮播（按列表顺序）": "輪播（依清單順序）",
+    "轮播顺序": "輪播順序",
+    "选择要加入的账号": "選擇要加入的帳號",
+    "没有可加入的账号": "沒有可加入的帳號",
+    "轮播模式": "輪播模式",
+    "轮播列表为空：该 Key 不会使用任何账号。请至少加入一个账号。": "輪播清單為空：此 Key 不會使用任何帳號。請至少加入一個帳號。",
+    "按列表顺序依次选择第一个当前可用账号；停用、封禁、模型冷却或额度不足的账号会被跳过，列表为空时失败关闭。老会话也不会绕回旧账号。": "依清單順序依次選擇第一個目前可用帳號；停用、封禁、模型冷卻或額度不足的帳號會被跳過，清單為空時失敗關閉。舊工作階段也不會繞回舊帳號。",
+    "加入": "加入",
+    "上移": "上移",
+    "下移": "下移",
+    "移除": "移除",
+    "已选": "已選",
+    "未配置": "未設定",
+    "（账号已不存在）": "（帳號已不存在）",
+    "提前切换安全余量 (M tokens)": "提前切換安全餘量 (M tokens)",
+    "提前切换安全余量应为 0 至 1000 的整数（单位 M tokens）": "提前切換安全餘量應為 0 至 1000 的整數（單位 M tokens）",
+    "只对已配置降级链的免费模型生效。按该「账号 × 模型」最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到「上限 − 余量」时提前走降级目标；默认 0 关闭。不会使用固定 45M、跨账号平均或别的模型的上限。": "只對已設定降級鏈的免費模型生效。依該「帳號 × 模型」最近一次 6004 時成功 tokens 作為偵測上限，目前視窗用到「上限 − 餘量」時提前走降級目標；預設 0 關閉。不會使用固定 45M、跨帳號平均或別的模型的上限。"
   };
   var HANT_TERMS = {"下拉菜单":"下拉選單","任务":"任務","会话":"會話","余额":"餘額","保存":"儲存","信息":"資訊","内存":"記憶體","凭证":"憑證","删除":"刪除","刷新":"重新整理","加载":"載入","启用":"啟用","响应":"回應","在线":"線上","复制":"複製","失败":"失敗","导入":"匯入","导出":"匯出","当前":"目前","按钮":"按鈕","搜索":"搜尋","支持":"支援","数据":"資料","文件":"檔案","日志":"日誌","权限":"權限","添加":"新增","用户":"使用者","登录":"登入","禁用":"停用","积分":"積分","端口":"埠","筛选":"篩選","粘贴":"貼上","统计":"統計","缓存":"快取","编辑":"編輯","网关":"閘道","网络":"網路","视频":"影片","计划":"計畫","设置":"設定","请求":"請求","账号":"帳號","账户":"帳戶","质量":"品質","软件":"軟體","输入框":"輸入框","运行":"執行","链接":"連結","错误":"錯誤","队列":"佇列","页面":"頁面","默认":"預設"};
   Object.keys(HANT_TERMS).forEach(function(k){ HANT_PHRASES[k] = HANT_TERMS[k]; });
@@ -13563,7 +13601,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
           </div>
         </div>
       </section>
-      <section data-cat="models" data-settings-group="stability" data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback">
+      <section data-cat="models" data-settings-group="stability" data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback 提前 余量 early margin">
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">模型 6004 逐级降级链 <em id="setModelFallbackState"></em></h2>
@@ -13593,6 +13631,15 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
             </div>
             <div class="tw-field-label">手工映射表（每行：原模型 = 备选1, 备选2）</div>
             <textarea id="setModelFallbackChains" rows="4" class="tw-control mono" placeholder="claude-sonnet-4-5 = deepseek-v4.1-flash, glm-5.3&#10;gpt-5.6-sol = gemini-3.5-flash, deepseek-v4.1-flash"></textarea>
+          </div>
+        </div>
+        <div class="tw-form-row" style="margin-top:8px">
+          <div class="tw-field" style="flex:1 1 100%;max-width:640px">
+            <div class="tw-field-label">提前切换安全余量 (M tokens)</div>
+            <input id="setFreeCapEarlyMarginM" type="number" min="0" max="1000" step="1" class="tw-control" style="max-width:180px" placeholder="0 = 关闭">
+            <div class="tw-help">
+              只对已配置降级链的免费模型生效。按该「账号 × 模型」最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到「上限 − 余量」时提前走降级目标；默认 0 关闭。不会使用固定 45M、跨账号平均或别的模型的上限。
+            </div>
           </div>
         </div>
       </section>
@@ -26302,6 +26349,10 @@ async function loadSettings(showToast, opts){
         mfState.textContent = mfEnabled ? ('(已启用 · ' + ruleCount + ' 条映射)') : '(未启用)';
         mfState.style.color = mfEnabled ? 'var(--accent2)' : 'var(--dim)';
       }
+      const earlyMarginEl = document.getElementById('setFreeCapEarlyMarginM');
+      if(earlyMarginEl){
+        earlyMarginEl.value = String(parseInt(data.free_cap_early_margin_m || 0, 10) || 0);
+      }
       refreshModelFallbackOptions();
       const poolSeparation = data.pool_separation_enabled === true;
       const poolSeparationEffective = data.pool_separation_effective === true;
@@ -26448,6 +26499,8 @@ async function loadSettings(showToast, opts){
       realm: k.realm || '',
       models: Array.isArray(k.models) ? k.models.slice() : [],
       accounts: Array.isArray(k.accounts) ? k.accounts.slice() : [],
+      account_mode: k.account_mode === 'rotation' ? 'rotation' : 'allow',
+      rotation_accounts: Array.isArray(k.rotation_accounts) ? k.rotation_accounts.slice() : [],
       concurrency_limit: parseInt(k.concurrency_limit || 0, 10) || 0,
       daily_token_limit: parseInt(k.daily_token_limit || 0, 10) || 0,
       credit_limit: parseFloat(k.credit_limit || 0) || 0,
@@ -28097,6 +28150,13 @@ async function saveModelFallback(btn){
   const chainsEl = document.getElementById('setModelFallbackChains');
   const enabled = !!(enEl && enEl.checked);
   const auto_chain = !!(autoEl && autoEl.checked);
+  const marginEl = document.getElementById('setFreeCapEarlyMarginM');
+  const marginRaw = String((marginEl && marginEl.value) || '').trim();
+  const earlyMargin = marginRaw === '' ? 0 : Number(marginRaw);
+  if(!Number.isInteger(earlyMargin) || earlyMargin < 0 || earlyMargin > 1000){
+    toast('提前切换安全余量应为 0 至 1000 的整数（单位 M tokens）', 'bad');
+    return;
+  }
   const chains = {};
   const lines = String((chainsEl && chainsEl.value) || '').split(/\r?\n/);
   for(const line of lines){
@@ -28117,7 +28177,10 @@ async function saveModelFallback(btn){
   }
   if(btn) btn.disabled = true;
   try {
-    await postJSON('/settings/save', {model_fallback: {enabled, auto_chain, chains}});
+    await postJSON('/settings/save', {
+      model_fallback: {enabled, auto_chain, chains},
+      free_cap_early_margin_m: earlyMargin,
+    });
     toast(enabled ? '已保存并启用模型 6004 降级链' : '已保存模型降级链配置（当前未启用）', 'ok');
     loadSettings();
   } catch(e) {
@@ -29698,6 +29761,13 @@ function renderKeyRows(){
         +     '<div id="editKeyModelWildcards_' + i + '" class="tw-api-warning-note"></div>'
         +   '</div>'
         +   '<div class="tw-api-span-full">'
+        +     '<div class="tw-api-field-label">账号使用模式</div>'
+        +     '<select id="editKeyAccountMode_' + i + '" onchange="setKeyAccountMode(' + i + ',this.value)" class="tw-api-input tw-api-input-fill">'
+        +       '<option value="allow"' + ((row.account_mode || 'allow') !== 'rotation' ? ' selected' : '') + '>允许账号（白名单）</option>'
+        +       '<option value="rotation"' + (row.account_mode === 'rotation' ? ' selected' : '') + '>轮播（按列表顺序）</option>'
+        +     '</select>'
+        +   '</div>'
+        +   '<div class="tw-api-span-full' + (row.account_mode === 'rotation' ? ' tw-api-hidden' : '') + '" id="editKeyAllowBlock_' + i + '">'
         +     '<div class="tw-api-label-row">'
         +       '<div class="tw-api-field-label">允许账号 <span id="editKeyAccountsSummary_' + i + '" class="tw-api-muted-light"></span></div>'
         +       '<button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" onclick="toggleKeyPicker(\'account\',' + i + ')">选择账号</button>'
@@ -29713,6 +29783,17 @@ function renderKeyRows(){
         +       '</div>'
         +       '<div id="editKeyAccountList_' + i + '" class="tw-api-picker-list tw-api-account-list"></div>'
         +     '</div>'
+        +   '</div>'
+        +   '<div class="tw-api-span-full' + (row.account_mode === 'rotation' ? '' : ' tw-api-hidden') + '" id="editKeyRotationBlock_' + i + '">'
+        +     '<div class="tw-api-label-row">'
+        +       '<div class="tw-api-field-label">轮播顺序 <span id="editKeyRotationSummary_' + i + '" class="tw-api-muted-light"></span></div>'
+        +     '</div>'
+        +     '<div class="tw-api-mt-2-flex">'
+        +       '<select id="editKeyRotationAdd_' + i + '" class="tw-api-input tw-api-input-flex"><option value="">选择要加入的账号</option></select>'
+        +       '<button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" onclick="addKeyRotationAccount(' + i + ')">加入</button>'
+        +     '</div>'
+        +     '<div class="tw-api-muted-light" style="margin-top:4px;font-size:12px;line-height:1.5">按列表顺序依次选择第一个当前可用账号；停用、封禁、模型冷却或额度不足的账号会被跳过，列表为空时失败关闭。老会话也不会绕回旧账号。</div>'
+        +     '<div id="editKeyRotationList_' + i + '" class="tw-api-picker-list tw-api-account-list" style="margin-top:6px"></div>'
         +   '</div>'
         +   '<div class="tw-api-span-full">'
         +     '<div class="tw-api-field-label">API Key 内容 ' + (row.masked ? '<span class="tw-api-muted-light">(已保存: ' + esc(row.masked) + '，留空表示不改)</span>' : '') + '</div>'
@@ -29753,9 +29834,11 @@ function renderKeyRows(){
     const modelBadge = (Array.isArray(row.models) && row.models.length)
       ? '<span class="badge s" style="font-size:11px">限 ' + esc(modelPatternsText(row.models)) + '</span>'
       : '';
-    const accountBadge = (Array.isArray(row.accounts) && row.accounts.length)
-      ? '<span class="badge s" style="font-size:11px">限 ' + row.accounts.length + ' 个账号</span>'
-      : '';
+    const accountBadge = row.account_mode === 'rotation'
+      ? '<span class="badge s" style="font-size:11px">轮播模式 ' + ((row.rotation_accounts || []).length) + '</span>'
+      : ((Array.isArray(row.accounts) && row.accounts.length)
+          ? '<span class="badge s" style="font-size:11px">限 ' + row.accounts.length + ' 个账号</span>'
+          : '');
 
     const displayKey = row.masked || (row.key ? (row.key.slice(0, 4) + '******' + row.key.slice(-4)) : '未设置');
     const createdStr = row.created_at ? ('创建时间 ' + esc(row.created_at)) : '';
@@ -30090,7 +30173,9 @@ async function renderKeyPickers(i){
       const checked = (row.accounts || []).indexOf(uid) >= 0 ? ' checked' : '';
       return '<label class="key-pick-row" data-group="' + esc(group) + '" data-search="' + esc((label + ' ' + uid).toLowerCase()) + '" style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px"><input type="checkbox" value="' + esc(uid) + '"' + checked + ' onchange="toggleKeyAccount(' + i + ',this)">' + esc(label) + '</label>';
     }).join('') || '<div style="font-size:12px;color:var(--warn);padding:4px">账号列表为空或加载失败，<a href="javascript:void(0)" onclick="renderKeyPickers(' + i + ')">重试</a></div>';
+    row._accountOptions = accts;
     updateKeyAccountSummary(i);
+    if(typeof renderKeyRotationPicker === 'function') renderKeyRotationPicker(i, accts);
   }
 }
 function toggleKeyModel(i, el){
@@ -30185,6 +30270,104 @@ function filterKeyAccountPicker(i){
   });
 }
 
+function renderKeyRotationPicker(i, accounts){
+  const row = API_KEY_ROWS[i];
+  if(!row) return;
+  const opts = accounts || row._accountOptions || [];
+  row._accountOptions = opts;
+  const byUid = new Map();
+  opts.forEach(a => { if(a && a.uid) byUid.set(String(a.uid), a); });
+  const selected = Array.isArray(row.rotation_accounts) ? row.rotation_accounts.slice() : [];
+  const summary = document.getElementById('editKeyRotationSummary_' + i);
+  if(summary){
+    summary.textContent = selected.length ? ('（已选 ' + selected.length + ' 个账号）') : '（未配置）';
+  }
+  const addSelect = document.getElementById('editKeyRotationAdd_' + i);
+  if(addSelect){
+    const chosen = new Set(selected.map(uid => String(uid)));
+    const available = opts.filter(a => a && a.uid && !chosen.has(String(a.uid)));
+    addSelect.innerHTML = available.length
+      ? '<option value="">选择要加入的账号</option>' + available.map(a => {
+          const uid = String(a.uid);
+          const label = (a.nickname || uid.slice(0, 8))
+            + (a.note ? ' · ' + a.note : '') + ' · ' + uid.slice(0, 8)
+            + (a.realm ? ' · ' + a.realm : '');
+          return '<option value="' + esc(uid) + '">' + esc(label) + '</option>';
+        }).join('')
+      : '<option value="">没有可加入的账号</option>';
+  }
+  const list = document.getElementById('editKeyRotationList_' + i);
+  if(!list) return;
+  if(!selected.length){
+    list.innerHTML = '<div style="font-size:12px;color:var(--warn);padding:4px">轮播列表为空：该 Key 不会使用任何账号。请至少加入一个账号。</div>';
+    return;
+  }
+  list.innerHTML = selected.map((uid, pos) => {
+    const a = byUid.get(String(uid));
+    let label;
+    if(a){
+      label = (a.nickname || String(uid).slice(0, 8))
+        + (a.note ? ' · ' + a.note : '') + ' · ' + String(uid).slice(0, 8)
+        + (a.realm ? ' · ' + a.realm : '');
+    } else {
+      label = String(uid).slice(0, 8) + '（账号已不存在）';
+    }
+    return '<div class="key-pick-row" style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px">'
+      + '<span class="badge s" style="min-width:20px;text-align:center">' + (pos + 1) + '</span>'
+      + '<span style="flex:1;min-width:0;overflow-wrap:anywhere">' + esc(label) + '</span>'
+      + '<button class="sec mini" title="上移" onclick="moveKeyRotationAccount(' + i + ',' + pos + ',-1)"' + (pos === 0 ? ' disabled' : '') + '>上移</button>'
+      + '<button class="sec mini" title="下移" onclick="moveKeyRotationAccount(' + i + ',' + pos + ',1)"' + (pos === selected.length - 1 ? ' disabled' : '') + '>下移</button>'
+      + '<button class="sec mini" title="移除" onclick="removeKeyRotationAccount(' + i + ',' + pos + ')">移除</button>'
+      + '</div>';
+  }).join('');
+}
+function setKeyAccountMode(i, mode){
+  const row = API_KEY_ROWS[i];
+  if(!row) return;
+  row.account_mode = mode === 'rotation' ? 'rotation' : 'allow';
+  const allowBlock = document.getElementById('editKeyAllowBlock_' + i);
+  const rotationBlock = document.getElementById('editKeyRotationBlock_' + i);
+  if(allowBlock) allowBlock.classList.toggle('tw-api-hidden', row.account_mode === 'rotation');
+  if(rotationBlock) rotationBlock.classList.toggle('tw-api-hidden', row.account_mode !== 'rotation');
+  if(row.account_mode === 'rotation' && !(row.rotation_accounts || []).length){
+    const realmEl = document.getElementById('editKeyRealm_' + i);
+    const realm = realmEl ? String(realmEl.value || '') : String(row.realm || '');
+    if(realm){
+      row.rotation_accounts = (row._accountOptions || [])
+        .filter(a => a && a.uid && String(a.realm || '') === realm)
+        .map(a => String(a.uid));
+    }
+  }
+  if(typeof renderKeyRotationPicker === 'function'){
+    renderKeyRotationPicker(i, row._accountOptions || []);
+  }
+}
+function addKeyRotationAccount(i){
+  const row = API_KEY_ROWS[i];
+  const select = document.getElementById('editKeyRotationAdd_' + i);
+  if(!row || !select || !select.value) return;
+  if(!Array.isArray(row.rotation_accounts)) row.rotation_accounts = [];
+  const uid = String(select.value);
+  if(row.rotation_accounts.indexOf(uid) < 0) row.rotation_accounts.push(uid);
+  renderKeyRotationPicker(i, row._accountOptions || []);
+}
+function removeKeyRotationAccount(i, pos){
+  const row = API_KEY_ROWS[i];
+  if(!row || !Array.isArray(row.rotation_accounts)) return;
+  row.rotation_accounts.splice(pos, 1);
+  renderKeyRotationPicker(i, row._accountOptions || []);
+}
+function moveKeyRotationAccount(i, pos, delta){
+  const row = API_KEY_ROWS[i];
+  if(!row || !Array.isArray(row.rotation_accounts)) return;
+  const next = pos + delta;
+  if(next < 0 || next >= row.rotation_accounts.length) return;
+  const tmp = row.rotation_accounts[pos];
+  row.rotation_accounts[pos] = row.rotation_accounts[next];
+  row.rotation_accounts[next] = tmp;
+  renderKeyRotationPicker(i, row._accountOptions || []);
+}
+
 function openEditKey(index){
   if(!API_KEY_ROWS[index]) return;
   API_KEY_ROWS[index]._editing = true;
@@ -30229,6 +30412,9 @@ async function saveSingleKey(index, btn){
   row.realm = realm;
   row.models = Array.isArray(row.models) ? row.models.slice() : [];
   row.accounts = Array.isArray(row.accounts) ? row.accounts.slice() : [];
+  const modeInput = document.getElementById('editKeyAccountMode_' + index);
+  row.account_mode = (modeInput ? modeInput.value : row.account_mode) === 'rotation' ? 'rotation' : 'allow';
+  row.rotation_accounts = Array.isArray(row.rotation_accounts) ? row.rotation_accounts.slice() : [];
     row.concurrency_limit = Math.max(0, parseInt((concInput ? concInput.value : row.concurrency_limit) || 0, 10) || 0);
   const dailyInput = document.getElementById('editKeyDaily_' + index);
   row.daily_token_limit = Math.max(0, parseInt((dailyInput ? dailyInput.value : row.daily_token_limit) || 0, 10) || 0);
@@ -30305,6 +30491,8 @@ function addApiKeyRow(){
     key: randomKeyValue(),
     realm: '',
     models: [],
+    account_mode: 'allow',
+    rotation_accounts: [],
       concurrency_limit: 0,
     daily_token_limit: 0,
     credit_limit: 0,
@@ -30415,6 +30603,8 @@ async function saveApiKeys(btn){
       realm: row.realm || '',
       models: row.models || [],
       accounts: row.accounts || [],
+      account_mode: row.account_mode === 'rotation' ? 'rotation' : 'allow',
+      rotation_accounts: row.rotation_accounts || [],
         concurrency_limit: parseInt(row.concurrency_limit || 0, 10) || 0,
         daily_token_limit: parseInt(row.daily_token_limit || 0, 10) || 0,
         credit_limit: parseFloat(row.credit_limit || 0) || 0,
@@ -30939,6 +31129,12 @@ function switchMainTab(tab){
   syncConsoleContext(tab);
   // 从不轮询账号的页签切过来：立刻拉一次，不等下一轮 15 秒。
   if(PANEL_READY && accountsTabActive(tab) && !accountsTabActive(prevTab)) loadAccounts(true);
+  // 账号新增/导入/删除会自动维护轮播列表；切回 Key 管理页时重拉一次
+  // /settings，否则同一页面里会拿旧缓存，直到手工刷新才看见变化。
+  if(tab === 'api' && prevTab !== 'api' && PANEL_READY
+      && typeof loadSettings === 'function'){
+    try { loadSettings(false, {deferSecondary: true}); } catch(e){}
+  }
   // Remember the page across reloads. The URL is updated so the address bar
   // matches what is on screen and a copied link reopens the same page;
   // storage covers a plain reload and the ?key= link, which strips the

@@ -20,6 +20,7 @@ import wb_management_providers
 import wb_management_settings
 import wb_management_tasks
 import wb_management_usage
+import wb_raccoon
 import wb_settings
 import wb_time
 import wb_upstream_pool
@@ -29,6 +30,38 @@ def initialize(runtime):
     global app
     app = runtime
 
+
+def _rotation_init_accounts(app, realm):
+    """按池顺序返回某个固定出口当前的全部账号 UID。
+
+    只在面板把 Key 从旧白名单首次切到轮播、且列表为空时使用。realm 为空的
+    Key 跟随面板，保持空列表，不会悄悄放宽到所有出口。
+    """
+    realm = str(realm or "").strip().lower()
+    if not realm:
+        return []
+    accounts = []
+    try:
+        if realm in ("intl", "cn"):
+            pool = getattr(app, "POOL", None)
+            accounts = list(getattr(pool, "accounts", ()) or ())
+            accounts = [a for a in accounts if getattr(a, "realm", None) == realm]
+        elif realm == "codearts":
+            accounts = list(wb_codearts.pool_for(
+                app.ACCOUNTS_DIR, trigger_auto=False).accounts)
+        elif realm == "raccoon":
+            accounts = list(wb_raccoon.pool_for(
+                app.ACCOUNTS_DIR, trigger_auto=False).accounts)
+    except Exception:
+        accounts = []
+    out = []
+    seen = set()
+    for account in accounts:
+        uid = str(getattr(account, "uid", "") or "").strip()
+        if uid and uid not in seen:
+            seen.add(uid)
+            out.append(uid)
+    return out
 
 
 
@@ -860,6 +893,22 @@ class ManagementRoutes:
                     accounts = item.get("accounts")
                 else:
                     accounts = stored.get("accounts")
+                # 轮播账号模式与有序列表：与 accounts 同一条「省略即保留」
+                # 规则，老面板或另一个标签页保存时不能把新配置清空。
+                if "account_mode" in item:
+                    account_mode = wb_settings.key_account_mode(item)
+                else:
+                    account_mode = wb_settings.key_account_mode(stored)
+                if "rotation_accounts" in item:
+                    rotation_accounts = wb_settings.key_rotation_accounts(item)
+                else:
+                    rotation_accounts = wb_settings.key_rotation_accounts(stored)
+                if account_mode == "rotation" and not rotation_accounts:
+                    # 从旧模式首次切到轮播：空列表按同一固定出口的全部账号
+                    # 填入；跟随面板（realm 为空）的 Key 不自动造列表。
+                    previous_mode = wb_settings.key_account_mode(stored)
+                    if (not entry_id or previous_mode != "rotation"):
+                        rotation_accounts = _rotation_init_accounts(app, realm)
                 if "concurrency_limit" in item:
                     concurrency_limit = item.get("concurrency_limit")
                 else:
@@ -889,6 +938,8 @@ class ManagementRoutes:
                     "realm": realm,
                     "models": models,
                     "accounts": accounts,
+                    "account_mode": account_mode,
+                    "rotation_accounts": rotation_accounts,
                     "concurrency_limit": concurrency_limit,
                     "daily_token_limit": daily_token_limit,
                     "credit_limit": credit_limit,

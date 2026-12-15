@@ -199,6 +199,7 @@ from wb_usage_remaining import (
     _estimate_daily_write, _estimate_daily_view, _estimate_daily_sync, _remaining_archive_due,
     _remaining_archive_day, _remaining_archive_segments, _remaining_budgets, _remaining_sample_rows,
     _remaining_payload, _remaining_payload_locked, remaining_usage, remaining_usage_etag,
+    early_switch_snapshot,
     _remaining_schedule_weight, remaining_priority_enabled, affinity_stable_key_enabled,
     remaining_schedule_weights, credits_is_free, model_id_is_free, free_models_by_realm,
     free_model_candidates, initialize as _init_usage_remaining,
@@ -471,7 +472,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.7.2.0"
+    server_version = "wb-proxy/2.7.2.1"
 
 
 def agents_module():
@@ -499,6 +500,8 @@ def runtime_settings_view():
             "realm": entry.get("realm") or "",
             "models": list(entry.get("models") or []),
             "accounts": list(entry.get("accounts") or []),
+            "account_mode": wb_settings.key_account_mode(entry),
+            "rotation_accounts": wb_settings.key_rotation_accounts(entry),
             # daily_token_limit 只存不显会让面板把日限量画成 0，用户以为没设过，
             # 再保存一次就把真实值写回 0（与 #592 同类的坑）。
             "daily_token_limit": int(entry.get("daily_token_limit") or 0),
@@ -536,7 +539,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.7.2.0",
+        "version": "2.7.2.1",
     }
 
 

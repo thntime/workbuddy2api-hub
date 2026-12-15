@@ -1,3 +1,10 @@
+## v2.7.2.1
+
+- **API Key 账号轮播**：Key 的账号范围新增独立的有序轮播模式。按当前可用账号顺序选号，覆盖会话粘性、权重与历史轮询；停用、封禁、模型冷却或额度不满足的账号会跳过，空轮播列表失败关闭。首次切换且列表为空时按同出口账号填入；账号新增/导入/删除时自动追加或移除；旧 Key 缺字段仍按白名单运行。
+- **免费模型检测上限前提前降级**：新增安全余量设置 `free_cap_early_margin_m`（默认 `0` 关闭，单位 M tokens）。已配置 `model_fallback.chains` 的免费模型按该“账号 × 模型”最近一次 6004 时窗口成功 tokens 作为检测上限，在之后窗口用到“上限 − 余量”时提前走现有降级目标；没有检测、没有降级链或阈值不大于 0 时不切换。窗口恢复沿用上游 reset，无 reset 时使用现有 24 小时估算并标 `estimated`。
+- 原始 11140 红线、同请求不换号与 6004 cap 路径不变；安全余量不采用固定 45M、跨账号平均或其他模型的上限。
+- 全量测试：**386 个套件：292 个 Python + 94 个 JS；386 passed, 0 failed, 0 skipped**。
+
 ## v2.7.2
 
 - Go Chat 接口兼容 DSH 所用 pi-ai 1.10.0 发送的 `store: false`。Chat 和 Responses 支持 `prompt_cache_retention` 缓存提示，修复这些参数导致的本地 400（感谢 [#121](https://github.com/niyouqianma/workbuddy2api-hub/pull/121) 的反馈）。

@@ -1422,8 +1422,15 @@ class Account(object):
                 reset = float(entry.get("reset") or 0)
             except (TypeError, ValueError):
                 continue
+            try:
+                tokens = int(entry.get("tokens") or 0)
+            except (TypeError, ValueError):
+                tokens = 0
             if at > 0 and reset > 0:
-                self.model_caps[str(mid)] = {"at": at, "reset": reset}
+                cap = {"at": at, "reset": reset}
+                if tokens > 0:
+                    cap["tokens"] = tokens
+                self.model_caps[str(mid)] = cap
         # Low-credit guard: once the balance reaches this level the account
         # stops being handed out, so it never drops to zero (a zero balance is
         # what makes the upstream start sending nagging SMS). Resolved from the
@@ -2215,7 +2222,7 @@ class Account(object):
             return False
         return self.credit_limit_reached()
 
-    def note_model_cap(self, model, reset_at, now=None):
+    def note_model_cap(self, model, reset_at, now=None, tokens=None):
         """记下「这个模型的窗口额度被上游判定用满」（429 / code 6004）。
 
         持久化：6004 带的重置时刻是上游给的事实，跨重启仍然成立——否则重启后
@@ -2234,6 +2241,10 @@ class Account(object):
             reset = float(reset_at)
         except (TypeError, ValueError):
             return False
+        try:
+            sample = max(0, int(tokens or 0))
+        except (TypeError, ValueError):
+            sample = 0
         with self._throttle_lock:
             old = self.model_caps.get(model)
             if old is not None and float(old.get("reset") or 0) == reset:
@@ -2242,8 +2253,14 @@ class Account(object):
                 # 就一直不会被禁用（真机实测）。
                 if self.model_cooldowns.get(model, 0.0) < reset:
                     self.model_cooldowns[model] = reset
+                if sample > 0 and int(old.get("tokens") or 0) != sample:
+                    old["tokens"] = sample
+                    return True
                 return False
-            self.model_caps[model] = {"at": now, "reset": reset}
+            entry = {"at": now, "reset": reset}
+            if sample > 0:
+                entry["tokens"] = sample
+            self.model_caps[model] = entry
             # 恢复时间之前这个模型接不了单：挂上模型冷却，分派与账号行因此
             # 立刻反映（重启后由 restore_model_caps() 重新挂）。
             self.model_cooldowns[model] = max(self.model_cooldowns.get(model, 0.0), reset)
@@ -5211,6 +5228,7 @@ class AccountPool(object):
         return None
 
     def add(self, account):
+        created = False
         with self._lock:
             existing = self.get(account.uid)
             if existing is not None:
@@ -5246,6 +5264,7 @@ class AccountPool(object):
                 self.accounts[self.accounts.index(existing)] = account
             else:
                 self.accounts.append(account)
+                created = True
             if os.environ.get("WB_GO_PARENT") == "1":
                 # An explicit login/import intentionally replaces the old tokens.
                 account.save(self.dir, replace_credentials=True)
@@ -5254,15 +5273,30 @@ class AccountPool(object):
             self.apply_proxy_slots()
             self.apply_reserve_credits()
             self.apply_expiring_window()
-            return account
+        if created:
+            try:
+                wb_settings.add_account_to_rotation_keys(
+                    self.dir, account.uid, getattr(account, "realm", ""))
+            except Exception as exc:
+                self.log("rotation list sync on add failed for %s: %s"
+                         % (str(getattr(account, "uid", ""))[:8], exc))
+        return account
 
     def remove(self, uid):
+        removed = False
         with self._lock:
             account = self.get(uid)
             if account is None: return False
             account.delete()
             self.accounts.remove(account)
-            return True
+            removed = True
+        if removed:
+            try:
+                wb_settings.remove_account_from_rotation_keys(self.dir, uid)
+            except Exception as exc:
+                self.log("rotation list sync on remove failed for %s: %s"
+                         % (str(uid or "")[:8], exc))
+        return removed
 
     def preview_import_rows(self, rows, realm=None, overwrite=False):
         """Report what import_rows() would do, without touching the pool.
@@ -5791,6 +5825,19 @@ class AccountPool(object):
           every oversized body onto a single account.
         """
         exclude = exclude or set()
+        # 轮播模式：顺序优先于会话亲和、页面轮转和所有自动权重。这个 scope
+        # 对象只在 Key 的轮播模式里由 key_allowed_accounts() 构造；普通
+        # allow-list 仍是 set，getattr 返回 None，旧分派路径逐字节不变。
+        rotation = getattr(allowed, "rotation_order", None)
+        if rotation is not None:
+            account = self.pick(realm=realm, exclude=exclude, model=model,
+                                allowed=allowed, scope=scope)
+            if account and session_key:
+                if defer_bind is None:
+                    self.affinity.bind(session_key, account.uid)
+                else:
+                    defer_bind.append(account.uid)
+            return account
         # A page that covers the whole realm is not a page at all: every
         # oversized conversation would rotate through the entire pool and lose
         # its prefix cache every turn (issue #718). Bind it like a normal
@@ -5848,6 +5895,16 @@ class AccountPool(object):
             snapshot = [a for a in snapshot if wb_pool_scope.in_scope(a, scope)]
         if allowed is not None:
             snapshot = [a for a in snapshot if a.uid in allowed]
+        rotation = getattr(allowed, "rotation_order", None)
+        if rotation is not None:
+            by_uid = {a.uid: a for a in snapshot}
+            for uid in rotation:
+                if uid in exclude:
+                    continue
+                account = by_uid.get(uid)
+                if account is not None and account.ready(model=model):
+                    return account
+            return None
         if page is not None:
             snapshot = self._page_slice(snapshot, page)
         if not snapshot:

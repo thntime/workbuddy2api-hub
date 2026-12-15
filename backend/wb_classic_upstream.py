@@ -73,6 +73,11 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     except Exception:
         fb_cfg = {"enabled": False, "auto_chain": False, "chains": {}}
     fb_enabled = bool(fb_cfg.get("enabled"))
+    try:
+        early_margin_m = int(
+            wb_settings.free_cap_early_margin_m(app.ACCOUNTS_DIR) or 0)
+    except Exception:
+        early_margin_m = 0
 
     # Only pass `allowed` when the request actually carries a restriction: a
     # stub pool in tests (and any external pool implementation) keeps its old
@@ -174,6 +179,35 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     initial_model = model
     visited_models = {m for m in (model, requested_model) if m}
     fallback_hops = 0
+
+    def _early_switch_target(account, current_model):
+        """到达最近一次检测上限的安全余量时，返回 (降级目标, 快照)。
+
+        判断按账号×模型进行，数据来自 wb_usage_remaining 里真实的 6004 窗口；
+        没有配置降级链或没有完成的检测样本时没有目标。
+        """
+        if (early_margin_m <= 0 or not fb_enabled
+                or fallback_hops >= wb_model_fallback.MAX_FALLBACK_HOPS):
+            return "", None
+        if not wb_accounts.is_free_cap_model(
+                getattr(account, "realm", ""), current_model):
+            return "", None
+        caps = getattr(account, "model_caps", None)
+        if not isinstance(caps, dict) or not isinstance(caps.get(current_model), dict):
+            return "", None
+        target = _pick_fallback_model(current_model, visited_models)
+        if not target:
+            return "", None
+        try:
+            snap = app.early_switch_snapshot(
+                account, current_model, early_margin_m)
+        except Exception as exc:
+            app.log("account %s: early-switch check failed for '%s': %s"
+                    % (account.uid[:8], current_model, exc))
+            return "", None
+        if not snap or not snap.get("switch"):
+            return "", snap
+        return target, snap
 
     pinned = pin_account if pin_account is not None else app.pinned_account()
     if pinned is not None:
@@ -449,6 +483,32 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 if session_key and app.POOL: app.POOL.affinity.demote(session_key, account.uid)
                 app.account_slot_release(account)
                 continue
+            if account is not None:
+                early_target, early_snap = _early_switch_target(account, model)
+                if early_target:
+                    previous_model = model
+                    model = early_target
+                    visited_models.add(model)
+                    fallback_hops += 1
+                    base_upstream_body = dict(base_upstream_body, model=model)
+                    _prepare_model_body()
+                    ready_total = _texts_count_ready(model)
+                    total = 1 if pinned is not None else max(1, ready_total)
+                    max_attempts = (
+                        1 if pinned is not None
+                        else max(2, total) + 1
+                        + (app.MAX_PRODUCT_SWITCHES if auto_switch else 0))
+                    app.log(
+                        "account %s: early fallback '%s' -> '%s' "
+                        "(used=%s cap=%s threshold=%s%s)"
+                        % (account.uid[:8], previous_model, model,
+                           early_snap.get("used"), early_snap.get("cap"),
+                           early_snap.get("threshold"),
+                           ", estimated" if early_snap.get("estimated") else ""))
+                    if not account.ready(model=model):
+                        app.account_slot_release(account)
+                        tried.add(account.uid)
+                        continue
             if guard:
                 try:
                     admitted = guard.admit(account, model, upstream_body,
@@ -669,14 +729,15 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         # window budget can be measured from; the usage rows alone
                         # lose it (only the last account of a retry batch keeps its
                         # attribution). See note_limit_event().
-                        app.note_limit_event(account, model, reset_at)
+                        cap_sample = app.note_limit_event(account, model, reset_at)
                         # 「达到限额」的唯一标志是上游返回 6004（用户口径）：别的
                         # 429 即使带重置墙钟也不构成额度判定，不记 cap、不写盘。
                         # 记录范围（免费模型）由 note_model_cap 把守——范围外的
                         # 模型返回 False，重启后自动放开，不参与持久化禁用。
                         if is_cap:
                             try:
-                                if account.note_model_cap(model, reset_at):
+                                if account.note_model_cap(model, reset_at,
+                                                          tokens=cap_sample):
                                     app._save_account_caps(account, model, reset_at)
                             except Exception as exc:
                                 app.log("account %s: model cap not persisted: %s"

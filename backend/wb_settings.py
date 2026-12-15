@@ -690,6 +690,24 @@ KEY_ACCOUNTS_MAX = 200
 KEY_ACCOUNT_MAX_LEN = 128
 
 
+class AccountScope(set):
+    """Key 的账号范围，可额外携带轮播顺序。
+
+    调度器仍把它当普通 set 做成员判断与计数；轮播 Key 通过这里的有序列表
+    把顺序带到所有文本路径，不必给每个池接口再加位置参数（旧测试和外部
+    实现仍可沿用原签名）。
+    """
+
+    def __init__(self, refs=(), rotation_order=None):
+        super().__init__(refs)
+        self.rotation_order = (list(rotation_order)
+                              if rotation_order is not None else None)
+
+
+def _clean_account_mode(value):
+    return "rotation" if str(value or "").strip().lower() == "rotation" else "allow"
+
+
 def _clean_account_refs(value):
     """Normalize one key's account allow-list into a list of account ids.
 
@@ -724,12 +742,21 @@ def key_allowed_accounts(entry):
     None (not an empty set) is what the scheduler treats as "every account",
     so an unrestricted key keeps the exact code path it had before.
     """
-    refs = _clean_account_refs((entry or {}).get("accounts"))
+    entry = entry or {}
+    if _clean_account_mode(entry.get("account_mode")) == "rotation":
+        # 空轮播列表表示明确没有可用账号；旧白名单的空列表一直表示不限制。
+        refs = _clean_account_refs(entry.get("rotation_accounts"))
+        return AccountScope(refs, rotation_order=refs)
+    refs = _clean_account_refs(entry.get("accounts"))
     return set(refs) if refs else None
 
 
 def key_allows_account(entry, uid):
     """True when `entry` places no account restriction, or names `uid`."""
+    entry = entry or {}
+    if _clean_account_mode(entry.get("account_mode")) == "rotation":
+        return str(uid or "").strip() in _clean_account_refs(
+            entry.get("rotation_accounts"))
     refs = _clean_account_refs((entry or {}).get("accounts"))
     if not refs:
         return True
@@ -786,6 +813,8 @@ def _clean_key_entry(entry):
         "realm": realm,
         "models": _clean_model_patterns(entry.get("models")),
         "accounts": _clean_account_refs(entry.get("accounts")),
+        "account_mode": _clean_account_mode(entry.get("account_mode")),
+        "rotation_accounts": _clean_account_refs(entry.get("rotation_accounts")),
         "concurrency_limit": concurrency,
         "daily_token_limit": _clean_daily_token_limit(entry.get("daily_token_limit")),
         "credit_limit": clean_credit_limit(entry.get("credit_limit")),
@@ -867,6 +896,8 @@ def api_keys(accounts_dir, include_deleted=False):
                 "key": legacy,
                 "realm": "",
                 "models": [],
+                "account_mode": "allow",
+                "rotation_accounts": [],
                 "enabled": True,
                 "created_at": "",
                 "deleted_at": "",
@@ -964,6 +995,116 @@ def set_api_keys(accounts_dir, keys, delete_ids=None):
         data.pop("api_key_set", None)
         save(accounts_dir, data)
         return [e for e in cleaned if not e.get("deleted_at")]
+
+
+def key_account_mode(entry):
+    """Key 的选号模式：``allow``（旧白名单）或 ``rotation``（轮播）。"""
+    return _clean_account_mode((entry or {}).get("account_mode"))
+
+
+def key_rotation_accounts(entry):
+    """已保存的有序轮播列表（非轮播模式时也原样返回）。"""
+    return _clean_account_refs((entry or {}).get("rotation_accounts"))
+
+
+def add_account_to_rotation_keys(accounts_dir, uid, realm):
+    """把新账号追加到所有同固定出口的轮播 Key。
+
+    只自动维护固定出口的 Key；realm 为空的 Key 跟随面板，不自动加号。
+    原有顺序保留、账号只追加一次。返回修改的 Key 数；错误由调用方记录，
+    账号写入不依赖设置文件能否解析。
+    """
+    uid = str(uid or "").strip()
+    realm = str(realm or "").strip().lower()
+    if not uid or not realm:
+        return 0
+    with _lock:
+        data = load(accounts_dir)
+        rows = data.get("api_keys")
+        if not isinstance(rows, list):
+            return 0
+        out = []
+        changed = 0
+        for raw in rows:
+            if not isinstance(raw, dict):
+                out.append(raw)
+                continue
+            if (key_account_mode(raw) == "rotation"
+                    and not str(raw.get("deleted_at") or "").strip()
+                    and str(raw.get("realm") or "").strip().lower() == realm):
+                refs = _clean_account_refs(raw.get("rotation_accounts"))
+                if uid not in refs:
+                    item = dict(raw)
+                    item["rotation_accounts"] = refs + [uid]
+                    raw = item
+                    changed += 1
+            out.append(raw)
+        if changed:
+            data["api_keys"] = out
+            save(accounts_dir, data)
+        return changed
+
+
+def remove_account_from_rotation_keys(accounts_dir, uid):
+    """从所有轮播 Key 的有序列表移除已删除账号。"""
+    uid = str(uid or "").strip()
+    if not uid:
+        return 0
+    with _lock:
+        data = load(accounts_dir)
+        rows = data.get("api_keys")
+        if not isinstance(rows, list):
+            return 0
+        out = []
+        changed = 0
+        for raw in rows:
+            if isinstance(raw, dict) and key_account_mode(raw) == "rotation":
+                refs = _clean_account_refs(raw.get("rotation_accounts"))
+                if uid in refs:
+                    item = dict(raw)
+                    item["rotation_accounts"] = [ref for ref in refs if ref != uid]
+                    raw = item
+                    changed += 1
+            out.append(raw)
+        if changed:
+            data["api_keys"] = out
+            save(accounts_dir, data)
+        return changed
+
+
+FREE_CAP_EARLY_MARGIN_KEY = "free_cap_early_margin_m"
+FREE_CAP_EARLY_MARGIN_MAX = 1000
+
+
+def free_cap_early_margin_m(accounts_dir):
+    """6004 前提前降级的安全余量（M tokens）；0 关闭。"""
+    try:
+        value = int(load(accounts_dir).get(FREE_CAP_EARLY_MARGIN_KEY) or 0)
+    except (TypeError, ValueError):
+        return 0
+    if value < 0 or value > FREE_CAP_EARLY_MARGIN_MAX:
+        return 0
+    return value
+
+
+def set_free_cap_early_margin_m(accounts_dir, value):
+    """保存 6004 前提前降级余量，返回落盘的整数 M 值。"""
+    if isinstance(value, bool) or value is None:
+        raise ValueError("free_cap_early_margin_m must be an integer 0..%d"
+                         % FREE_CAP_EARLY_MARGIN_MAX)
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("free_cap_early_margin_m must be an integer 0..%d"
+                         % FREE_CAP_EARLY_MARGIN_MAX)
+    if number < 0 or number > FREE_CAP_EARLY_MARGIN_MAX:
+        raise ValueError("free_cap_early_margin_m must be an integer 0..%d"
+                         % FREE_CAP_EARLY_MARGIN_MAX)
+    with _lock:
+        data = load(accounts_dir)
+        data[FREE_CAP_EARLY_MARGIN_KEY] = number
+        save(accounts_dir, data)
+    return number
 
 
 def match_api_key(accounts_dir, supplied, extra_keys=()):

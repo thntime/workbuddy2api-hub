@@ -189,6 +189,8 @@ def panel_options(app):
         "prompt": wb_settings.prompt_config(app.ACCOUNTS_DIR),
         "content_rescue": app.CONTENT_RESCUE.stats(),
         "model_fallback": wb_settings.model_fallback_config(app.ACCOUNTS_DIR),
+        "free_cap_early_margin_m": wb_settings.free_cap_early_margin_m(
+            app.ACCOUNTS_DIR),
         "ip_blacklist": wb_settings.ip_blacklist(app.ACCOUNTS_DIR),
         "window_probe": wb_settings.window_probe(app.ACCOUNTS_DIR),
         "quota_scan_models": wb_settings.quota_scan_models(app.ACCOUNTS_DIR),
@@ -1179,6 +1181,13 @@ def _upstreams_and_media(app, handler, payload, reply):
         try:
             reply["model_fallback"] = wb_settings.set_model_fallback_config(
                 app.ACCOUNTS_DIR, raw)
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
+    if "free_cap_early_margin_m" in payload:
+        try:
+            reply["free_cap_early_margin_m"] = (
+                wb_settings.set_free_cap_early_margin_m(
+                    app.ACCOUNTS_DIR, payload.get("free_cap_early_margin_m")))
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
     if "ip_blacklist" in payload:

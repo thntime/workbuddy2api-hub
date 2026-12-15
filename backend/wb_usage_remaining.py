@@ -432,10 +432,11 @@ def note_limit_event(account, model, reset_at):
     yet. Everything is best-effort - a failure to record must never break the
     request that is already failing.
     """
+    sample = 0
     try:
         uid = getattr(account, "uid", "") or ""
         if not uid or not model or not reset_at:
-            return
+            return 0
         at = time.time()
         with app._remaining_state_lock:
             app._remaining_refresh(app._remaining_state)
@@ -463,6 +464,7 @@ def note_limit_event(account, model, reset_at):
             app._merge_event(app._remaining_state, event, "file")
     except Exception as exc:
         app.log("limit event not recorded: %s" % exc)
+    return int(sample or 0)
 
 
 def _fold_remaining(row, state):
@@ -1105,6 +1107,108 @@ def remaining_usage(ttl=None):
         app._remaining_cache.update({"at": time.time(), "built_at": time.time(),
                                  "data": data})
     return data
+
+
+def _early_cap_tokens(account, model):
+    """该账号×模型最近一次 6004 的检测样本（tokens；0 = 未知）。
+
+    新检测把样本存在凭证档的 modelCaps 条目；旧检测只有恢复时刻，样本还在
+    持久的 limit-events 日志里，按同一恢复时刻匹配。查到后缓存在条目上，
+    每个进程只扫一次日志。
+    """
+    caps = getattr(account, "model_caps", None)
+    if not isinstance(caps, dict):
+        return 0
+    entry = caps.get(model)
+    if not isinstance(entry, dict):
+        return 0
+    try:
+        tokens = int(entry.get("tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
+    if tokens > 0:
+        return tokens
+    try:
+        reset = float(entry.get("reset") or 0)
+    except (TypeError, ValueError):
+        return 0
+    if reset <= 0:
+        return 0
+    uid = str(getattr(account, "uid", "") or "")
+    if not uid:
+        return 0
+    best = 0
+    try:
+        with app._remaining_state_lock:
+            app._remaining_refresh(app._remaining_state)
+            for event in app._remaining_state.get("events", ()):
+                if (str(event.get("account") or "") != uid
+                        or str(event.get("model") or "") != model):
+                    continue
+                try:
+                    event_reset = float(event.get("reset") or 0)
+                    sample = int(event.get("sample") or 0)
+                    at = float(event.get("at") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if sample > 0 and abs(event_reset - reset) <= 1.0:
+                    if sample > best or (sample == best and at > 0):
+                        best = sample
+    except Exception:
+        return 0
+    if best > 0:
+        # 缓存在内存里的凭证条目上；下一次保存账号时会一并落盘。
+        entry["tokens"] = best
+    return best
+
+
+def early_switch_snapshot(account, model, margin_m, payload=None):
+    """检查该账号×模型是否到达“检测上限 − 安全余量”。
+
+    ``payload`` 供测试传入指定时刻的载荷；请求路径使用正常的缓存余量载荷。
+    上限样本只来自真实检测到的 6004 窗口，按账号×模型隔离；没有检测值或
+    没有恢复锚点时不提前切换。
+    """
+    result = {
+        "switch": False, "used": 0, "cap": 0, "threshold": 0,
+        "estimated": False, "cooling": False,
+    }
+    try:
+        margin = int(margin_m or 0)
+    except (TypeError, ValueError):
+        margin = 0
+    if margin <= 0:
+        return result
+    cap = _early_cap_tokens(account, model)
+    result["cap"] = cap
+    if cap <= 0:
+        return result
+    threshold = cap - margin * 1000000
+    result["threshold"] = threshold
+    if threshold <= 0:
+        return result
+    if payload is None:
+        payload = app.remaining_usage()
+    uid = str(getattr(account, "uid", "") or "")
+    row = None
+    for item in (payload or {}).get("rows") or ():
+        if (str(item.get("uid") or "") == uid
+                and str(item.get("model") or "") == model):
+            row = item
+            break
+    if row is None:
+        return result
+    try:
+        used = int(row.get("used") or 0)
+    except (TypeError, ValueError):
+        used = 0
+    result.update({
+        "used": used,
+        "estimated": bool(row.get("estimated")),
+        "cooling": bool(row.get("cooling")),
+    })
+    result["switch"] = (not result["cooling"] and used >= threshold)
+    return result
 
 
 def remaining_usage_etag():
