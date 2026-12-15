@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.1.0-2496ED?style=flat-square" alt="Version 2.7.1.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.2.0-2496ED?style=flat-square" alt="Version 2.7.2.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,9 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.1 正式版**新增 [Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.1.0/WorkBuddy2API-windows-x64-v2.7.1.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.1.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.2.0 正式版**修复 Go Chat 对 pi-ai/DSH 默认发送的 `store:false` 与 `prompt_cache_retention` 的兼容性，并修复历史用量清理、积分额度统计与账号误冷却问题。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.2.0/WorkBuddy2API-windows-x64-v2.7.2.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+
+> **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
 ## 核心特性
 
@@ -47,19 +49,47 @@ This project is for protocol research and personal use only. Prefer the official
 
 ---
 
-## 💖 赞助商
+## Go 内核无法使用时，如何回退
 
-> 本仓库为私有自用分支，赞助商列表沿用上游记录，仅供参考。
+> 本仓库为私有自用分支，仅供个人使用。
 
-<table>
-<tr>
-<td width="180" align="center" valign="middle">
-  <a href="https://agentrouter.org/register?aff=unrV"><img src="https://raw.githubusercontent.com/88lin/picx-images-hosting/master/90C5FAD072EA247822CB88BB32512A41.webp" alt="Agent Router" width="150"></a>
-</td>
-<td valign="middle"><b><a href="https://agentrouter.org/register?aff=unrV">Agent Router</a></b>&nbsp;是免费公益大模型 API 平台，支持 Claude-opus-5.5、GPT-6 Astra、GPT-6.1 Sol、deepseek-v4-flash 等主流模型，国内直连。注册送 ＄175（每日签到得 ＄25，被邀得 ＄50），支持 GitHub / LinuxDo 登录。</td>
-</tr>
-</table>
+**如果升级后无法启动，或常用客户端在 Go 下反复报错，优先试用当前版本的 Python 内核。** 如果仍然无法使用，建议先退回 [**v2.6.1**](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.6.1)。此前一直稳定使用 2.4 系列的用户，也可以选择 [**v2.4.1**](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.4.1)。
 
+| 你的情况 | 推荐方案 | 用量数据如何处理 |
+|---|---|---|
+| 面板能打开，想保留升级后的用量 | 在当前版本切换到 Python | 继续使用当前账本，无需转换回 JSONL |
+| 需要恢复 Go 引入前的 Python 版本 | 优先选择 [v2.6.1](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.6.1) | 支持 SQLite，建议恢复当时的完整备份 |
+| 原来使用 v2.4.1，保留了配套备份 | 选择 [v2.4.1](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.4.1) | 使用旧版 JSONL 用量记录，不能直接读取新版 SQLite 主账本 |
+
+### 方案一：保留当前版本，切回 Python
+
+1. 在「设置 → 网关内核」选择 Python，保存后按提示重启。在面板确认实际运行内核，再用原客户端发送一条简短请求。
+2. 如果面板打不开，使用统一启动器的用户可以设置环境变量 `WB_GATEWAY_ENGINE=python` 后重新启动。Docker 用户可在原服务的 `environment` 列表中添加 `- WB_GATEWAY_ENGINE=python`，然后执行 `docker compose up -d --force-recreate wb-proxy`。如果服务名不同，请替换为实际名称。
+3. 环境变量会锁定内核。以后要恢复面板选择，请移除该变量并重启，Docker 需要重新创建容器。若启动日志提示账本仍有未结算请求，请先处理账本异常，保留原始数据和日志。
+
+### 方案二：恢复旧版本程序和配套数据
+
+> [!WARNING]
+> **先停服备份，再降级。** 恢复旧快照后，快照之后产生的用量、账号和设置变更不会自动合并。没有升级前备份时，优先使用方案一。请勿让旧程序直接写入唯一一份新版数据，也不要同时启动两个实例共用同一数据目录。
+
+1. **保留现状。** 暂停自动更新，等待正在处理的请求结束并停止网关。将整个数据目录另存到其他位置。Windows 整理版通常为 `data/`，标准包请保留 `accounts/`、`usage/` 和其他自定义数据目录。Docker 还要保存 Compose 文件、`.env` 和所有挂载卷的内容。
+2. **Windows。** 从上表的发布页下载旧版完整包，解压到新目录。将该版本的备份恢复到旧包对应目录，确认 `accounts/` 与 `usage/` 的位置，再运行旧包的 `start-wb-proxy.bat`。不要覆盖现有安装目录。
+3. **Docker / NAS。** 在原 Compose 项目中，将 `wb-proxy` 的 `image` 固定为下表中的一个版本，保留原端口配置，将 `/app/accounts`、`/app/usage` 的宿主机路径指向旧版备份的工作副本。移除仅适用于 Go 的启动参数和环境变量，使用旧镜像默认入口。不要执行 `docker compose down -v`。
+
+   | 版本 | Docker 镜像 |
+   |---|---|
+   | v2.6.1（优先） | `ghcr.io/thntime/workbuddy2api-hub:v2.6.1` |
+   | v2.4.1 | `ghcr.io/thntime/workbuddy2api-hub:v2.4.1` |
+
+   ```bash
+   docker compose pull wb-proxy
+   docker compose up -d --no-build wb-proxy
+   docker compose logs --tail=50 wb-proxy
+   ```
+
+4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
+
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -86,7 +116,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.1** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.2.0** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -104,7 +134,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.1.0
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.2.0
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -134,7 +164,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.1.0/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.0/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -346,7 +376,12 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 
 ## 七、版本更新记录 (Changelog)
 
-### Unreleased
+#### v2.7.2
+
+- 修复 Go Chat 接口兼容 DSH 所用 pi-ai 1.10.0 发送的 `store:false`；Chat 和 Responses 支持 `prompt_cache_retention` 缓存提示，修复这些参数导致的本地 400。
+- 修复 SQLite 同时限制保留天数和条数时可能误删近期明细；Go 的 API Key 准入、预扣与 Python 累计积分统计计入归档消费。
+- 本地额度不足、媒体预算限制不再导致共享上游账号误冷却；修复离线转换成功后仍显示旧升级向导的问题，补齐 OpenWrt `python3-logging` 依赖。
+- 升级前请停服备份；完整说明见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 #### v2.7.1
 
@@ -394,7 +429,6 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 - [M0–M3 历史记录](https://github.com/thntime/workbuddy2api-hub/blob/v2.6.1-go/docs/hybrid/Report-M0-M3.md) 介绍早期由 Python 负责鉴权和结算、Go 处理原生流的实验架构。
 
 本版更新与完整历史版本请查阅 **[docs/CHANGELOG.md](docs/CHANGELOG.md)**。
-
 ---
 
 ## 八、致谢与引用声明 (Credits & References)
