@@ -246,13 +246,15 @@ func localSettings(raw []byte, keys []dispatch.Key) bool {
 	}
 	type row struct {
 		ID, Key, Realm   string
+		AccountMode      string `json:"account_mode"`
 		Enabled          *bool
 		Deleted          string `json:"deleted_at"`
 		Models, Accounts json.RawMessage
-		Limit            json.Number `json:"concurrency_limit"`
-		Max              json.Number `json:"max_concurrency"`
-		Tokens           json.Number `json:"daily_token_limit"`
-		Credit           json.Number `json:"credit_limit"`
+		RotationAccounts json.RawMessage `json:"rotation_accounts"`
+		Limit            json.Number     `json:"concurrency_limit"`
+		Max              json.Number     `json:"max_concurrency"`
+		Tokens           json.Number     `json:"daily_token_limit"`
+		Credit           json.Number     `json:"credit_limit"`
 	}
 	var rows []row
 	if value, ok := data["api_keys"]; ok {
@@ -285,7 +287,10 @@ func localSettings(raw []byte, keys []dispatch.Key) bool {
 			if limit == "" || limit == "0" {
 				limit = r.Max
 			}
-			if !sameRestrictions(r.Models, k.Models, true) || !sameRestrictions(r.Accounts, k.Accounts, false) ||
+			if normalizedAccountMode(r.AccountMode) != normalizedAccountMode(k.AccountMode) ||
+				!sameRestrictions(r.Models, k.Models, true) ||
+				!sameRestrictions(r.Accounts, k.Accounts, false) ||
+				!sameRestrictions(r.RotationAccounts, k.RotationAccounts, false) ||
 				!sameLimit(limit, int64(k.Limit), 1) || !sameLimit(r.Tokens, k.DailyTokens, 1000000) {
 				return false
 			}

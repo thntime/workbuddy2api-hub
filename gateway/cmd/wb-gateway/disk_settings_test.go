@@ -37,6 +37,39 @@ func TestDiskSettingsHarness(t *testing.T) {
 	}
 }
 
+func TestDiskSettingsKeyRotation(t *testing.T) {
+	diskSettingsEnv(t)
+	const raw = `{"api_keys":[{"id":"rot","key":"fixture","enabled":true,"account_mode":"rotation","rotation_accounts":["b","a","b"],"accounts":["legacy"]},
+ {"id":"old","key":"","deleted_at":"2026-01-01","account_mode":"rotation","rotation_accounts":[]}]}`
+	var p deepPolicy
+	if err := diskSettings([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Keys) != 1 {
+		t.Fatal("rotation key not published")
+	}
+	k := p.Keys[0]
+	if k.AccountMode != "rotation" || !slices.Equal(k.RotationAccounts, []string{"b", "a"}) ||
+		k.AllowsAccount("legacy") || !k.AllowsAccount("b") || !localSettings([]byte(raw), p.Keys) {
+		t.Fatal("rotation key restrictions")
+	}
+	const allowRaw = `{"api_keys":[{"id":"allow","key":"fixture","enabled":true,"account_mode":"allow","rotation_accounts":["b"],"accounts":["a"]}]}`
+	var q deepPolicy
+	if err := diskSettings([]byte(allowRaw), &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.Keys[0].AccountMode != "allow" || !q.Keys[0].AllowsAccount("a") ||
+		q.Keys[0].AllowsAccount("b") || !localSettings([]byte(allowRaw), q.Keys) {
+		t.Fatal("allow key restrictions")
+	}
+	const legacyRaw = `{"api_keys":[{"id":"legacy","key":"fixture","enabled":true}]}`
+	var r deepPolicy
+	if err := diskSettings([]byte(legacyRaw), &r); err != nil || r.Keys[0].AccountMode != "allow" ||
+		!r.Keys[0].AllowsAccount("a") || !localSettings([]byte(legacyRaw), r.Keys) {
+		t.Fatal("legacy key default")
+	}
+}
+
 func TestDiskSettingsPermissions(t *testing.T) {
 	diskSettingsEnv(t)
 	const raw = `{"api_keys":[{"id":"test","key":"fixture","realm":"CN","models":"MODEL/*; foo,foo","accounts":["a","a","B"],"max_concurrency":3,"credit_limit":1.25},

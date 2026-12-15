@@ -32,6 +32,8 @@ def snapshot(p):
         keys.append(dict(id=k["id"], secret=k["key"], enabled=True,
                          realm=k.get("realm") or "", models=k.get("models") or [],
                          accounts=k.get("accounts") or [], limit=k.get("concurrency_limit", 0),
+                         account_mode=k.get("account_mode") or "allow",
+                         rotation_accounts=k.get("rotation_accounts") or [],
                          daily_tokens=int((k.get("daily_token_limit") or 0) * 1000000),
                          daily_credit=k.get("credit_limit") or 0))
     accounts, headers, catalogs, routes, sources = [], {}, {}, {}, {}

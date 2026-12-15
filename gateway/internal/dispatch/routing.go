@@ -1,7 +1,6 @@
 package dispatch
 
 import (
-	"slices"
 	"strings"
 	"time"
 )
@@ -13,6 +12,6 @@ func RouteKey(cfg Config, secret string) (Key, bool) { return authenticate(cfg.K
 func (k Key) Serves(a Account, model string) bool {
 	model = strings.ToLower(model)
 	return a.Enabled && (a.Expires <= 0 || a.Expires > time.Now().Unix()) &&
-		(len(k.Accounts) == 0 || slices.Contains(k.Accounts, a.UID)) &&
+		k.AllowsAccount(a.UID) &&
 		allows(k.Models, model) && len(a.Models) > 0 && allows(a.Models, model)
 }

@@ -72,13 +72,21 @@ func diskRestrictions(raw json.RawMessage, models bool) ([]string, bool) {
 	return out, models || len(out) <= 200
 }
 
+func normalizedAccountMode(value string) string {
+	if strings.EqualFold(strings.TrimSpace(value), "rotation") {
+		return "rotation"
+	}
+	return "allow"
+}
+
 func diskKey(row diskFields) (dispatch.Key, bool) {
-	k := dispatch.Key{Enabled: true}
+	k := dispatch.Key{Enabled: true, AccountMode: "allow"}
 	// Allow metadata written by wb_settings, but no unimplemented permissions.
 	for name := range row {
 		switch name {
 		case "id", "name", "key", "realm", "models", "accounts", "concurrency_limit", "max_concurrency",
-			"daily_token_limit", "credit_limit", "enabled", "created_at", "deleted_at":
+			"account_mode", "rotation_accounts", "daily_token_limit", "credit_limit", "enabled",
+			"created_at", "deleted_at":
 		default:
 			return k, false
 		}
@@ -113,12 +121,26 @@ func diskKey(row diskFields) (dispatch.Key, bool) {
 	if credit > 0 && k.DailyCredit == 0 {
 		return k, false
 	}
+	var mode string
+	if !row.read("account_mode", &mode) {
+		return k, false
+	}
+	k.AccountMode = normalizedAccountMode(mode)
 	var ok bool
 	if k.Models, ok = diskRestrictions(row["models"], true); !ok {
 		return k, false
 	}
 	k.Accounts, ok = diskRestrictions(row["accounts"], false)
-	return k, ok
+	if !ok {
+		return k, false
+	}
+	if k.RotationAccounts, ok = diskRestrictions(row["rotation_accounts"], false); !ok {
+		return k, false
+	}
+	if k.AccountMode == "rotation" && k.RotationAccounts == nil {
+		k.RotationAccounts = []string{}
+	}
+	return k, true
 }
 
 func diskAPIKeys(m diskFields) ([]dispatch.Key, bool) {
@@ -149,7 +171,7 @@ func diskAPIKeys(m diskFields) ([]dispatch.Key, bool) {
 		if secret == "" {
 			return nil, false
 		}
-		return []dispatch.Key{{ID: id, Secret: secret, Enabled: true}}, true
+		return []dispatch.Key{{ID: id, Secret: secret, Enabled: true, AccountMode: "allow"}}, true
 	}
 	if !m.read("api_keys", &rows) {
 		return nil, false

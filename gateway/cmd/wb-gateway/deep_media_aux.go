@@ -109,7 +109,7 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 	var accounts []dispatch.Account
 	now := time.Now().Unix()
 	for _, a := range cfg.Accounts {
-		if !a.Enabled || a.Expires > 0 && a.Expires <= now || len(key.Accounts) > 0 && !slices.Contains(key.Accounts, a.UID) {
+		if !a.Enabled || a.Expires > 0 && a.Expires <= now || !key.AllowsAccount(a.UID) {
 			continue
 		}
 		if realm != "" && a.Realm != realm && !(balance && realm == "all" && key.Realm == "" && (a.Realm == "cn" || a.Realm == "intl")) {

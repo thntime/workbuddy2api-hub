@@ -42,15 +42,27 @@ type Config struct {
 }
 
 type Key struct {
-	ID          string   `json:"id"`
-	Secret      string   `json:"secret"`
-	Realm       string   `json:"realm"`
-	Enabled     bool     `json:"enabled"`
-	Models      []string `json:"models"`
-	Accounts    []string `json:"accounts"`
-	Limit       int      `json:"limit"`
-	DailyTokens int64    `json:"daily_tokens"`
-	DailyCredit float64  `json:"daily_credit"`
+	ID               string   `json:"id"`
+	Secret           string   `json:"secret"`
+	Realm            string   `json:"realm"`
+	Enabled          bool     `json:"enabled"`
+	Models           []string `json:"models"`
+	Accounts         []string `json:"accounts"`
+	AccountMode      string   `json:"account_mode,omitempty"`
+	RotationAccounts []string `json:"rotation_accounts,omitempty"`
+	Limit            int      `json:"limit"`
+	DailyTokens      int64    `json:"daily_tokens"`
+	DailyCredit      float64  `json:"daily_credit"`
+}
+
+// AllowsAccount reports whether the key's account scope permits uid.
+// Rotation mode uses only the ordered list and fails closed when it is empty.
+// Allow mode keeps the historical empty-means-unrestricted behaviour.
+func (k Key) AllowsAccount(uid string) bool {
+	if k.AccountMode == "rotation" {
+		return slices.Contains(k.RotationAccounts, uid)
+	}
+	return len(k.Accounts) == 0 || slices.Contains(k.Accounts, uid)
 }
 
 type Account struct {
@@ -296,7 +308,7 @@ func candidates(cfg Config, k Key, in Input) []Account {
 		if in.Realm != "" && in.Realm != a.Realm || slices.Contains(in.Exclude, a.UID) {
 			continue
 		}
-		if len(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) || !allows(a.Models, in.Model) {
+		if !k.AllowsAccount(a.UID) || !allows(a.Models, in.Model) {
 			continue
 		}
 		if !validTarget(a.URL, false) || a.Proxy != "" && !validTarget(a.Proxy, true) {
@@ -357,7 +369,7 @@ func (p *Pool) bind(id sessionID, uid string, now time.Time) {
 
 // Caller holds mu. Session history is only a ranking hint over the current
 // permitted set. Among healthy peers prefer affinity, priority and latency.
-func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool) (*Account, time.Duration, bool) {
+func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool, rotation []string) (*Account, time.Duration, bool) {
 	if !now.Before(p.sweep) {
 		for target, until := range p.cooldown {
 			if !until.After(now) {
@@ -366,6 +378,50 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		}
 		p.sweepHealth(now)
 		p.sweep = now.Add(time.Minute)
+	}
+	// Ordered key rotation deliberately precedes session affinity, page
+	// rotation, priority and weights. It only skips accounts that are not
+	// ready for this request and never advances a cursor of its own.
+	if rotation != nil {
+		byUID := make(map[string]*Account, len(accounts))
+		for i := range accounts {
+			byUID[accounts[i].UID] = &accounts[i]
+		}
+		var best *Account
+		var wake time.Duration
+		eligible := false
+		for _, uid := range rotation {
+			a := byUID[uid]
+			if a == nil || a.Expires != 0 && a.Expires <= now.Unix() {
+				continue
+			}
+			if a.Guard != nil {
+				ready, waiting := p.creditReady(a, creditInput(in, id), now)
+				if !ready {
+					eligible = eligible || waiting
+					continue
+				}
+			}
+			eligible = true
+			if limit > 0 && p.accounts[a.UID] >= limit {
+				continue
+			}
+			until := p.holdUntil(a.UID, in.Model)
+			if delay := until.Sub(now); delay > 0 {
+				if wake == 0 || delay < wake {
+					wake = delay
+				}
+				continue
+			}
+			if !available {
+				if best == nil {
+					best = a
+				}
+				continue
+			}
+			return a, 0, true
+		}
+		return best, wake, eligible
 	}
 	var warm []binding
 	if in.Session != "" {
@@ -553,6 +609,13 @@ reload:
 			return nil, http.StatusForbidden, errors.New("model not permitted")
 		}
 		accounts := candidates(cfg, k, in)
+		var rotation []string
+		if k.AccountMode == "rotation" {
+			rotation = k.RotationAccounts
+			if rotation == nil {
+				rotation = []string{}
+			}
+		}
 		id := sessionID{key: k.ID, realm: in.Realm, digest: sha256.Sum256([]byte(in.Session))}
 		if deadline.IsZero() {
 			deadline = time.Now().Add(time.Duration(cfg.WaitMS) * time.Millisecond)
@@ -583,7 +646,7 @@ reload:
 			now := p.now()
 			capacity := (cfg.Limit == 0 || p.total < cfg.Limit) && (k.Limit == 0 || p.keys[k.ID] < k.Limit)
 			available := capacity && p.turn(&ticket, now)
-			selected, wake, eligible := p.pick(accounts, in, id, cfg.AccountLimit, now, available)
+			selected, wake, eligible := p.pick(accounts, in, id, cfg.AccountLimit, now, available, rotation)
 			if !eligible {
 				p.mu.Unlock()
 				return nil, http.StatusServiceUnavailable, errors.New("no eligible account")
@@ -697,6 +760,7 @@ func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id session
 	a.Models = slices.Clone(a.Models)
 	k.Accounts = slices.Clone(k.Accounts)
 	k.Models = slices.Clone(k.Models)
+	k.RotationAccounts = slices.Clone(k.RotationAccounts)
 	// Keep only the release identity alive, not the config or client input.
 	keyID, uid, model := k.ID, a.UID, in.Model
 	var once sync.Once

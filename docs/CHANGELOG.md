@@ -1,3 +1,9 @@
+## v2.7.3.1
+
+- Go 原生网关补齐 API Key 账号轮播字段：解析并校验 `account_mode` / `rotation_accounts`，轮播 Key 按有序列表选择首个可用账号，忽略旧 `accounts` 白名单；空轮播列表失败关闭，旧 Key 默认 `allow`。
+- 修复生产设置包含轮播字段时 Go 启动预检返回 `auth` 的问题；Go 混合模式策略快照携带轮播字段，本地设置一致性校验覆盖轮播配置。
+- 验证：Go `go test ./...` 全绿；用当前生产设置启动 Go 旁路，轮播 Key 选中列表首号，含 DSH GUI / file-reference 指纹的请求返回 200；Python 全量测试 386 passed。
+
 ## v2.7.3.0
 
 - 合并上游 v2.7.3：Go 原生网关补齐 Python 的 11-128 渠道指纹清洗（DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode，含工具描述与计费头），修复 DSH 请求在 Go 下被上游 400/11128 拒绝；同时包含断流恢复、动态模型目录、免费模型计费、HTTPS 反代退登录与未决账单解锁等修复。

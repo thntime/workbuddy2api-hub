@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3.0-2496ED?style=flat-square" alt="Version 2.7.3.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3.1-2496ED?style=flat-square" alt="Version 2.7.3.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.3.0 正式版**合并上游 v2.7.3：Go 原生网关补齐 DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode 的 11-128 渠道指纹清洗，修复 DSH 请求在 Go 下被上游 400/11128 拒绝；同时包含断流恢复、动态模型目录、免费模型计费、HTTPS 反代退登录与未决账单解锁等修复。另含 v2.7.2.1 的 API Key 账号轮播、免费模型提前降级，以及轮播顺序列表的竖排样式。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.3.0/WorkBuddy2API-windows-x64-v2.7.3.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.3.1 正式版**在 v2.7.3.0 基础上，为 Go 原生网关补齐 API Key 账号轮播字段 `account_mode` / `rotation_accounts` 的解析与选号，修复启用轮播后 Go 启动预检报 `auth` 的问题；轮播 Key 按有序列表选择首个可用账号，空列表失败关闭，旧 Key 保持白名单行为。DSH 11-128 指纹清洗、断流恢复、动态模型目录、免费模型计费修复，以及 Python 的账号轮播与提前降级均保留。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.3.1/WorkBuddy2API-windows-x64-v2.7.3.1.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.1/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -89,7 +89,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.1/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -116,7 +116,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.3.0** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.3.1** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -134,7 +134,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.3.0
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.3.1
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -164,7 +164,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.1/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -392,6 +392,12 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ---
 
 ## 七、版本更新记录 (Changelog)
+
+#### v2.7.3.1
+
+- Go 原生网关补齐 API Key 轮播字段：解析并校验 `account_mode` / `rotation_accounts`，轮播 Key 按有序列表选择首个可用账号，忽略旧 `accounts` 白名单；空轮播列表失败关闭，旧 Key 默认 `allow`。
+- 修复生产设置包含轮播字段时 Go 启动预检返回 `auth` 的问题；Go 混合模式策略快照也携带轮播字段，本地设置一致性校验覆盖轮播配置。
+- 验证：Go `go test ./...` 全绿；用当前生产设置启动 Go 旁路，轮播 Key 选中列表首号，含 DSH GUI / file-reference 指纹的请求返回 200；Python 全量测试 386 passed。
 
 #### v2.7.3.0
 
