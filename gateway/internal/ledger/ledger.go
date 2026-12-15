@@ -339,6 +339,17 @@ func (s *Store) Commit(id string, row map[string]any) error {
 			if e.Key == nil || *e.Key != m.Reservation.Key {
 				return ErrConflict
 			}
+			// A live request with a known terminal failure is never replayed.
+			// Keep its quota hold separate from usage (which remains unknown).
+			if e.Outcome == "upstream_aborted" && row["usage_missing"] == true && row["review_required"] == true {
+				data, err := json.Marshal(m)
+				if err != nil {
+					return err
+				}
+				if err = one(tx, "INSERT INTO extra(name,data,stamp) VALUES('go_usage_review',?,?)", data, time.Now().UnixNano()); err != nil {
+					return err
+				}
+			}
 			m.Reservation = nil
 		}
 		if previous, ok := s.settling[id]; ok && previous != digest {
@@ -395,6 +406,30 @@ func (s *Store) Unresolved(id string) error {
 		s.blocked = true
 		return one(tx, "UPDATE extra SET name='hybrid_unresolved',stamp=? WHERE id=? AND name='hybrid_intent'", time.Now().UnixNano(), markerID(id))
 	})
+}
+
+// ClearUnresolved removes quarantined unresolved markers after operator review
+// and clears the sticky blocked flag when SQLite succeeds.
+func (s *Store) ClearUnresolved() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cleared int64
+	err := s.writeLocked(func(tx *sql.Tx) error {
+		res, err := tx.Exec("DELETE FROM extra WHERE name='hybrid_unresolved'")
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		cleared = n
+		return nil
+	})
+	if err == nil {
+		s.blocked = false
+	}
+	return cleared, err
 }
 
 // Quota returns token and credit totals since an inclusive Unix second.

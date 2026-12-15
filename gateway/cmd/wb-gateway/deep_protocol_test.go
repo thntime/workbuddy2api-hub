@@ -109,6 +109,30 @@ func TestDeepProtocolChat(t *testing.T) {
 	}
 }
 
+func TestDeepProtocolClientHints(t *testing.T) {
+	for _, tc := range []struct {
+		name, route, raw string
+	}{
+		{"chat-store-false", "chat", `{"messages":[{"role":"user","content":"hi"}],"store":false}`},
+		{"chat-store-true", "chat", `{"messages":[{"role":"user","content":"hi"}],"store":true}`},
+		{"chat-store-null", "chat", `{"messages":[{"role":"user","content":"hi"}],"store":null}`},
+		{"chat-retention-24h", "chat", `{"messages":[{"role":"user","content":"hi"}],"store":false,"prompt_cache_retention":"24h"}`},
+		{"chat-retention-in-memory", "chat", `{"messages":[{"role":"user","content":"hi"}],"prompt_cache_retention":"in_memory"}`},
+		{"chat-retention-null", "chat", `{"messages":[{"role":"user","content":"hi"}],"prompt_cache_retention":null}`},
+		{"responses-store-and-retention", "responses", `{"input":"hi","store":false,"prompt_cache_retention":"24h"}`},
+		{"responses-retention-null", "responses", `{"input":"hi","store":true,"prompt_cache_retention":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, out := protocolTestPlan(t, tc.route, tc.raw, "gpt-6-astra")
+			for _, k := range []string{"store", "prompt_cache_retention"} {
+				if _, exists := out[k]; exists {
+					t.Fatalf("client-only field %q leaked upstream: %v", k, out)
+				}
+			}
+		})
+	}
+}
+
 func TestDeepProtocolResponsesReplay(t *testing.T) {
 	p, out := protocolTestPlan(t, "responses", `{
  "model":"public","stream":true,"instructions":"client instruction","store":false,
@@ -209,19 +233,32 @@ func TestDeepProtocolReject(t *testing.T) {
 		{"chat", `{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,!!!"}}]}]}`},
 		{"other", `{}`}, {"chat", `{"messages":[]}`}, {"chat", `{"messages":[{"role":"user","content":"sensitive"}],"upstream":"http://invalid"}`},
 		{"chat", `{"messages":[{"role":"user","content":"x"}],"n":2}`},
-		{"chat", `{"messages":[{"role":"user","content":"x"}],"store":true}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"store":123}`},
 		{"chat", `{"messages":[{"role":"user","content":"x"}],"store":"false"}`},
 		{"chat", `{"messages":[{"role":"user","content":"x"}],"stream":"false"}`},
 		{"chat", `{"messages":[{"role":"user","content":"x"}],"max_tokens":-2}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"store":"false"}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"store":1}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"prompt_cache_retention":24}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"prompt_cache_retention":""}`},
+		{"chat", `{"messages":[{"role":"user","content":"x"}],"prompt_cache_retention":" "}`},
 		{"chat", `{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"file:///x"}}]}]}`},
 		{"responses", `{"input":"x","previous_response_id":"resp_1"}`},
-		{"responses", `{"input":"x","tools":[{"type":"web_search"}]}`},
+		{"responses", `{"input":"x","tools":[{"type":"code_interpreter"}]}`},
+		{"responses", `{"input":"x","client_metadata":"bad"}`},
+		{"responses", `{"input":"x","client_metadata":123}`},
+		{"responses", `{"input":"x","tools":[{"type":"web_search"}],"tool_choice":{"type":"web_search"}}`},
 		{"responses", `{"input":"x","tools":[{"type":"namespace","name":"ns","tools":[]}]}`},
 		{"responses", `{"input":[{"type":"compaction","encrypted_content":"sensitive"}]}`},
 		{"responses", `{"input":"x","store":"true"}`},
+		{"responses", `{"input":"x","prompt_cache_retention":24}`},
+		{"responses", `{"input":"x","prompt_cache_retention":""}`},
+		{"responses", `{"input":"x","prompt_cache_retention":" "}`},
 		{"responses", `{"input":"x","tools":[{"type":"function","name":"x","parameters":{"$ref":"https://invalid"}}]}`},
 		{"messages", `{"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","data":"abc"}}]}]}`},
 		{"messages", `{"messages":[{"role":"user","content":"x"}],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`},
+		{"messages", `{"messages":[{"role":"user","content":"x"}],"store":false}`},
+		{"messages", `{"messages":[{"role":"user","content":"x"}],"prompt_cache_retention":"24h"}`},
 	} {
 		plan, err := deepProtocol(tc.route, protocolTestBody(t, tc.raw), "mock", "fixture")
 		if err == nil || len(plan.Upstream.Body) > 0 || strings.Contains(err.Error(), "sensitive") {
@@ -287,5 +324,34 @@ func TestDeepProtocolHistory(t *testing.T) {
 	msgs := chatList(out["messages"])
 	if len(msgs) != 6 || len(chatList(chatMap(msgs[2])["tool_calls"])) != 2 || chatMap(msgs[2])["reasoning"] != "thought" || chatMap(msgs[3])["tool_call_id"] != "b" || chatMap(msgs[4])["tool_call_id"] != "a" || chatMap(msgs[5])["content"] != "next" {
 		t.Fatal(msgs)
+	}
+}
+
+func TestDeepProtocolResponsesCodexCompat(t *testing.T) {
+	p, out := protocolTestPlan(t, "responses", `{
+		"model":"gpt-5",
+		"input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}],
+		"client_metadata":{"x-codex-turn-metadata":"{\"workspaces\":{}}"},
+		"tools":[
+			{"type":"function","name":"exec_command","description":"run","strict":false,"parameters":{"type":"object","properties":{}}},
+			{"type":"namespace","name":"mcp__fs","description":"fs","tools":[{"type":"function","name":"read","description":"read","parameters":{"type":"object","properties":{}}}]},
+			{"type":"web_search","external_web_access":true},
+			{"type":"web_search_preview"}
+		]
+	}`, "mock")
+	if out["client_metadata"] != nil {
+		t.Fatalf("client_metadata leaked upstream: %v", out["client_metadata"])
+	}
+	tools := chatList(out["tools"])
+	if len(tools) != 2 {
+		t.Fatalf("expected 2 upstream function tools, got %d: %v", len(tools), tools)
+	}
+	metaTools := chatList(chatMap(p.Plan["response_meta"])["tools"])
+	if len(metaTools) != 4 {
+		t.Fatalf("expected 4 preserved raw tools in response_meta, got %d", len(metaTools))
+	}
+	_, onlySearchOut := protocolTestPlan(t, "responses", `{"input":"hi","tools":[{"type":"web_search"}]}`, "mock")
+	if onlySearchOut["tools"] != nil {
+		t.Fatalf("expected upstream tools to be omitted when only web_search passed, got %v", onlySearchOut["tools"])
 	}
 }

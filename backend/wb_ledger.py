@@ -217,19 +217,49 @@ def runtime_files(accounts):
                     yield file
 
 
-def _legacy_records(path, stamp):
+def _parse_legacy_line(raw):
+    """Parse a legacy JSONL line, stripping leading NULs and skipping corrupt entries."""
+    clean = raw.lstrip(b"\x00")
+    if not clean.strip():
+        return None
+    try:
+        row = json.loads(clean)
+    except ValueError:
+        return None
+    if not isinstance(row, dict):
+        return None
+    return row, clean
+
+
+def _legacy_records(path, stamp, stats=None):
     """Read the same physical records in the same order for preview and import."""
     import wb_usage_io as journal
+    def read_records(src, archived):
+        valid = skipped = 0
+        for raw in src:
+            parsed = _parse_legacy_line(raw)
+            if parsed is None:
+                if raw.strip():
+                    # An incomplete tail may still be in flight. Do not publish
+                    # a snapshot that drops the last write or an entire source.
+                    if not raw.endswith(b"\n"):
+                        raise ValueError("incomplete legacy ledger tail")
+                    skipped += 1
+                continue
+            valid += 1
+            row, clean = parsed
+            yield archived, row, clean if clean.endswith(b"\n") else clean + b"\n"
+        if skipped and not valid:
+            raise ValueError("legacy ledger contains no valid records")
+        if stats is not None:
+            stats["skipped"] += skipped
+
     if stamp[2]:
         with gzip.open(journal.pruned_path(path), "rb") as archived:
-            for raw in archived:
-                if raw.strip():
-                    yield True, json.loads(raw), raw
+            yield from read_records(archived, True)
     if stamp[0][0]:
         with journal.open_log(path) as src:
-            for raw in src:
-                if raw.strip():
-                    yield False, json.loads(raw), raw if raw.endswith(b"\n") else raw + b"\n"
+            yield from read_records(src, False)
 
 
 def _upgrade_sqlite(file):
@@ -315,7 +345,8 @@ def convert(directory, progress=None, accounts=None, row_progress=None, expected
             cx.execute("BEGIN IMMEDIATE")
             next_percent = 10
             processed = 0
-            for archived, row, raw in _legacy_records(path, stamp):
+            stats = {"skipped": 0}
+            for archived, row, raw in _legacy_records(path, stamp, stats):
                 _insert(cx, state, row, raw, archived)
                 processed += 1
                 if row_progress is not None and processed % _PROGRESS_BATCH == 0:
@@ -335,7 +366,7 @@ def convert(directory, progress=None, accounts=None, row_progress=None, expected
                                         iter(lambda: src.read(1024*1024), b"")))
             if stamp[0][0] or stamp[2]:
                 state["conversion"] = dict(id=secrets.token_hex(12), phase="complete",
-                                           requests=state["requests"], skipped=0)
+                                           requests=state["requests"], skipped=stats["skipped"])
             _save(cx, state)
             cx.commit()
             if progress:
@@ -352,6 +383,8 @@ def convert(directory, progress=None, accounts=None, row_progress=None, expected
         os.chmod(staging, 0o600)
         os.replace(staging, target)
         if progress:
+            if stats["skipped"]:
+                progress("SQLite skipped %d malformed records" % stats["skipped"])
             progress("SQLite conversion complete: %d rows" % state["rows"])
     return state
 
@@ -691,6 +724,22 @@ class Ledger:
             self._hybrid_identity = identity
             self._hybrid_owner = _HybridOwner(epoch)
             return self._hybrid_owner
+
+    def go_usage_review_count(self):
+        # Holds for missing usage are distinct from unsettled intents.
+        with self.connect() as cx:
+            return cx.execute("SELECT count(*) FROM extra WHERE name='go_usage_review'").fetchone()[0]
+
+    def clear_hybrid_unresolved(self):
+        if self._hybrid_identity is not None:
+            with self._hybrid_write() as cx:
+                cur = cx.execute("DELETE FROM extra WHERE name='hybrid_unresolved'")
+                return int(cur.rowcount or 0)
+        with self._hybrid_lock:
+            self._drop_hybrid_writer()
+            with self.connect(True) as cx:
+                cur = cx.execute("DELETE FROM extra WHERE name='hybrid_unresolved'")
+                return int(cur.rowcount or 0)
 
     def hybrid_counts(self):
         with self.connect() as cx:

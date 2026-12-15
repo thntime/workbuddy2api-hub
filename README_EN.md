@@ -18,7 +18,7 @@
 This project is for protocol research and personal use only. Use the official client whenever possible, do not log in with your primary account, do not share accounts, and do not use this for commercial resale.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.2.1-2496ED?style=flat-square" alt="Version 2.7.2.1"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3.0-2496ED?style=flat-square" alt="Version 2.7.3.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -54,7 +54,7 @@ If you need the older Python application, try [**v2.6.1**](https://github.com/th
 1. Pause automatic updates, drain requests and stop the gateway. Save the complete current data directory, all mounted volumes, Compose configuration and `.env`. Restoring a snapshot will omit later changes. If you lack a compatible backup, prefer switching engines.
 2. On Windows, extract the older release into a separate directory, restore a working copy of its matching data and run `start-wb-proxy.bat`.
 3. In Docker, pin `ghcr.io/thntime/workbuddy2api-hub:v2.6.1` or `ghcr.io/thntime/workbuddy2api-hub:v2.4.1`. Point the mounts at copies of the old data, keep your ports, and use the image's default entrypoint. Run `docker compose pull wb-proxy`, then `docker compose up -d --no-build wb-proxy`. Never share writable storage between instances.
-4. Check the version, accounts, key permissions, usage history and streaming responses before resuming traffic. Keep both backups. See the [rollback guide](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/docs/hybrid/Upgrade-2.7.0.md).
+4. Check the version, accounts, key permissions, usage history and streaming responses before resuming traffic. Keep both backups. See the [rollback guide](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/docs/hybrid/Upgrade-2.7.0.md).
 
 ---
 
@@ -285,7 +285,7 @@ python -X utf8 tests/run_all.py            # Run all suites
 python -X utf8 tests/run_all.py realm      # Run suites matching "realm"
 ```
 
-- **384 test suites**: 290 Python + 94 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
+- **386 test suites**: 292 Python + 94 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
 - `tests/_mobile_check.py` is a standalone Playwright mobile/desktop layout checker (requires Playwright installed separately) and is not part of `run_all.py`.
 - `tests/_visual_recent.py` is another manual visual check: it spins up a 1480px-wide synthetic "Recent Requests" fixture, verifies failure badge popovers and filter dropdown queries against `/usage/recent`, and saves screenshots to `wb-visual-recent/` in the system temp directory.
 - CI (`.github/workflows/tests.yml`) runs the same command on Ubuntu (Python 3.9 & 3.12) and Windows (Python 3.12). Pushing a `v*` tag also asserts `tag == source version` (exempt for `-ci` dry-run tags).

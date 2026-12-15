@@ -97,4 +97,41 @@ picker(0).then(() => {
   check(pickerList.innerHTML.includes('data-group="CodeArts"'), 'CodeArts 账号应可按组筛选');
 }).catch(err => { console.error(err); process.exitCode = 1; });
 
+// 6. 轮播顺序列表：竖排、序号 + 账号名 + 次要信息 + 图标操作按钮
+check(html.includes('class="tw-api-rotation-list"'), '轮播账号列表应使用专用竖排样式容器');
+const rotationCssStart = html.indexOf('#pageApi .tw-api-rotation-list{');
+assert.ok(rotationCssStart >= 0, '缺少轮播列表竖排样式');
+const rotationCss = html.slice(rotationCssStart, html.indexOf('</style>', rotationCssStart));
+check(/flex-direction:column/.test(rotationCss), '轮播列表应强制竖排');
+check(!/grid-template-columns/.test(rotationCss), '轮播列表不应再用多列网格');
+const rotationStart = html.indexOf('function renderKeyRotationPicker(i, accounts){');
+const rotationEnd = html.indexOf('function setKeyAccountMode(i, mode){', rotationStart);
+assert.ok(rotationStart >= 0 && rotationEnd > rotationStart);
+const rotationEls = {
+  editKeyRotationSummary_0: {textContent: ''},
+  editKeyRotationAdd_0: {innerHTML: ''},
+  editKeyRotationList_0: {innerHTML: ''},
+};
+const rotationRow = {
+  _accountOptions: [
+    {uid: 'uid-aaaaaaaa', nickname: 'Alice', note: '主号', realm: 'intl'},
+    {uid: 'uid-bbbbbbbb', nickname: 'Bob', realm: 'cn'},
+  ],
+  rotation_accounts: ['uid-aaaaaaaa', 'uid-bbbbbbbb'],
+};
+const renderRotation = new Function('API_KEY_ROWS', 'document', 'esc',
+  html.slice(rotationStart, rotationEnd) + '\nreturn renderKeyRotationPicker;')(
+    [rotationRow],
+    {getElementById: id => rotationEls[id] || null},
+    escapeHtml);
+renderRotation(0, rotationRow._accountOptions);
+const rotationHtml = rotationEls.editKeyRotationList_0.innerHTML;
+check(rotationHtml.includes('<span class="tw-api-rotation-index">1.</span>'), '轮播列表序号应为普通竖排编号');
+check(rotationHtml.includes('>↑</button>') && rotationHtml.includes('>↓</button>') && rotationHtml.includes('>×</button>'),
+      '轮播列表操作按钮应使用图标');
+check(!rotationHtml.includes('>上移</button>') && !rotationHtml.includes('>移除</button>'),
+      '轮播列表不应再使用冗长文字按钮');
+check(rotationHtml.includes('title="上移"') && rotationHtml.includes('title="移除"'),
+      '图标按钮应保留悬停提示');
+
 console.log('OK ' + checks + ' checks');

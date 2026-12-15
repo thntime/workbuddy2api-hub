@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.2.1-2496ED?style=flat-square" alt="Version 2.7.2.1"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3.0-2496ED?style=flat-square" alt="Version 2.7.3.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.2.1 正式版**在 v2.7.2.0 的 Go Chat 兼容与用量清理修复基础上，新增 API Key 账号轮播模式，以及已配置降级链的免费模型在上限前 5M 提前切降级（默认关闭，可在面板设置）。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.2.1/WorkBuddy2API-windows-x64-v2.7.2.1.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.3.0 正式版**合并上游 v2.7.3：Go 原生网关补齐 DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode 的 11-128 渠道指纹清洗，修复 DSH 请求在 Go 下被上游 400/11128 拒绝；同时包含断流恢复、动态模型目录、免费模型计费、HTTPS 反代退登录与未决账单解锁等修复。另含 v2.7.2.1 的 API Key 账号轮播、免费模型提前降级，以及轮播顺序列表的竖排样式。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.3.0/WorkBuddy2API-windows-x64-v2.7.3.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -89,7 +89,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -116,7 +116,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.2.1** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.3.0** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -134,7 +134,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.2.1
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.3.0
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -164,7 +164,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.2.1/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.0/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -229,6 +229,22 @@ CodeArts 的模型 ID 按上游目录**精确匹配**：`deepseek-v4.1-flash` �
 在「设置 → 系统与维护 → 数据备份与恢复」可下载全量 ZIP，包含账号、设置、完整用量流水（含归档段）和已配置的订阅桥数据。备份里的账号凭证与 API Key 应私下保管。
 
 导入 ZIP 后先校验，再点「安排恢复」。下一次重启网关时替换对应数据目录，恢复前的数据保留在各数据目录的 `.wb-data-backup/<备份 ID>/previous/`。如果备份里有面板密码，重启后使用备份中的密码登录。
+
+### Go 开发分支可选设置
+
+以下开关适用于 Go 分支开发构建，新安装默认关闭。可在管理面板的内核设置中保存四项 Go 策略，查看实际生效值。环境变量优先，设为 1 开启，设为 0 关闭，移除后重启恢复配置文件的设置。本机面板免密只能通过环境变量开启。
+
+| 环境变量 | 作用 |
+|---|---|
+| `WB_PANEL_LOOPBACK_OPEN` | 允许通过本机回环地址直接访问管理面板。推理 API 仍按原配置鉴权。仅限可信单用户电脑，其他本机进程也能管理面板。共享主机、反向代理和端口转发环境请勿开启。 |
+| `WB_GO_AUTO_ROUTE` | 未指定出口时，按模型、账号权限和出口优先级选择国内版、国际版、CodeArts 或小浣熊。可能改变计费，仍受 API Key 权限约束。 |
+| `WB_GO_AUTO_TRIM` | 请求超出 10,200,000 字节预算时尝试裁剪较早的历史消息，可能丢失上下文。 |
+| `WB_GO_CONTEXT_GUARD` | 对 CodeArts 预估上下文用量，必要时降低输出上限或提前返回错误。 |
+| `WB_GO_RETRY_TRANSIENT` | 对返回明确 JSON 错误且没有输出和用量的 500、502、503、504 尝试换号一次。上游仍可能计费，谨慎开启。 |
+
+流式输出中断且上游未返回用量时，Go 独立网关会在账本记录异常并保留该密钥的预留额度。面板显示待核对笔数。请对照上游账单核实，缺失用量不代表免费。数据库写入失败仍会暂停接单。
+
+Go 原生 Chat、Responses、Messages 的入口上限默认 32 MiB，可通过 `max_payload_mb` 调整。请求超过入口上限会直接返回 413，自动裁剪只处理已经接收的请求。
 
 ## 二、账号接入与 API Key 权限
 
@@ -376,6 +392,12 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ---
 
 ## 七、版本更新记录 (Changelog)
+
+#### v2.7.3.0
+
+- 合并上游 v2.7.3：Go 原生网关补齐 Python 的 11-128 渠道指纹清洗（DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode，含工具描述与计费头），修复 DSH 请求在 Go 下被上游 400/11128 拒绝；同步带入断流恢复、动态模型目录、免费模型计费修复、HTTPS 反代退登录和未决账单解锁等。
+- API Key 轮播顺序列表改为竖排单列样式：序号、账号名与次要信息、`↑`/`↓`/`×` 图标按钮，保留禁用态与悬停提示。
+- 完整条目见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 #### v2.7.2.1
 

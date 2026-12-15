@@ -1,3 +1,26 @@
+## v2.7.3.0
+
+- 合并上游 v2.7.3：Go 原生网关补齐 Python 的 11-128 渠道指纹清洗（DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode，含工具描述与计费头），修复 DSH 请求在 Go 下被上游 400/11128 拒绝；同时包含断流恢复、动态模型目录、免费模型计费、HTTPS 反代退登录与未决账单解锁等修复。
+- API Key 轮播顺序列表改为竖排单列样式：普通序号、账号名与次要信息（备注/出口/UID）、`↑`/`↓`/`×` 图标按钮，取消多列网格与序号徽标；保留禁用态与悬停提示。
+- M21–M30 增加独立网关断流恢复和用量待核对记录。配置读取遇到并发写入时短暂重试，失败时拒绝推理。
+- 支持追加提示词、推理档位映射、统一模型、指定账号路径、会话黏性、出口回退及可选的临时错误重试。
+- 增加 Completions 文本接口、Messages 本地 Token 估算、Responses 摘要压缩和命名空间工具映射。旧版 Completions 客户端应读取 choices[].text。
+- 面板展示策略状态和待核对笔数。带面板启动时 Web 工具复用 Python 服务，仍须 API Key。媒体辅助接口支持目录、任务、余额和本地 PNG 裁切。
+- 已知限制包括远程文件、托管工具和音频输入。Token 数为估算值，不能用作账单。
+
+- 合并 #127（#124）在 Go 原生网关补齐 Python 的 11-128 渠道指纹清洗，覆盖 DSH、Claude Code、Codex CLI、TraeCode、OhMyOpenCode 提示词、计费归因头与工具描述，并支持 `WB_PRESERVE_REQUEST_CONTRACT` 与 `WB_SANITIZE_LOOSE_BILLING`（修复 #126）。
+- 修复 Go 独立内核国际版默认把免费 `deepseek-v4.1-flash` 强制改写为付费 `deepseek-v4.1-flash-sg` 的计费问题（#125）。
+- 兼容 Codex CLI `/v1/responses` 请求体中的 `client_metadata` 与被动 `web_search` / `web_search_preview` 工具声明（#120）。
+- 将 Python 与 Go 的小浣熊（Raccoon）默认 `User-Agent` 统一替换为与 `@raccoon/office-desktop` 一致的桌面客户端 UA（支持 `WB_RACCOON_USER_AGENT` 覆盖），解决 `200109` 拦截（#122、#111）。
+- 在 SQLite 主账本、`POST /settings/gateway/clear-unresolved` 及网关内核面板新增「核销未决账单并解锁」操作，用于核对后解除 `hybrid_unresolved` 引发的 503 锁定（#119）。
+- 修复经 HTTPS 反向代理访问面板时，升级向导与内核接口把 `https://` 同源请求误判为跨站 403 并触发前端退登录死循环的问题（#132）。
+- 补齐 Go 网关 `hy4std`、`hy4flash`、`hy4flash-free`、`minimax-m4`、`glm-5.4` 等近期模型，并支持读取 `catalog/product-config-{cn,intl}.json` 动态合并新增对话模型（#130）。
+- 用量面板「撞线样本」默认折叠为按 `(出口, 模型)` 聚合的摘要行（显示组数/条数与范围），点击可展开逐条样本，「复制为征集格式」保持原样（#131）。
+- 合并 #128、#118 的异常结束与超时处理。读取上游超时设置，区分首部超时和响应中途断流。异常结束时尝试保留尾部用量。
+- 合并 #112 的旧账本兼容。清除行首空字节，跳过已换行的损坏记录并保存跳过数量。若末行残缺未写完，或一个来源只有损坏记录，则中止转换。转换前请备份原始数据。
+- 合并 #121、#123 的客户端参数兼容。Chat 接受布尔型 store 提示，不提供云端持久化。Responses 仍执行本地历史策略。
+- 合并 #113–#116 的请求大小、可选裁剪、CodeArts 上下文保护、自动出口与本机面板免密。新开关默认关闭，详见 README。
+
 ## v2.7.2.1
 
 - **API Key 账号轮播**：Key 的账号范围新增独立的有序轮播模式。按当前可用账号顺序选号，覆盖会话粘性、权重与历史轮询；停用、封禁、模型冷却或额度不满足的账号会跳过，空轮播列表失败关闭。首次切换且列表为空时按同出口账号填入；账号新增/导入/删除时自动追加或移除；旧 Key 缺字段仍按白名单运行。
