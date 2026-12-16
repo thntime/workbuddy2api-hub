@@ -57,29 +57,24 @@ func readCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, 
 	return meta, source
 }
 
-func catalogModelEntries(models []string, aliases map[string]string, meta map[string]map[string]any, realm string) []map[string]any {
+func catalogModelEntries(models []string, aliases map[string]string, meta map[string]map[string]any) []map[string]any {
 	data := make([]map[string]any, 0, len(models))
 	for _, id := range models {
-		source := meta[strings.ToLower(id)]
-		target := ""
-		if source == nil {
-			if v, ok := aliases[id]; ok {
-				target = v
-				source = meta[strings.ToLower(v)]
-			}
+		target := id
+		if alias := aliases[id]; alias != "" {
+			target = alias
 		}
-		item := catalogModelEntry(id, source, realm)
-		if target != "" && source != nil {
-			if _, ok := item["name"]; ok {
-				item["name"] = id
-			}
+		item := catalogModelEntry(target, meta[strings.ToLower(target)])
+		if target != id {
+			item["id"] = id
+			item["name"] = id
 		}
 		data = append(data, item)
 	}
 	return data
 }
 
-func catalogModelEntry(id string, meta map[string]any, realm string) map[string]any {
+func catalogModelEntry(id string, meta map[string]any) map[string]any {
 	item := map[string]any{
 		"id":       id,
 		"object":   "model",
@@ -90,7 +85,13 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 	// after startup; keep the protocol defaults available so the model
 	// catalogue does not lose reasoning controls during that window.
 	spec := protocolModelDefaults(strings.ToLower(id))
-	ctx := knownContextWindows[strings.ToLower(id)]
+	ctx := catalogInt(meta["maxInputTokens"])
+	if ctx <= 0 {
+		ctx = catalogInt(chatMap(meta["contextWindow"])["defaultLength"])
+	}
+	if ctx <= 0 {
+		ctx = knownContextWindows[strings.ToLower(id)]
+	}
 	if ctx == 0 {
 		ctx = defaultContextWindow
 	}
@@ -137,12 +138,18 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 	}
 
 	vision := catalogBool(meta["supportsImages"]) && !catalogBool(meta["disabledMultimodal"])
-	if id == "glm-5.3-flash" {
+	if strings.EqualFold(id, "glm-5.3-flash") {
 		vision = false
 		item["vision_note"] = "上游宣告多模态但实际通道不支持读图，已修正为纯文本"
 	}
 	tools := catalogBool(meta["supportsToolCall"])
-	thinks := catalogBool(meta["supportsReasoning"]) || catalogBool(item["supports_reasoning"])
+	reasoning := chatMap(meta["reasoning"])
+	thinks, declared := meta["supportsReasoning"].(bool)
+	if !declared {
+		thinks = catalogBool(item["supports_reasoning"]) || catalogBool(meta["onlyReasoning"]) ||
+			len(catalogStrings(reasoning["supportedEfforts"])) > 0 ||
+			chatString(reasoning["effort"]) != "" || chatString(reasoning["defaultEffort"]) != ""
+	}
 	inputs := []string{"text"}
 	if vision {
 		inputs = append(inputs, "image")
@@ -173,18 +180,6 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 		"modality":          strings.Join(inputs, "+") + "->text",
 	}
 
-	ctx = knownContextWindows[strings.ToLower(id)]
-	if ctx == 0 {
-		ctx = catalogInt(meta["maxInputTokens"])
-	}
-	if ctx == 0 {
-		ctx = catalogInt(chatMap(meta["contextWindow"])["defaultLength"])
-	}
-	if ctx == 0 {
-		ctx = defaultContextWindow
-	}
-	item["context_length"] = ctx
-	item["max_input_tokens"] = ctx
 	if out := catalogInt(meta["maxOutputTokens"]); out > 0 {
 		item["max_output_tokens"] = out
 		item["max_completion_tokens"] = out
@@ -193,7 +188,11 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 		item["context_windows"] = windows
 	}
 
-	if reasoning := chatMap(meta["reasoning"]); reasoning != nil {
+	if !thinks {
+		for _, key := range []string{"reasoning_efforts", "reasoning_fixed_effort", "reasoning_default_effort", "reasoning_can_disable", "always_reasoning"} {
+			delete(item, key)
+		}
+	} else if reasoning != nil {
 		if efforts := catalogStrings(reasoning["supportedEfforts"]); len(efforts) > 0 {
 			item["reasoning_efforts"] = efforts
 		}
@@ -207,7 +206,7 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 			item["reasoning_can_disable"] = catalogBool(value)
 		}
 	}
-	if value, ok := meta["onlyReasoning"]; ok && value != nil {
+	if value, ok := meta["onlyReasoning"]; thinks && ok && value != nil {
 		item["always_reasoning"] = catalogBool(value)
 	}
 	if credits, ok := meta["credits"]; ok && credits != nil {

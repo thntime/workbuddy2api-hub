@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3.3-2496ED?style=flat-square" alt="Version 2.7.3.3"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.4.0-2496ED?style=flat-square" alt="Version 2.7.4.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.3.3 正式版**在 v2.7.3.2 基础上，修复 Go 内核 `/v1/models` 只返回模型 ID，导致面板模型目录的思考档位、上下文、最大输出、能力与倍率等元数据缺失；Go 现在读取缓存的 product-config 补齐元数据，缓存尚未落盘时回退到内置协议默认档位。同时修复 Go 用量事件未记录 `reasoning_effort`，总览/最近请求的「推理强度」列现在显示实际生效的思考等级。v2.7.3.2 的模型备注列、DSH 11-128 指纹清洗、断流恢复、账号轮播与 Python 兼容逻辑保留。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.3.3/WorkBuddy2API-windows-x64-v2.7.3.3.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.3/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.4.0 正式版**在 v2.7.3.3 基础上合并上游 v2.7.4：新增可选的活跃账号余额自动刷新（`WB_CREDIT_AUTO_SYNC=1`）与双内核选择提示；模型目录按出口保留元数据，补充中英文备注、模型能力与上下文限制，并记录实际生效的推理强度；另含 Go 缓存字段、临期优先调度、失败阶段诊断与 SQLite 连接限流等修复。本地账号轮播、免费模型提前降级与 Python 兼容逻辑保留。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.4.0/WorkBuddy2API-windows-x64-v2.7.4.0.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.0/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -49,9 +49,19 @@ This project is for protocol research and personal use only. Prefer the official
 
 ---
 
+## 活跃账号余额自动刷新
+
+设置环境变量 `WB_CREDIT_AUTO_SYNC=1` 并重启，可为有新请求的账号自动刷新余额。默认关闭。通常在请求结束 15 秒后刷新，同一账号至少间隔 60 秒，小浣熊默认 90 秒。CodeArts 和小浣熊缺少单次积分时，近期请求中的 ≈ 为余额差值按用量分摊的估算。其他客户端并发使用同一账号会影响估算，请以上游账单为准。
+
 ## Go 内核无法使用时，如何回退
 
 > 本仓库为私有自用分支，仅供个人使用。
+
+升级到测试版 4 后，使用任一内核首次进入面板都要重新确认一次，包括在测试版 3 已经确认过的浏览器。弹窗会检测实际运行的内核，单独提示下次启动的选择。检测失败时请点击「重新检测」。选择继续当前内核无需重启，查看独立项目不会关闭选择框。
+
+当前两个仓库同步维护内核及面板。首次登录时，面板检测正在运行的内核，单独显示下次启动选择。检测超时可重试。使用模拟数据测试时，Go 可直接回退到 v2.6.1，无需先切换到 Python。回退前请停服并完整备份。
+
+使用统一启动器且未锁定内核时，在「设置 → 网关内核」中可以来回切换。Go 切换到 Python 会等待在途请求结束并自动重启。Python 切回 Go 需保存选择后重启启动器或容器。切换沿用当前账号、配置和 SQLite 账本，建议操作前做一次全量备份。若有未决结算，请先核对账本。
 
 **如果升级后无法启动，或常用客户端在 Go 下反复报错，优先试用当前版本的 Python 内核。** 如果仍然无法使用，建议先退回 [**v2.6.1**](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.6.1)。此前一直稳定使用 2.4 系列的用户，也可以选择 [**v2.4.1**](https://github.com/thntime/workbuddy2api-hub/releases/tag/v2.4.1)。
 
@@ -89,7 +99,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.3/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.0/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -116,7 +126,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.3.3** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.4.0** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -134,7 +144,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.3.3
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.4.0
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -164,7 +174,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.3.3/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.0/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -384,7 +394,7 @@ python -X utf8 tests/run_all.py            # 全部套件
 python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ```
 
-- 388 个套件：293 个 Python + 95 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
+- 389 个套件：294 个 Python + 95 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
 - `tests/_mobile_check.py` 是独立的 Playwright 手机/桌面布局检查器（需自行安装 Playwright），按需手动运行，不在上面的套件集里。
 - `tests/_visual_recent.py` 是同一类手动检查器：用合成 fixture 起一份 1480 宽的「请求列表」，验证失败徽章点开的详情弹窗、四个过滤下拉真的把参数发到 `/usage/recent`，并把列表 / 弹窗 / 筛选条截图写到系统临时目录的 `wb-visual-recent/`。
 - CI（`.github/workflows/tests.yml`）跑同一条命令：Ubuntu 上 python 3.9 与 3.12（3.9 是本项目声称的最低版本），Windows 上 python 3.12；推送 `v*` tag 时额外断言 **tag == 源码版本**（`-ci` 演练 tag 豁免）。
@@ -392,6 +402,12 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ---
 
 ## 七、版本更新记录 (Changelog)
+
+#### v2.7.4.0
+
+- 合并上游 v2.7.4：新增可选的活跃账号余额自动刷新（`WB_CREDIT_AUTO_SYNC=1`），双内核选择提示按实际运行状态识别内核；模型目录按出口保留元数据，补齐中英文备注、模型能力与上下文限制，并记录实际生效的推理强度。
+- 另含 Go 缓存字段提取、临期优先调度、失败阶段诊断与 SQLite 连接限流等修复；本地账号轮播、免费模型提前降级与 Python 兼容逻辑保留。
+- 完整条目见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 #### v2.7.3.3
 
