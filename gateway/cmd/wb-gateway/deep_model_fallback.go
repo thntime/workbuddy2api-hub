@@ -296,7 +296,9 @@ func (d *deepEngine) earlySwitchTarget(p *deepPolicy, key dispatch.Key, account 
 		return ""
 	}
 	now := float64(time.Now().UnixNano()) / 1e9
-	if cap.Reset > now {
+	// 检测样本只对紧随其 reset 的一个 24 小时窗口有效；过期后停用旧
+	// Tokens，等该账号×模型下一次真实 6004 重学，避免上限变化后永久沿旧值。
+	if cap.Reset > now || now >= cap.Reset+limitWindowSeconds {
 		return ""
 	}
 	threshold := cap.Tokens - int64(p.FreeCapEarlyMarginM)*1_000_000

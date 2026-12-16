@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.4.4-2496ED?style=flat-square" alt="Version 2.7.4.4"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.4.5-2496ED?style=flat-square" alt="Version 2.7.4.5"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.4.4 正式版**在 v2.7.4.0 基础上，为 Go 独立内核补齐 6004 模型降级链与免费模型提前切换：从 6004 正文解析 reset，并按账号×模型把窗口成功 tokens 写入 `modelCaps`；按手工 `model_fallback.chains` 最多 3 跳，遵守 API Key 白名单，普通 429 不换模型；按 `free_cap_early_margin_m` 在接近检测上限前提前切走。修复 6004 后同模型重试耗尽、或并发等待返回普通 429 时没有继续降级的问题；并修复只读体检确认的六项问题：降级候选跳过冷却中或固定账号无法使用的目标，提前切换继续看当前账号可跑的后续候选，检测窗口只统计最近 24 小时，Key 白名单按候选原名或 intl 解析名任一放行，Go 升级健康确认接受四段版本号。默认关闭，`auto_chain` 本轮未启用。上游 v2.7.4 的余额自动刷新、模型目录元数据等能力保留。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.4.4/WorkBuddy2API-windows-x64-v2.7.4.4.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.4/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.4.5 正式版**在 v2.7.4.0 基础上，为 Go 独立内核补齐 6004 模型降级链与免费模型提前切换：从 6004 正文解析 reset，并按账号×模型把窗口成功 tokens 写入 `modelCaps`；按手工 `model_fallback.chains` 最多 3 跳，遵守 API Key 白名单，普通 429 不换模型；按 `free_cap_early_margin_m` 在接近检测上限前提前切走。修复 6004 后同模型重试耗尽、或并发等待返回普通 429 时没有继续降级的问题；并修复只读体检确认的六项问题：降级候选跳过冷却中或固定账号无法使用的目标，提前切换继续看当前账号可跑的后续候选，检测窗口只统计最近 24 小时，Key 白名单按候选原名或 intl 解析名任一放行，Go 升级健康确认接受四段版本号。本版修复国际版免费 `deepseek-v4.1-flash` 全池冷却时初始准入直接 503 的问题：已有手工降级链现在会在初始无可用账号时尝试目标；提前切换的检测样本改为只在紧随 reset 的 24 小时窗口内有效，过期停用并等下一次真实 6004 重学。默认关闭，`auto_chain` 本轮未启用。上游 v2.7.4 的余额自动刷新、模型目录元数据等能力保留。[Windows x64 整理版](https://github.com/thntime/workbuddy2api-hub/releases/download/v2.7.4.5/WorkBuddy2API-windows-x64-v2.7.4.5.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.5/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -99,7 +99,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.4/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.5/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -126,7 +126,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.4.4** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.4.5** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：一键脚本**
 
@@ -144,7 +144,7 @@ bash workbuddy2api-hub/quick-deploy.sh
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.4.4
+    image: ghcr.io/thntime/workbuddy2api-hub:v2.7.4.5
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -174,7 +174,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.4/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/thntime/workbuddy2api-hub/blob/v2.7.4.5/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -403,6 +403,11 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 
 ## 七、版本更新记录 (Changelog)
 
+#### v2.7.4.5
+
+- 修复 Go 独立内核国际版免费 `deepseek-v4.1-flash` 全池冷却时直接 503 `admission denied`：Python 快照不再为任何账号声明该模型时，初始准入失败也会尝试已配置的手工 `model_fallback.chains`，成功后按实际模型记账并保留 requested/fallback 字段。
+- 提前切换的安全余量样本只在紧随其 `reset` 的 24 小时窗口内有效；过期后停用旧样本、不再提前切换，等该账号×模型的下一笔真实 6004 按当时的窗口成功 tokens 重写样本，不再把一次检测值永久当作上限。
+
 #### v2.7.4.4
 
 - 修复 Go 独立内核 6004 降级链的候选可用性：固定账号只从该账号可服务的候选中选择；模型在池内冷却时跳过该目标并继续链上的下一个候选；提前切换也按当前账号可用候选筛选。
@@ -461,7 +466,7 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 #### v2.7.2.1
 
 - API Key 新增账号轮播模式：有序账号列表按当前可用账号依次选择，覆盖会话粘性；切换模式时自动填入同出口账号，账号新增/导入/删除时自动追加/移除。旧 Key 缺字段仍按白名单模式运行，空轮播列表不会放开整池。
-- 已配置 `model_fallback.chains` 的免费模型新增“提前切换安全余量”设置（默认 `0` 关闭，单位为 M tokens）：按该“账号 × 模型”最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到“上限 − 余量”时提前走降级目标；没有检测上限、没有降级链或阈值不大于 0 时不切换。
+- 已配置 `model_fallback.chains` 的免费模型新增“提前切换安全余量”设置（默认 `0` 关闭，单位为 M tokens）：按该“账号 × 模型”最近一次 6004 时窗口成功 tokens 作为检测样本，当前窗口用到“样本 − 余量”时提前走降级目标；样本只在紧随其 `reset` 的 24 小时窗口内有效，过期后停用早切并等待下一次真实 6004 重写。没有检测样本、没有降级链或阈值不大于 0 时不切换。
 - 原始 6004 降级、11140 风控和同请求不换号规则保持不变；安全余量不会采用全局写死的 45M、跨账号平均或其他模型的上限。
 
 #### v2.7.2

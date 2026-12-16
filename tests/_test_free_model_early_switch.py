@@ -318,8 +318,77 @@ class EarlySwitchTests(unittest.TestCase):
         _restart_fold()
         payload_est = P._remaining_payload(now=now, accounts=[acc2])
         snap3 = P.early_switch_snapshot(acc2, MODEL, 5, payload=payload_est)
-        self.assertTrue(snap3["switch"])
+        # 样本只对其 reset 后的一个 24h 窗口有效；更早的样本不能永久早切。
+        self.assertFalse(snap3["switch"])
         self.assertTrue(snap3["estimated"])
+
+    def test_cap_sample_expires_after_one_window_and_relearns(self):
+        now = time.time()
+
+        def snap(account, used, margin=5):
+            reset = float(account.model_caps[MODEL]["reset"])
+            payload = {"rows": [{
+                "uid": account.uid, "model": MODEL, "used": used,
+                "estimated": False, "cooling": reset > time.time(),
+            }]}
+            return P.early_switch_snapshot(account, MODEL, margin,
+                                           payload=payload)
+
+        valid = _account("early-ttl-valid")
+        valid.model_caps[MODEL] = {
+            "at": now - 2 * HOUR, "reset": now - HOUR,
+            "tokens": 50_000_000,
+        }
+        self.assertTrue(snap(valid, 45_000_000)["switch"])
+        self.assertFalse(snap(valid, 44_900_000)["switch"])
+        self.assertFalse(snap(valid, 45_000_000, margin=0)["switch"])
+
+        boundary = _account("early-ttl-boundary")
+        boundary.model_caps[MODEL] = {
+            "at": now - 25 * HOUR, "reset": now - 24 * HOUR,
+            "tokens": 50_000_000,
+        }
+        self.assertFalse(snap(boundary, 45_000_000)["switch"])
+        just_inside = _account("early-ttl-just-inside")
+        just_inside.model_caps[MODEL] = {
+            "at": now - 25 * HOUR, "reset": now - 24 * HOUR + 60,
+            "tokens": 50_000_000,
+        }
+        self.assertTrue(snap(just_inside, 45_000_000)["switch"])
+
+        expired = _account("early-ttl-expired")
+        expired.model_caps[MODEL] = {
+            "at": now - 31 * HOUR, "reset": now - 30 * HOUR,
+            "tokens": 50_000_000,
+        }
+        stale = snap(expired, 45_000_000)
+        self.assertFalse(stale["switch"])
+        self.assertEqual(stale["cap"], 50_000_000)
+        # 过期样本不能因旧 used 很高继续生效，也不能凭空猜新上限。
+        self.assertFalse(snap(expired, 49_999_999)["switch"])
+
+        new_reset = now + HOUR
+        self.assertTrue(expired.note_model_cap(
+            MODEL, new_reset, tokens=60_000_000))
+        self.assertFalse(snap(expired, 60_000_000)["switch"])
+        expired.model_caps[MODEL]["reset"] = now - HOUR
+        self.assertTrue(snap(expired, 55_000_000)["switch"])
+        self.assertFalse(snap(expired, 54_900_000)["switch"])
+
+        lowered = _account("early-ttl-lowered")
+        lowered.model_caps[MODEL] = {
+            "at": now - 2 * HOUR, "reset": now - HOUR,
+            "tokens": 50_000_000,
+        }
+        self.assertFalse(snap(lowered, 40_000_000)["switch"])
+        new_reset = now + 2 * HOUR
+        self.assertTrue(lowered.note_model_cap(
+            MODEL, new_reset, tokens=40_000_000))
+        self.assertEqual(lowered.model_caps[MODEL]["tokens"], 40_000_000)
+        self.assertEqual(lowered.model_caps[MODEL]["reset"], new_reset)
+        lowered.model_caps[MODEL]["reset"] = now - HOUR
+        self.assertTrue(snap(lowered, 35_000_000)["switch"])
+        self.assertFalse(snap(lowered, 34_900_000)["switch"])
 
     def test_upstream_usage_records_requested_final_and_fallback(self):
         self._chain({MODEL: [PAID]})

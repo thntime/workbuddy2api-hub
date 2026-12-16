@@ -1207,6 +1207,15 @@ def early_switch_snapshot(account, model, margin_m, payload=None):
         "estimated": bool(row.get("estimated")),
         "cooling": bool(row.get("cooling")),
     })
+    # 检测样本只对紧随其 reset 的一个窗口有效；过期后停用旧 Tokens，
+    # 等该账号×模型下一次真实 6004 重学，不能把一次样本当固定上限。
+    now = time.time()
+    try:
+        reset = float(account.model_caps[model].get("reset") or 0)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        reset = 0
+    if not (reset <= now < reset + app.LIMIT_WINDOW_SECONDS):
+        return result
     result["switch"] = (not result["cooling"] and used >= threshold)
     return result
 

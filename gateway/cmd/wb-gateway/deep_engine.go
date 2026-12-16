@@ -586,7 +586,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			var coolErr *dispatch.CooldownError
 			cooling := errors.As(err, &coolErr)
-			if (saw6004 || !started && cooling) && r.Context().Err() == nil && !blocked &&
+			// 快照会把整个池都处于该模型冷却的账号从 Models 中剔除；此时
+			// AcquireLive 只能返回普通 503（不是 CooldownError）。初始无候选
+			// 也要让已经配置的模型降级链先试一次，不能直接回 admission denied。
+			initialUnavailable := !started && (cooling || code == http.StatusServiceUnavailable)
+			if (saw6004 || initialUnavailable) && r.Context().Err() == nil && !blocked &&
 				written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {
 				if key, ok := dispatch.RouteKey(cfg, secret); ok {
 					visitedModels[strings.ToLower(model)] = true
