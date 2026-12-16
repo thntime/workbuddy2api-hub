@@ -1,3 +1,8 @@
+## v2.7.4.2
+
+- 修复 Go 独立内核在 6004 后同模型重试已排除账号、池随后进入冷却时，直接返回 429 而没有继续按手工链降级的问题；现在会在 3 跳限制内继续切换。
+- 新增 `TestDeep6004FallbackChain/retry-then-pool-cooling-fallback` 回归用例。
+
 ## v2.7.4.1
 
 - Go 独立内核新增手工 `model_fallback.chains` 降级链：上游 6004 时按链切换，最多 3 跳，遵守 API Key 模型白名单和账号可用性；普通 429、无链、disabled 不切换，用量记录 `requested_model` / `fallback_from`。

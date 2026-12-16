@@ -337,6 +337,45 @@ func TestDeep6004FallbackChain(t *testing.T) {
 			t.Fatalf("cooling pool did not fall back: code=%d models=%#v", rec.Code, got)
 		}
 	})
+	t.Run("retry-then-pool-cooling-fallback", func(t *testing.T) {
+		var mu sync.Mutex
+		var seen []string
+		server := func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			var body struct {
+				Model string `json:"model"`
+			}
+			_ = json.Unmarshal(raw, &body)
+			mu.Lock()
+			seen = append(seen, body.Model)
+			mu.Unlock()
+			if body.Model == "deepseek-v4.1-flash" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(429)
+				io.WriteString(w, `{"code":6004,"msg":"usage exceeds frequency limit, your usage will reset at `+resetText+` UTC+8"}`)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: "+`{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`+"\n\ndata: [DONE]\n\n")
+		}
+		g, p, _, _ := fallbackTestGateway(t, server)
+		p.ModelFallback = modelFallbackPolicy{Enabled: true, Chains: map[string][]string{"deepseek-v4.1-flash": {"deepseek-v4.1-flash-sg"}}}
+		other := p.Accounts[0]
+		other.UID = "acct-2"
+		p.Accounts = append(p.Accounts, other)
+		if !g.deep.install(p) {
+			t.Fatal("install failed")
+		}
+		g.deep.pool.RetryAfter("acct-2", "deepseek-v4.1-flash", time.Hour)
+		rec := httptest.NewRecorder()
+		g.deepRequest(rec, fallbackChatRequest(t), "chat")
+		mu.Lock()
+		got := append([]string(nil), seen...)
+		mu.Unlock()
+		if rec.Code != 200 || len(got) != 2 || got[0] != "deepseek-v4.1-flash" || got[1] != "deepseek-v4.1-flash-sg" {
+			t.Fatalf("retry exhausted pool did not fall back: code=%d models=%#v", rec.Code, got)
+		}
+	})
 }
 
 func TestDeepEarlySwitchMargin(t *testing.T) {

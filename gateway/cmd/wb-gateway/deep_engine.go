@@ -584,13 +584,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				candidateIndex++
 				continue
 			}
-			if started {
-				lease = last
-				outcome = "failed"
-				break
-			}
 			var coolErr *dispatch.CooldownError
-			if errors.As(err, &coolErr) {
+			if errors.As(err, &coolErr) && (saw6004 || !started) && !blocked &&
+				written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {
 				if key, ok := dispatch.RouteKey(cfg, secret); ok {
 					visitedModels[strings.ToLower(model)] = true
 					realmNow := input.Realm
@@ -613,6 +609,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 						continue
 					}
 				}
+			}
+			if started {
+				lease = last
+				outcome = "failed"
+				break
 			}
 			if code < 400 || code > 599 {
 				code = 503
