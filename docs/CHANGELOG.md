@@ -1,3 +1,9 @@
+## v2.7.3.2
+
+- 模型目录新增「备注」列：显示 WorkBuddy 模型目录自带的模型说明，中文界面看中文、英文界面看英文，缺说明显示「—」；切换界面语言无需刷新页面。
+- `/v1/models` 条目新增 `description_zh` / `description_en` 两个字段，原 `description` 保持不变；CodeArts 与小浣熊条目保持原样兜底。
+- 验证：Python 全量测试 388 passed；隔离实例页面验证中英切换生效、无 JS 报错。
+
 ## v2.7.3.1
 
 - Go 原生网关补齐 API Key 账号轮播字段：解析并校验 `account_mode` / `rotation_accounts`，轮播 Key 按有序列表选择首个可用账号，忽略旧 `accounts` 白名单；空轮播列表失败关闭，旧 Key 默认 `allow`。
