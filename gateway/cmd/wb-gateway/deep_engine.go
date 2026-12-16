@@ -32,7 +32,10 @@ type deepPolicy struct {
 	EffortAliases                          map[string]string
 	ModelEfforts                           map[string]string
 	AutoTrim, ContextGuard, RetryTransient bool
-	Guards                                 creditScopes `json:"credit_guard,omitempty"`
+	ModelFallback                          modelFallbackPolicy                 `json:"model_fallback"`
+	FreeCapEarlyMarginM                    int                                 `json:"free_cap_early_margin_m"`
+	ModelCaps                              map[string]map[string]modelCapState `json:"-"`
+	Guards                                 creditScopes                        `json:"credit_guard,omitempty"`
 	zone                                   *time.Location
 	daily                                  map[string]dailyGuard
 	Renew                                  map[string]int64           `json:"renew"`
@@ -132,6 +135,7 @@ func (d *deepEngine) install(p *deepPolicy) bool {
 	if !p.current() || (!d.standalone && (p.Settings == "" || p.ValidUntil == 0)) {
 		return false
 	}
+	hydrateQuotaPolicy(p)
 	for _, s := range p.Deny {
 		_, _, e := net.ParseCIDR(s)
 		if e != nil && net.ParseIP(s) == nil {
@@ -425,6 +429,19 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var candidates []string
 	initialModel := model
 	initialAlias := p.Aliases[strings.ToLower(requested)]
+	routeRequested := requested
+	visitedModels := map[string]bool{}
+	if s := strings.TrimSpace(requested); s != "" {
+		visitedModels[strings.ToLower(s)] = true
+	}
+	if s := strings.TrimSpace(initialModel); s != "" {
+		visitedModels[strings.ToLower(s)] = true
+	}
+	fallbackFrom := ""
+	fallbackHops := 0
+	var pendingCaps []pendingModelCap
+	accountsDir := p.AccountsDir
+	defer func() { d.flushModelCaps(accountsDir, pendingCaps) }()
 	load := func() (dispatch.Config, dispatch.Input, error) {
 		latest := d.policy.Load()
 		if latest != p {
@@ -450,12 +467,12 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			realm = r.URL.Query().Get("realm")
 		}
 		if chat {
-			candidates = routeCandidates(p, cfg, secret, requested, realm)
+			candidates = routeCandidates(p, cfg, secret, routeRequested, realm)
 			if candidateIndex >= len(candidates) {
 				return dispatch.Config{}, dispatch.Input{}, dispatch.ErrPolicyUpdating
 			}
 			realm = candidates[candidateIndex]
-			model = routeModel(p, requested, realm)
+			model = routeModel(p, routeRequested, realm)
 		} else if realm == "" {
 			realm = p.Default
 		}
@@ -558,6 +575,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var providerErr *providerHTTPError
 	outcome := "completed"
 	streaming, _ := body["stream"].(bool)
+	saw6004 := false
 	for {
 		var code int
 		lease, code, err = d.pool.AcquireLive(r.Context(), load, quota)
@@ -571,10 +589,34 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				outcome = "failed"
 				break
 			}
+			var coolErr *dispatch.CooldownError
+			if errors.As(err, &coolErr) {
+				if key, ok := dispatch.RouteKey(cfg, secret); ok {
+					visitedModels[strings.ToLower(model)] = true
+					realmNow := input.Realm
+					if realmNow == "" {
+						realmNow = p.Default
+					}
+					if next := pickFallbackModel(p, key, realmNow, model, requested, fallbackHops, visitedModels); next != "" {
+						if fallbackFrom == "" {
+							fallbackFrom = initialModel
+						}
+						fallbackHops++
+						visitedModels[strings.ToLower(next)] = true
+						routeRequested = next
+						initialModel = next
+						model = next
+						input.Model = next
+						input.Exclude = nil
+						candidateIndex = 0
+						saw6004 = false
+						continue
+					}
+				}
+			}
 			if code < 400 || code > 599 {
 				code = 503
 			}
-			var coolErr *dispatch.CooldownError
 			if errors.As(err, &coolErr) {
 				waitSec := max(1, int(math.Ceil(coolErr.RetryAfter.Seconds())))
 				reject(429, fmt.Sprintf("all candidate accounts are cooling down (retry after %ds)", waitSec))
@@ -584,6 +626,19 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			return
 		}
 		a := lease.Account
+		visitedModels[strings.ToLower(model)] = true
+		if target := d.earlySwitchTarget(p, lease.Key, a, model, requested, fallbackHops, visitedModels); target != "" {
+			if fallbackFrom == "" {
+				fallbackFrom = initialModel
+			}
+			fallbackHops++
+			visitedModels[strings.ToLower(target)] = true
+			initialModel = target
+			routeRequested = target
+			model = target
+			input.Model = target
+			d.projectCreditCosts(p, &cfg, &input, routeName, chat, videoRead, body)
+		}
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
 		}
@@ -751,6 +806,12 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		})
 		attempted = out.kind != "invalid_plan"
 		usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+		if out.upstreamCode == 6004 {
+			saw6004 = true
+			if out.resetAt > 0 {
+				d.queueModelCap(a, model, out.resetAt, float64(time.Now().UnixNano())/1e9, &pendingCaps)
+			}
+		}
 		if out.kind == "" {
 			break
 		}
@@ -763,6 +824,42 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			d.persistCooldown()
 			lease = nil
 			continue
+		}
+		if saw6004 && !blocked && written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {
+			next := pickFallbackModel(p, lease.Key, a.Realm, model, requested, fallbackHops, visitedModels)
+			if next != "" {
+				if fallbackFrom == "" {
+					fallbackFrom = initialModel
+				}
+				fallbackHops++
+				visitedModels[strings.ToLower(model)] = true
+				visitedModels[strings.ToLower(next)] = true
+				routeRequested = next
+				initialModel = next
+				model = next
+				input.Model = next
+				input.Exclude = nil
+				candidateIndex = 0
+				lease.Release(status)
+				d.persistCooldown()
+				lease = nil
+				last = nil
+				attempted = false
+				usage = nil
+				final = nil
+				contentType = ""
+				errKind = ""
+				providerErr = nil
+				outcome = "completed"
+				status = 503
+				upstreamBadRequest = false
+				localMediaMessage = ""
+				blocked = false
+				first = 0
+				effort = ""
+				saw6004 = false
+				continue
+			}
 		}
 		errKind = out.kind
 		outcome = "failed"
@@ -800,7 +897,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	} else if kind == "embeddings" {
 		kind = "embedding"
 	}
-	row := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0, effort)
+	row := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0 || fallbackFrom != "", effort)
+	if fallbackFrom != "" {
+		row["fallback_from"] = fallbackFrom
+	}
 	failureMessage := "upstream request failed"
 	if outcome == "upstream_aborted" && len(usage) == 0 {
 		failureMessage = "upstream interrupted; usage pending review"

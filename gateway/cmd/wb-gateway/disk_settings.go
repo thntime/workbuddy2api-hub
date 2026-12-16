@@ -55,6 +55,8 @@ func diskSettings(raw []byte, p *deepPolicy) error {
 	if !diskRouting(m, &next) {
 		return errors.New("invalid gateway routing policy")
 	}
+	next.ModelFallback = diskModelFallback(m)
+	next.FreeCapEarlyMarginM = diskFreeCapEarlyMarginM(m)
 	if next.Prompt, next.ReplacePrompt, ok = diskPrompt(m); !ok || !loadGoOptions(m, &next) {
 		return errors.New("invalid gateway prompt")
 	}

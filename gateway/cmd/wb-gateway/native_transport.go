@@ -343,8 +343,10 @@ func (r idleReader) Read(b []byte) (int, error) {
 type attemptResult struct {
 	safeRetry bool
 	nativeResult
-	status int
-	kind   string
+	status       int
+	kind         string
+	upstreamCode int64
+	resetAt      float64
 }
 
 // Only log fixed labels and numbers. Transport errors and upstream messages
@@ -486,8 +488,12 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 				}
 				stop.Stop()
 			}
-			if len(detail) <= 16384 && strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") {
+			if len(detail) <= 16384 {
 				code = upstreamFailureCode(detail)
+				out.upstreamCode = code
+				if code == 6004 {
+					out.resetAt = parseRateLimitReset(detail)
+				}
 			}
 			out.kind = "unexpected_status"
 			if res.StatusCode >= 400 && res.StatusCode <= 599 {

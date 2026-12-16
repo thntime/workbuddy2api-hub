@@ -15,3 +15,14 @@ func (k Key) Serves(a Account, model string) bool {
 		k.AllowsAccount(a.UID) &&
 		allows(k.Models, model) && len(a.Models) > 0 && allows(a.Models, model)
 }
+
+// AllowsModel 判断 Key 的模型限制是否允许 model；空列表表示不限制。
+func (k Key) AllowsModel(model string) bool {
+	return allows(k.Models, strings.ToLower(model))
+}
+
+// AllowsModel 对齐 dispatch 对账号的空列表即不限制规则。Key.Serves 刻意要求
+// 账号模型列表非空，因此配额降级的可用性检查使用这个更宽松的账号侧判断。
+func (a Account) AllowsModel(model string) bool {
+	return len(a.Models) == 0 || allows(a.Models, strings.ToLower(model))
+}

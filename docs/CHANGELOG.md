@@ -1,3 +1,10 @@
+## v2.7.4.1
+
+- Go 独立内核新增手工 `model_fallback.chains` 降级链：上游 6004 时按链切换，最多 3 跳，遵守 API Key 模型白名单和账号可用性；普通 429、无链、disabled 不切换，用量记录 `requested_model` / `fallback_from`。
+- 6004 响应解析 reset，并按账号×模型把窗口内成功 `total_tokens` 写入 `modelCaps`（排除 error / usage_missing / client_aborted），原子写回账号 JSON。
+- 新增 `free_cap_early_margin_m` 提前切换：`used >= cap - margin×1000000` 时在发上游前切换；按账号×模型隔离，无上限/无链/margin=0/阈值≤0 不切。`auto_chain` 本轮不做。
+- 验证：Go `go test ./... -count=1` 312 条全绿；Python 全量 389 passed。
+
 ## v2.7.4.0
 
 - 合并上游 v2.7.4，并统一本地版本号 2.7.4.0。

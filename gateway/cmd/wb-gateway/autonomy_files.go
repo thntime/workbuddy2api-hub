@@ -23,15 +23,18 @@ type diskCredential struct {
 	RestrictedUntil, CooldownUntil            float64
 	Weight                                    int
 	DisabledModels                            []string
-	ModelCaps                                 map[string]struct{ Reset float64 }
-	UserID                                    string `json:"user_id"`
-	CloudToken                                string `json:"cloud_dragon_token"`
-	AccessKey                                 string `json:"access_key_id"`
-	SecretKey                                 string `json:"secret_access_key"`
-	Expiration                                string
-	RaccoonToken                              string          `json:"access_token"`
-	RaccoonExpires                            json.RawMessage `json:"expires_at"`
-	Capped                                    bool            `json:"session_capped"`
+	ModelCaps                                 map[string]struct {
+		Reset  float64
+		Tokens int64
+	}
+	UserID         string `json:"user_id"`
+	CloudToken     string `json:"cloud_dragon_token"`
+	AccessKey      string `json:"access_key_id"`
+	SecretKey      string `json:"secret_access_key"`
+	Expiration     string
+	RaccoonToken   string          `json:"access_token"`
+	RaccoonExpires json.RawMessage `json:"expires_at"`
+	Capped         bool            `json:"session_capped"`
 }
 
 func readCredentials(dir, provider string) map[string]diskCredential {
@@ -205,9 +208,9 @@ type providerEntry struct {
 	Disabled bool
 	Manual   bool     `json:"manual_disabled"`
 	Relogin  bool     `json:"needs_relogin"`
-	Cool   float64  `json:"cool_until"`
-	Models []string `json:"disabled_models"`
-	Weight int
+	Cool     float64  `json:"cool_until"`
+	Models   []string `json:"disabled_models"`
+	Weight   int
 	// Keepalive refreshes CodeArts credit snapshots in state.json; skip 0-credit
 	// accounts while the snapshot is fresh (< 6h) so stale snapshots don't hide accounts.
 	CreditsRemain *float64 `json:"credits_remain"`
