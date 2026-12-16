@@ -594,7 +594,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					if realmNow == "" {
 						realmNow = p.Default
 					}
-					if next := pickFallbackModel(p, key, realmNow, model, requested, fallbackHops, visitedModels); next != "" {
+					if next := d.pickFallbackModel(p, key, cfg.Accounts, realmNow, model, requested, fallbackHops, visitedModels); next != "" {
 						if fallbackFrom == "" {
 							fallbackFrom = initialModel
 						}
@@ -828,7 +828,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			continue
 		}
 		if saw6004 && !blocked && written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {
-			next := pickFallbackModel(p, lease.Key, a.Realm, model, requested, fallbackHops, visitedModels)
+			next := d.pickFallbackModel(p, lease.Key, cfg.Accounts, a.Realm, model, requested, fallbackHops, visitedModels)
 			if next != "" {
 				if fallbackFrom == "" {
 					fallbackFrom = initialModel

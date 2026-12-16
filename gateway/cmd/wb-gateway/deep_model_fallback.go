@@ -218,20 +218,30 @@ func fallbackTargets(p *deepPolicy, current string) []string {
 	return nil
 }
 
-func fallbackAccountServes(key dispatch.Key, account dispatch.Account, model string) bool {
+func fallbackAccountServes(account dispatch.Account, model string) bool {
 	if !account.Enabled || account.Expires > 0 && account.Expires <= time.Now().Unix() {
 		return false
 	}
-	return key.AllowsAccount(account.UID) && key.AllowsModel(model) && account.AllowsModel(model)
+	return account.AllowsModel(model)
 }
 
-func modelAvailableForFallback(p *deepPolicy, key dispatch.Key, realm, model string) bool {
-	for _, account := range p.Accounts {
-		if account.Realm == realm && fallbackAccountServes(key, account, model) {
-			return true
+func (d *deepEngine) modelAvailableForFallback(accounts []dispatch.Account, key dispatch.Key, realm, candidate, resolved string) bool {
+	if !key.AllowsModel(candidate) && !key.AllowsModel(resolved) {
+		return false
+	}
+	eligible := make([]dispatch.Account, 0, len(accounts))
+	for _, account := range accounts {
+		if account.Realm == realm && key.AllowsAccount(account.UID) && fallbackAccountServes(account, resolved) {
+			eligible = append(eligible, account)
 		}
 	}
-	return false
+	if len(eligible) == 0 {
+		return false
+	}
+	if d == nil || d.pool == nil {
+		return true
+	}
+	return d.pool.AnyNotCoolingForModel(eligible, resolved)
 }
 
 func resolvedFallbackModel(p *deepPolicy, candidate, realm string) string {
@@ -244,7 +254,7 @@ func resolvedFallbackModel(p *deepPolicy, candidate, realm string) string {
 	return resolved
 }
 
-func pickFallbackModel(p *deepPolicy, key dispatch.Key, realm, current, requested string, hops int, visited map[string]bool) string {
+func (d *deepEngine) pickFallbackModel(p *deepPolicy, key dispatch.Key, accounts []dispatch.Account, realm, current, requested string, hops int, visited map[string]bool) string {
 	if p == nil || !p.ModelFallback.Enabled || hops >= maxModelFallbackHops {
 		return ""
 	}
@@ -254,16 +264,22 @@ func pickFallbackModel(p *deepPolicy, key dispatch.Key, realm, current, requeste
 	}
 	for _, candidate := range targets {
 		resolved := resolvedFallbackModel(p, candidate, realm)
-		if !isCallableModel(resolved) {
+		logical := routeModel(p, candidate, realm)
+		if !isCallableModel(logical) || !isCallableModel(resolved) {
 			continue
 		}
 		if visited[strings.ToLower(candidate)] || visited[strings.ToLower(resolved)] {
 			continue
 		}
-		if !modelAvailableForFallback(p, key, realm, resolved) {
+		if !d.modelAvailableForFallback(accounts, key, realm, candidate, resolved) {
 			continue
 		}
-		return resolved
+		if key.AllowsModel(resolved) {
+			return resolved
+		}
+		// 只允许候选原名时返回逻辑名，让下一次 load() 像普通请求一样再应用
+		// UnifiedModels / IntlModels；否则下一次准入会拿 resolved 再查一次白名单。
+		return logical
 	}
 	return ""
 }
@@ -287,12 +303,16 @@ func (d *deepEngine) earlySwitchTarget(p *deepPolicy, key dispatch.Key, account 
 	if threshold <= 0 {
 		return ""
 	}
-	used, err := d.store.AccountModelTokens(account.UID, model, cap.Reset)
+	since := cap.Reset
+	if floor := now - limitWindowSeconds; since < floor {
+		since = floor
+	}
+	used, err := d.store.AccountModelTokens(account.UID, model, since)
 	if err != nil || used < threshold {
 		return ""
 	}
-	target := pickFallbackModel(p, key, account.Realm, model, requested, hops, visited)
-	if target == "" || !fallbackAccountServes(key, account, target) {
+	target := d.pickFallbackModel(p, key, []dispatch.Account{account}, account.Realm, model, requested, hops, visited)
+	if target == "" || !fallbackAccountServes(account, target) {
 		return ""
 	}
 	return target

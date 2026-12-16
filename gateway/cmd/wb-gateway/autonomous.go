@@ -26,6 +26,10 @@ import (
 
 var errDiskPolicy = errors.New("local policy unavailable; check settings, account files and restore state")
 
+// Three or four numeric parts, optionally with the upstream -rc.N suffix.
+// The local release line uses the optional fourth part (e.g. 2.7.4.3).
+var upgradeVersionRE = regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?(-rc[.][1-9][0-9]*)?$`)
+
 func restoreClear(dir string) bool {
 	control := filepath.Join(dir, ".wb-data-backup")
 	if _, err := os.Lstat(control); os.IsNotExist(err) {
@@ -443,7 +447,7 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	defer func() { cancel(); <-stopped }()
 	// Only a ready management worker can confirm a portable update.
 	appVersion := os.Getenv("WB_UPGRADE_VERSION")
-	reportVersion := os.Getenv("WB_UPGRADE_LAUNCH") == "1" && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][1-9][0-9]*)?$`).MatchString(appVersion)
+	reportVersion := os.Getenv("WB_UPGRADE_LAUNCH") == "1" && upgradeVersionRE.MatchString(appVersion)
 	handler := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" && (r.URL.Path == "/health" || r.URL.Path == "/v1/models" || r.URL.Path == "/models") {
 			w.readyPolicy()

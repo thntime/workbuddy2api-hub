@@ -67,6 +67,35 @@ func (p *Pool) CooldownAccount(uid string, delay time.Duration) {
 	}
 }
 
+// AnyNotCoolingForModel reports whether at least one of the supplied accounts
+// is currently allowed to try model. It only checks the pool's model/account
+// cooldowns; capacity, credit guards and account expiry are still enforced by
+// AcquireLive. Fallback candidate selection uses this to skip a target that is
+// statically listed in the account but currently cooling down.
+func (p *Pool) AnyNotCoolingForModel(accounts []Account, model string) bool {
+	if len(accounts) == 0 {
+		return false
+	}
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	for i := range accounts {
+		a := &accounts[i]
+		if a.Expires != 0 && a.Expires <= now.Unix() {
+			continue
+		}
+		if p.holdUntil(a.UID, model).After(now) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (p *Pool) backoff(target scope, now time.Time) time.Duration {
 	h := p.throttles[target]
 	// Several outstanding requests can fail in one throttle window. Count
