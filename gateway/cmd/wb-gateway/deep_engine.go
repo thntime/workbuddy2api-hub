@@ -585,7 +585,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				continue
 			}
 			var coolErr *dispatch.CooldownError
-			if errors.As(err, &coolErr) && (saw6004 || !started) && !blocked &&
+			cooling := errors.As(err, &coolErr)
+			if (saw6004 || !started && cooling) && r.Context().Err() == nil && !blocked &&
 				written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {
 				if key, ok := dispatch.RouteKey(cfg, secret); ok {
 					visitedModels[strings.ToLower(model)] = true
