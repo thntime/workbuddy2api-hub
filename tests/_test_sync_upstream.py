@@ -115,6 +115,17 @@ class ReadmeOverlayTests(unittest.TestCase):
         self.assertIn("git clone https://github.com/thntime/workbuddy2api-hub.git", out)
         self.assertNotIn("star-history.com", out)
 
+    def test_readme_overlay_tolerates_missing_sponsor_section(self):
+        # 上游 v2.7.4 起删掉了赞助商段落；此时本地说明无需重放，也不能报错。
+        text = (
+            "> 本仓库为私有自用分支，仅供个人使用。\n\n"
+            "> 本仓库是私有仓库，`raw.githubusercontent.com` 的匿名地址读不到内容，请先 clone 再本地执行。\n\n"
+            "```bash\n"
+            "git clone https://github.com/thntime/workbuddy2api-hub.git\n"
+            "```\n"
+        )
+        self.assertEqual(S.apply_readme_overlay(text, "README.md"), text)
+
     def test_overlay_fails_when_anchor_missing(self):
         with self.assertRaises(SystemExit) as caught:
             S.apply_readme_overlay("nothing local here", "README.md")

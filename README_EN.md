@@ -18,7 +18,7 @@
 This project is for protocol research and personal use only. Use the official client whenever possible, do not log in with your primary account, do not share accounts, and do not use this for commercial resale.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.4.5-2496ED?style=flat-square" alt="Version 2.7.4.5"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.7.0-2496ED?style=flat-square" alt="Version 2.7.7.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -33,7 +33,7 @@ This project is for protocol research and personal use only. Use the official cl
 - **Standard API Compatibility**: Exposes WorkBuddy (International and China editions), Huawei Cloud CodeArts, and SenseTime Raccoon as OpenAI-compatible endpoints (Chat Completions and Responses), so they work directly with Codex, Claude Code, NextChat, and other clients.
 - **Ready to Run Anywhere**: Includes a portable Windows build with a bundled minimal Python runtime, one-line Docker deployment, NAS setups (Synology / fnOS), and OpenWrt router packages (`.ipk` / `.apk`).
 - **Multi-Account Pool & Egress Isolation**: Import accounts via browser OAuth, bind each account to its own HTTP/SOCKS5 proxy slot, isolate device fingerprints, and rotate quotas with automatic failover.
-- **Automated Perks & Check-ins**: Runs CN growth tasks, Starbucks / Journalists' Day promo events, mini-program tasks, gas station check-ins, and Cat Travel, plus International daily active sessions and CodeArts / Raccoon auto check-ins. Tasks that require real human interaction (mobile app chats, WeChat official account follows, charity donations) only show a reminder and are never faked.
+- **Automated Perks & Check-ins**: Runs CN growth tasks, Starbucks / Journalists' Day promo events, mini-program tasks, gas station check-ins, and Cat Travel, plus International daily active sessions, International daily check-in (on by default, configurable on the Tasks page, preserves opt-outs on upgrade) and CodeArts / Raccoon auto check-ins. Tasks that require real human interaction (mobile app chats, WeChat official account follows, charity donations) only show a reminder and are never faked.
 - **Web Dashboard**: Built-in UI for live request logs, token and credit tracking, per-key permission controls (model and account allowlists), and quota guardrails.
 - **One-Click Workspace Launch**: `start-workbuddy-all.bat` runs `--probe-only` first to check if a healthy instance is already listening before starting the gateway and launching the WorkBuddy app, preventing duplicate instances or accidental connections to an unknown process.
 
@@ -285,7 +285,7 @@ python -X utf8 tests/run_all.py            # Run all suites
 python -X utf8 tests/run_all.py realm      # Run suites matching "realm"
 ```
 
-- **386 test suites**: 292 Python + 94 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
+- **391 test suites**: 295 Python + 96 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
 - `tests/_mobile_check.py` is a standalone Playwright mobile/desktop layout checker (requires Playwright installed separately) and is not part of `run_all.py`.
 - `tests/_visual_recent.py` is another manual visual check: it spins up a 1480px-wide synthetic "Recent Requests" fixture, verifies failure badge popovers and filter dropdown queries against `/usage/recent`, and saves screenshots to `wb-visual-recent/` in the system temp directory.
 - CI (`.github/workflows/tests.yml`) runs the same command on Ubuntu (Python 3.9 & 3.12) and Windows (Python 3.12). Pushing a `v*` tag also asserts `tag == source version` (exempt for `-ci` dry-run tags).

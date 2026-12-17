@@ -368,9 +368,10 @@ def apply_readme_overlay(text, path):
         new_text, count = README_SPONSOR_RE[path].subn(
             lambda _match: sponsor_note, text, count=1
         )
-        if count == 0:
-            raise SystemExit("%s 找不到赞助商说明的上游锚点" % path)
-        text = new_text
+        # 上游自 v2.7.4 起删掉了赞助商段落：没有可替换的锚点时无需重放这条本地
+        # 说明，不能因此卡死整次同步。其它本地定制仍由下面的标记检查兜底。
+        if count:
+            text = new_text
 
     markers = README_LOCAL_MARKERS[path]
     if not all(marker in text for marker in markers):

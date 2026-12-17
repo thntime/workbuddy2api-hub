@@ -63,14 +63,18 @@ def check(browser, url, width):
         page.fill("#panelPwdInput", "admin")
         loc('button[onclick="submitPanelLogin()"]').click()
         page.wait_for_function("PANEL_READY && VIEW_REALM === 'cn'")
-        # 新版首次登录会弹内核选择提示（localStorage 记住后不再弹），先按当前内核继续。
+        # 上游 v2.7.7 起首次登录弹统一升级向导：选 Python、保留现有 JSONL 后完成。
         try:
-            page.wait_for_selector("#goCoreNoticeDialog[open]", timeout=4000)
+            page.wait_for_selector("#gatewayWizard[open]", timeout=5000)
         except Exception:
             pass
-        if page.locator("#goCoreNoticeDialog").is_visible():
-            page.locator("#goCoreNoticeDialog button:visible").filter(has_text="继续使用").click()
-            expect(loc("#goCoreNoticeDialog")).to_be_hidden()
+        if page.locator("#gatewayWizard").is_visible():
+            page.locator("#gwChoosePython").click()
+            page.wait_for_selector("#gwStepStorage:not([hidden]), #gwStepDone:not([hidden])", timeout=5000)
+            if page.locator("#gwStepStorage").is_visible():
+                page.locator("#gwKeepJsonl").click()
+            page.locator('#gatewayWizard button[data-wiz="dismiss"]').click()
+            expect(page.locator("#gatewayWizard")).to_be_hidden()
         assert page.evaluate("window.__NEXT_UI__ === false")
         expect(loc("html")).to_have_attribute("data-console-layout", "on")
         overview()
