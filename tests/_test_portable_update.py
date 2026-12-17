@@ -168,15 +168,13 @@ class AuthDownloadTests(unittest.TestCase):
         self.assertEqual(seen["authorization"], "Bearer tok")
         self.assertEqual(seen["accept"], "application/vnd.github+json")
 
-    def test_github_token_prefers_the_environment_then_the_setting(self):
-        import wb_settings
-        with tempfile.TemporaryDirectory() as directory:
-            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": directory, "GITHUB_TOKEN": ""}):
-                self.assertEqual(U.github_token(), "")
-                wb_settings.set_update_check_token(directory, "stored-token")
-                self.assertEqual(U.github_token(), "stored-token")
-                with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}):
-                    self.assertEqual(U.github_token(), "env-token")
+    def test_github_token_uses_the_builtin_token_and_the_environment_wins(self):
+        import wb_updates
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": ""}):
+            with mock.patch.object(wb_updates, "BUILTIN_UPDATE_TOKEN", "builtin-token"):
+                self.assertEqual(U.github_token(), "builtin-token")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}):
+            self.assertEqual(U.github_token(), "env-token")
 
 
 class ExtractTests(unittest.TestCase):
@@ -348,6 +346,7 @@ class ApplyTests(unittest.TestCase):
                         "new.zip")
 
             with mock.patch.object(U, "asset_urls", fake_urls), \
+                    mock.patch.object(U, "github_token", lambda: ""), \
                     mock.patch.object(U, "status_path", lambda: status_file), \
                     mock.patch.object(U, "is_visible_process", lambda pid: False), \
                     mock.patch.object(U, "stop_gateway", lambda pid: None), \
@@ -365,6 +364,7 @@ class ApplyTests(unittest.TestCase):
             package, root = self._layout(os.path.join(d, "second"))
             status_file = os.path.join(root, "updates", "status.json")
             with mock.patch.object(U, "asset_urls", fake_urls), \
+                    mock.patch.object(U, "github_token", lambda: ""), \
                     mock.patch.object(U, "status_path", lambda: status_file), \
                     mock.patch.object(U, "is_visible_process", lambda pid: False), \
                     mock.patch.object(U, "stop_gateway", lambda pid: None), \
@@ -491,6 +491,7 @@ class ProfileTests(unittest.TestCase):
                         "new.zip")
 
             with mock.patch.object(U, "asset_urls", fake_urls), \
+                    mock.patch.object(U, "github_token", lambda: ""), \
                     mock.patch.object(U, "status_path", lambda: status_file), \
                     mock.patch.object(U, "is_visible_process", lambda pid: False), \
                     mock.patch.object(U, "stop_gateway", lambda pid: None), \

@@ -127,7 +127,7 @@ def asset_urls(repo, tag, version):
 
 
 def github_token():
-    """更新下载用的 GitHub 凭据：环境变量优先，其次设置页保存的令牌。
+    """更新下载用的 GitHub 凭据：环境变量优先，其次系统内置的只读令牌。
 
     更新助手是独立进程，继承网关的环境（ACCOUNTS_DIR 等）；令牌只进请求头，
     不写日志、不进 status.json。
@@ -136,9 +136,8 @@ def github_token():
     if token:
         return token
     try:
-        import wb_settings
-        accounts = os.environ.get("ACCOUNTS_DIR") or os.path.join(app_root(), "accounts")
-        return wb_settings.update_check_token(accounts)
+        import wb_updates
+        return str(wb_updates.BUILTIN_UPDATE_TOKEN or "")
     except Exception:
         return ""
 

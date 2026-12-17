@@ -4185,13 +4185,6 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '上次检查': 'Last check',
     '每天自动检查更新': 'Check for updates daily',
     '默认关闭。开启后最多每 24 小时自动检查一次；安装仍需手动点击。': 'Off by default. When enabled, it checks at most once every 24 hours; installation still requires a manual click.',
-    'GitHub 访问令牌': 'GitHub access token',
-    '仅私有仓库需要；留空保存即清除': 'Only needed for private repositories; save empty to clear',
-    '保存令牌': 'Save token',
-    '更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。': 'For a private update repository, enter a GitHub PAT with read access to it. The token is stored only in the local settings and is never shown again; the GITHUB_TOKEN environment variable takes priority.',
-    '(已配置)': '(configured)',
-    '已保存 GitHub 访问令牌': 'GitHub access token saved',
-    '已清除 GitHub 访问令牌': 'GitHub access token cleared',
     '保留历史版本备份': 'Keep backups of previous versions',
     '不保留（无法回退）': 'Keep none (no rollback)',
     '1 份': '1 backup',
@@ -5009,13 +5002,6 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "请求已暂停": "請求已暫停",
     "切换内核，查看进程、请求去向与结算状态。": "切換核心，查看行程、請求去向與結算狀態。",
     "7 个分组 · 43 项": "7 個群組 · 43 項",
-    "GitHub 访问令牌": "GitHub 存取權杖",
-    "仅私有仓库需要；留空保存即清除": "僅私有儲存庫需要；留空儲存即清除",
-    "保存令牌": "儲存權杖",
-    "更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。": "更新來源是私有儲存庫時填有該儲存庫讀取權限的 GitHub PAT。權杖只儲存在本機設定裡，不會再顯示；環境變數 GITHUB_TOKEN 優先。",
-    "(已配置)": "(已設定)",
-    "已保存 GitHub 访问令牌": "已儲存 GitHub 存取權杖",
-    "已清除 GitHub 访问令牌": "已清除 GitHub 存取權杖",
     "当前运行": "目前執行",
     "用量账本": "用量帳本",
     "运行时长": "運行時間",
@@ -14432,17 +14418,6 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
         </div>
         <div class="tw-mt-2.5">
           <button onclick="saveUpdateCheckEnabled(this)">保存</button>
-        </div>
-        <div class="tw-separator tw-mt-3">
-          <div class="tw-field-label">GitHub 访问令牌 <em id="setUpdateCheckTokenState">(未配置)</em></div>
-          <div class="tw-form-actions">
-            <input id="setUpdateCheckToken" type="password" class="tw-control tw-field-lg"
-                   autocomplete="off" placeholder="仅私有仓库需要；留空保存即清除">
-            <button onclick="saveUpdateCheckToken(this)">保存令牌</button>
-          </div>
-          <div class="tw-help">
-            更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。
-          </div>
         </div>
         <div class="tw-separator tw-mt-3">
           <div class="tw-field-label">检查更新使用的出口</div>
@@ -27184,15 +27159,6 @@ async function loadSettings(showToast, opts){
       updateProxy.value = (current === '__system__'
         || choices.some(slot => slot.id === current)) ? current : '';
     }
-    // 令牌只写不读：/settings 只回一个布尔，输入框永远不回填原文。
-    const updateTokenState = document.getElementById('setUpdateCheckTokenState');
-    if(updateTokenState){
-      const tokenSet = data.update_check_token_set === true;
-      updateTokenState.textContent = tokenSet ? '(已配置)' : '(未配置)';
-      updateTokenState.style.color = tokenSet ? 'var(--accent2)' : 'var(--dim)';
-    }
-    const updateTokenInput = document.getElementById('setUpdateCheckToken');
-    if(updateTokenInput) updateTokenInput.value = '';
       // 用量聚合保留窗口：没改过时后端给的就是内置默认（小时层 48 / 日桶 32），
       // 所以「等于默认」按默认态显示，只有被调过才标出实际值。
       const usageKeep = data.usage || {};
@@ -29899,23 +29865,6 @@ async function saveUpdateCheckEnabled(btn){
   try {
     await postJSON('/settings/save', {update_check_enabled: value});
     toast(value ? '已启用：每天自动检查更新' : '已关闭：不再自动检查更新', 'ok');
-    loadSettings();
-  } catch(e) {
-    toast('保存失败: ' + e.message, 'bad');
-  } finally {
-    if(btn) btn.disabled = false;
-  }
-}
-
-async function saveUpdateCheckToken(btn){
-  const el = document.getElementById('setUpdateCheckToken');
-  const value = String((el && el.value) || '').trim();
-  if(btn) btn.disabled = true;
-  try {
-    const data = await postJSON('/settings/save', {update_check_token: value});
-    const set = !!(data && data.update_check_token_set);
-    toast(set ? '已保存 GitHub 访问令牌' : '已清除 GitHub 访问令牌', 'ok');
-    if(el) el.value = '';
     loadSettings();
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');

@@ -15,8 +15,8 @@
 2. **失败不致命**。网络超时、HTTP 错误、JSON 坏了都只记一行短原因，网关照常
    服务；后台检查永远不挡请求路径。
 3. **只留安全运维字段**。更新检查状态落盘的只有「上次尝试时间 / 上次成功时间 /
-   见过的版本号」；URL、请求头、响应体一律不落。可选的 GitHub 访问令牌是
-   单独的设置项（update_check_token），只写不读：/settings 只回答「有没有配」。
+   见过的版本号」；URL、请求头、响应体一律不落。GitHub 只读令牌系统内置，
+   环境变量 GITHUB_TOKEN 可覆盖，绝不写进 /settings 或日志。
 
 纯标准库，Python 3.9 兼容。
 """
@@ -50,10 +50,11 @@ RELEASES_URL = "https://api.github.com/repos/%s/releases" % REPOSITORY
 # 不受 API 那 60 次/小时/出口 IP 的匿名配额限制，也不需要凭据。
 LATEST_RELEASE_URL = "https://github.com/%s/releases/latest" % REPOSITORY
 TAG_RE = re.compile(r"/releases/tag/([^/?#]+)")
-# 可选凭据：认证请求的配额是 5000 次/小时。环境变量 GITHUB_TOKEN 优先；
-# 设置页的 update_check_token 是给没有 compose 注入点的 Windows 包用的，
-# 它只写不读：/settings 只回一个 update_check_token_set 布尔。
+# 系统内置的 GitHub 只读令牌：fine-grained PAT，All repositories，
+# Contents: Read-only，Metadata: Read-only，No expiration。
+# 只用于更新检查与 Release 资产下载；环境变量 GITHUB_TOKEN 优先。
 TOKEN_ENV = "GITHUB_TOKEN"
+BUILTIN_UPDATE_TOKEN = "[REDACTED_GITHUB_PAT]"
 USER_AGENT = "wb2api-hub-update-check"
 # 回退路径是 302 跳转 + 对象存储下载，代理出口下实测 4.2~10s；5s 会把
 # 本可成功的回退请求掐掉，两条路径全挂才报「更新检查失败」。10s 留足
@@ -188,21 +189,16 @@ def _open(request, timeout, proxy=""):
 
 
 def update_token(settings_dir=None):
-    """本次更新请求用的 GitHub 凭据；没有就返回空串。
+    """本次更新请求用的 GitHub 凭据。
 
-    GITHUB_TOKEN 环境变量优先（Docker 生产用它）。没有环境变量时再看设置页
-    保存的 update_check_token。返回值只进 Authorization 头，不进状态文件，
-    也不进 /settings 的响应。
+    GITHUB_TOKEN 环境变量优先（Docker / 自建部署可覆盖），否则用系统内置的
+    只读令牌。返回值只进 Authorization 头，不进状态文件，也不进 /settings 的
+    响应。settings_dir 参数保留只为兼容旧调用方。
     """
     token = str(os.environ.get(TOKEN_ENV) or "").strip()
     if token:
         return token
-    if settings_dir:
-        try:
-            return wb_settings.update_check_token(settings_dir)
-        except Exception:
-            return ""
-    return ""
+    return BUILTIN_UPDATE_TOKEN
 
 
 def fetch_releases(url=RELEASES_URL, timeout=REQUEST_TIMEOUT, proxy="", token=None):

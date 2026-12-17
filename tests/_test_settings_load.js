@@ -100,7 +100,6 @@ const SETTINGS = {
   version: 'v1.6.14',
   project: 'WorkBuddy2API-Hub',
   update_repository: 'thntime/workbuddy2api-hub',
-  update_check_token_set: true,
   accounts_dir: '/data/accounts',
   usage_dir: '/data/usage',
   settings_file: '/data/settings.json',
@@ -200,7 +199,8 @@ global.__toasts = toasts;
   assert.equal(element('setVersion').textContent, 'v1.6.14');
   assert.equal(element('setProject').textContent, 'WorkBuddy2API-Hub');
   assert.equal(element('setUpdateRepo').textContent, 'thntime/workbuddy2api-hub');
-  assert.equal(element('setUpdateCheckTokenState').textContent, '(已配置)');
+  assert.equal(element('setUpdateCheckTokenState'), undefined);
+  assert.ok(!dashboardHtml().includes('setUpdateCheckToken'), '设置页不应再显示 GitHub 访问令牌输入');
   assert.equal(element('setAccountsDir').textContent, '/data/accounts');
   assert.equal(element('setPricingState').textContent, '(每 5 分钟)');
   assert.equal(element('setAutoSwitch').checked, true);

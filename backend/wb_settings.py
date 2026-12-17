@@ -127,11 +127,6 @@ UI_LANGUAGE_VALUES = ("zh", "zh-Hant", "en")
 # makes the gateway send a request on its own schedule.
 UPDATE_CHECK_ENABLED_KEY = "update_check_enabled"
 UPDATE_CHECK_PROXY_SLOT_KEY = "update_check_proxy_slot"
-# Optional GitHub token for the update check. The environment variable
-# GITHUB_TOKEN wins over this; it exists because the Windows package has no
-# compose file to inject an environment into.
-UPDATE_CHECK_TOKEN_KEY = "update_check_token"
-UPDATE_CHECK_TOKEN_MAX = 512
 # Sentinel stored in the slot field when the checker should use the host's
 # system/environment proxy discovery. An empty value still means direct.
 UPDATE_CHECK_PROXY_SYSTEM = "__system__"
@@ -4656,32 +4651,6 @@ def set_update_check_proxy_slot(accounts_dir, slot_id):
             data.pop(UPDATE_CHECK_PROXY_SLOT_KEY, None)
         save(accounts_dir, data)
     return slot_id
-
-
-def update_check_token(accounts_dir):
-    """GitHub 访问令牌（可选）：私有仓库的更新检查与 Release 下载用。
-
-    环境变量 GITHUB_TOKEN 的优先级更高，由 wb_updates.update_token() 处理。
-    这里只存设置页填进来的那个；调用方绝不能把它写进 /settings 的响应或
-    日志，面板只能通过 update_check_token_set 知道「有没有配」。
-    """
-    value = load(accounts_dir).get(UPDATE_CHECK_TOKEN_KEY)
-    if not isinstance(value, str):
-        return ""
-    return value.strip()[:UPDATE_CHECK_TOKEN_MAX]
-
-
-def set_update_check_token(accounts_dir, token):
-    """保存或清除更新检查令牌；返回实际存储的字符串（空 = 已清除）。"""
-    value = str(token or "").strip()[:UPDATE_CHECK_TOKEN_MAX]
-    with _lock:
-        data = load(accounts_dir)
-        if value:
-            data[UPDATE_CHECK_TOKEN_KEY] = value
-        else:
-            data.pop(UPDATE_CHECK_TOKEN_KEY, None)
-        save(accounts_dir, data)
-    return value
 
 
 def window_probe(accounts_dir):

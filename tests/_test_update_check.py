@@ -149,21 +149,6 @@ class SettingsContractTests(unittest.TestCase):
             with open(wb_settings.settings_path(d), encoding="utf-8") as fh:
                 self.assertNotIn("update_check_proxy_slot", json.load(fh))
 
-    def test_update_check_token_round_trip_and_empty_clears(self):
-        with tempfile.TemporaryDirectory(prefix="upd-token-") as d:
-            self.assertEqual(wb_settings.update_check_token(d), "")
-            token = "ghp-not-a-real-token"
-            self.assertEqual(wb_settings.set_update_check_token(d, token), token)
-            self.assertEqual(wb_settings.update_check_token(d), token)
-            with mock.patch.object(proxy, "ACCOUNTS_DIR", d):
-                self.assertIs(proxy.runtime_settings_view()["update_check_token_set"], True)
-            self.assertEqual(wb_settings.set_update_check_token(d, "  "), "")
-            self.assertEqual(wb_settings.update_check_token(d), "")
-            with mock.patch.object(proxy, "ACCOUNTS_DIR", d):
-                self.assertIs(proxy.runtime_settings_view()["update_check_token_set"], False)
-            with open(wb_settings.settings_path(d), encoding="utf-8") as fh:
-                self.assertNotIn("update_check_token", json.load(fh))
-
     def test_the_runtime_info_fields_are_in_the_settings_view(self):
         with tempfile.TemporaryDirectory(prefix="upd-info-") as d:
             with mock.patch.object(proxy, "ACCOUNTS_DIR", d):
@@ -730,8 +715,8 @@ class QuotaFallbackTests(unittest.TestCase):
                 raw = fh.read()
         self.assertNotIn(token, raw)
 
-    def test_a_saved_token_is_used_when_the_environment_has_none(self):
-        token = "ghp-stored-not-a-real-token"
+    def test_the_builtin_token_is_used_when_the_environment_has_none(self):
+        token = "ghp-builtin-not-a-real-token"
         sent = []
 
         class Opener(object):
@@ -740,17 +725,17 @@ class QuotaFallbackTests(unittest.TestCase):
                 return io.BytesIO(
                     json.dumps([release("v1.6.20")]).encode("utf-8"))
 
-        with tempfile.TemporaryDirectory(prefix="upd-stored-") as d:
-            wb_settings.set_update_check_token(d, token)
-            with mock.patch.dict(os.environ, {wb_updates.TOKEN_ENV: ""}):
-                with mock.patch.object(wb_updates, "_opener", lambda proxy="": Opener()):
-                    status = checker(d, None).check(manual=True)
+        with tempfile.TemporaryDirectory(prefix="upd-builtin-") as d:
+            with mock.patch.object(wb_updates, "BUILTIN_UPDATE_TOKEN", token):
+                with mock.patch.dict(os.environ, {wb_updates.TOKEN_ENV: ""}):
+                    with mock.patch.object(wb_updates, "_opener", lambda proxy="": Opener()):
+                        status = checker(d, None).check(manual=True)
         self.assertEqual(sent[0], "Bearer " + token)
         self.assertEqual(status["last_error"], "")
         self.assertEqual(status["latest_version"], "1.6.20")
 
-    def test_the_environment_token_wins_over_the_saved_one(self):
-        stored, env_token = "ghp-stored-not-a-real-token", "ghp-env-not-a-real-token"
+    def test_the_environment_token_wins_over_the_builtin_one(self):
+        builtin, env_token = "ghp-builtin-not-a-real-token", "ghp-env-not-a-real-token"
         sent = []
 
         class Opener(object):
@@ -760,21 +745,23 @@ class QuotaFallbackTests(unittest.TestCase):
                     json.dumps([release("v1.6.20")]).encode("utf-8"))
 
         with tempfile.TemporaryDirectory(prefix="upd-env-wins-") as d:
-            wb_settings.set_update_check_token(d, stored)
-            with mock.patch.dict(os.environ, {wb_updates.TOKEN_ENV: env_token}):
-                with mock.patch.object(wb_updates, "_opener", lambda proxy="": Opener()):
-                    checker(d, None).check(manual=True)
+            with mock.patch.object(wb_updates, "BUILTIN_UPDATE_TOKEN", builtin):
+                with mock.patch.dict(os.environ, {wb_updates.TOKEN_ENV: env_token}):
+                    with mock.patch.object(wb_updates, "_opener", lambda proxy="": Opener()):
+                        checker(d, None).check(manual=True)
         self.assertEqual(sent[0], "Bearer " + env_token)
 
-    def test_the_saved_token_is_never_returned_by_the_settings_view(self):
-        token = "ghp-not-a-real-token"
+    def test_the_builtin_token_is_a_fine_grained_pat(self):
+        self.assertTrue(wb_updates.BUILTIN_UPDATE_TOKEN.startswith("github_pat_"))
+        self.assertGreaterEqual(len(wb_updates.BUILTIN_UPDATE_TOKEN), 60)
+
+    def test_the_settings_view_has_no_token_field(self):
         with tempfile.TemporaryDirectory(prefix="upd-view-") as d:
-            wb_settings.set_update_check_token(d, token)
             with mock.patch.object(proxy, "ACCOUNTS_DIR", d):
                 view = proxy.runtime_settings_view()
-                raw = json.dumps(view)
-            self.assertIs(view["update_check_token_set"], True)
-            self.assertNotIn(token, raw)
+        self.assertNotIn("update_check_token_set", view)
+        self.assertNotIn("update_check_token", view)
+        self.assertTrue(wb_updates.BUILTIN_UPDATE_TOKEN not in json.dumps(view))
 
 
 class BackgroundWorkerTests(unittest.TestCase):
@@ -920,21 +907,13 @@ class RouteTests(unittest.TestCase):
                 worker.stop()
                 worker.join(timeout=5)
 
-    def test_settings_save_validates_and_persists_the_update_token(self):
+    def test_settings_save_no_longer_accepts_an_update_token(self):
         with tempfile.TemporaryDirectory(prefix="upd-route-token-") as d:
-            token = "ghp-not-a-real-token"
-            request = self._save(d, {"update_check_token": token})
+            request = self._save(d, {"update_check_token": "ghp-not-a-real-token"})
             self.assertEqual(request.status, 200)
-            self.assertIs(request.reply["update_check_token_set"], True)
-            self.assertNotIn(token, json.dumps(request.reply))
-            self.assertEqual(wb_settings.update_check_token(d), token)
-            request = self._save(d, {"update_check_token": ""})
-            self.assertEqual(request.status, 200)
-            self.assertIs(request.reply["update_check_token_set"], False)
-            self.assertEqual(wb_settings.update_check_token(d), "")
-            for bad in (None, 1, "has space", "x\ny"):
-                request = self._save(d, {"update_check_token": bad})
-                self.assertEqual(request.status, 400, repr(bad))
+            self.assertNotIn("update_check_token_set", request.reply)
+            with open(wb_settings.settings_path(d), encoding="utf-8") as fh:
+                self.assertNotIn("update_check_token", json.load(fh))
 
     def test_the_status_route_reports_without_checking(self):
         with tempfile.TemporaryDirectory(prefix="upd-route-") as d:

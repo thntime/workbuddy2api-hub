@@ -1,3 +1,7 @@
+## v2.7.7.2
+
+- 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载改用系统内置的只读 GitHub 令牌（`GITHUB_TOKEN` 环境变量仍优先），无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
+
 ## v2.7.7.1
 
 - 设置页「更新」新增可选的 GitHub 访问令牌（只写不读，`GITHUB_TOKEN` 环境变量优先）。私有仓库的更新检查不再因匿名 403/404 失败；有令牌时 Windows 便携包的 Release 资产走 GitHub API 资产入口下载。
