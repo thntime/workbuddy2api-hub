@@ -10476,6 +10476,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 .pulse-head,.pulse-caption,.pulse-count,#accountSheet header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 #pulse h2,#accountSheet h2{margin:0;font-size:16px}
 #pulseMetrics,.sheet-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+#pulseMetrics{grid-template-columns:repeat(4,minmax(0,1fr))}
 #pulseMetrics button,#accountSheet .sheet-kpis div{background:var(--panel2);padding:8px 12px;border-radius:10px;text-align:left;color:var(--dim);border:1px solid transparent;box-shadow:none;font-size:12px;white-space:normal;overflow-wrap:anywhere}
 #pulseMetrics button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 #pulseMetrics b,.sheet-kpis b{display:block;margin-top:4px;font-size:18px;color:var(--fg);font-variant-numeric:tabular-nums}
@@ -10509,6 +10510,9 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   .pulse-track{margin:14px 0 8px}
   .pulse-count{padding:6px 0}
   #pulsePlot{height:74px}
+}
+@media(max-width:560px){
+  #pulseMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>
 <style>
@@ -11306,6 +11310,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
         <button data-metric="requests" aria-pressed="true"><span>完成请求</span><b>—</b></button>
         <button data-metric="total_tokens" aria-pressed="false"><span>Token</span><b>—</b></button>
         <button data-metric="errors" aria-pressed="false"><span>未完成请求</span><b>—</b></button>
+        <button data-metric="credit" aria-pressed="false"><span>积分</span><b>—</b></button>
       </div>
       <div id="pulsePlot"></div><div id="pulseAxis" aria-hidden="true"></div>
       <div class="pulse-caption"><span>按网关时间</span><output id="pulseValue"></output></div>
@@ -38215,7 +38220,7 @@ function pulseBuckets(data){
   const step = data.bucket_seconds;
   const length = Math.floor((data.until - data.since) / step) + 1;
   if(![3600,86400].includes(step) || !(length >= 1 && length <= 32) || !Array.isArray(data.series)) throw Error('Invalid window');
-  const bins = Array.from({length}, () => ({requests:0, total_tokens:0, errors:0}));
+  const bins = Array.from({length}, () => ({requests:0, total_tokens:0, errors:0, credit:0}));
   for(const row of data.series){
     const bin = bins[Math.round((row.at - data.since) / step)];
     if(bin) for(const key of Object.keys(bin)) bin[key] += Number(row[key]) || 0;
@@ -38229,6 +38234,7 @@ function pulseBuckets(data){
   const range = el('pulseRange'), metrics = el('pulseMetrics');
   let period = 'today', metric = 'requests', bins = [], serial = 0, scope = '', due = 0;
   let sheetSerial = 0, sheetRealm = '';
+  const metricText = (key, value) => key === 'credit' ? fmtCredits(value) : fmt(value);
   function select(group, button){
     for(const b of group.querySelectorAll('button')){
       b.setAttribute('aria-pressed', String(b === button));
@@ -38240,7 +38246,7 @@ function pulseBuckets(data){
     for(const b of metrics.querySelectorAll('button')){
       const sum = bins.reduce((n,r) => n+r[b.dataset.metric],0);
       b.querySelector('b').textContent = fmtCompact(sum);
-      b.title = fmt(sum);
+      b.title = metricText(b.dataset.metric, sum);
     }
     const max = Math.max(1,...bins.map(r => r[metric]));
     const fragment = document.createDocumentFragment();
@@ -38260,7 +38266,7 @@ function pulseBuckets(data){
       text('pulseValue','');
       return;
     }
-    const describe = i => label(i)+' · '+metrics.querySelector('[aria-pressed=true] span').textContent+' '+fmt(bins[i][metric]);
+    const describe = i => label(i)+' · '+metrics.querySelector('[aria-pressed=true] span').textContent+' '+metricText(metric, bins[i][metric]);
     const focusIndex = Math.min(bins.length-1, Array.from(plot.children).indexOf(document.activeElement));
     bins.forEach((r,i) => {
       const bar = document.createElement('span'), fill = document.createElement('i');

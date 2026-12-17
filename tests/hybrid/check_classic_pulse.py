@@ -14,7 +14,7 @@ def seed(gateway):
     ledger = wb_ledger.Ledger(gateway.usage_dir, lambda *_: "cn")
     row = dict(at=int(time.time()), account="mock-cn-acct-1", realm="cn", model="pulse-fixture",
                key="k_test_1", request_id="pulse-107", status=200, outcome="completed",
-               prompt_tokens=31, completion_tokens=12, total_tokens=43)
+               prompt_tokens=31, completion_tokens=12, total_tokens=43, credit=1.5)
     ledger.append((json.dumps(row) + "\n").encode())
 
 
@@ -47,6 +47,7 @@ def check(browser, url, width):
         expect(loc("#liveChats")).to_have_text(re.compile(r"^\d+ / \d+$"))
         expect(loc("#pulseMetrics [data-metric=requests] b")).to_have_text("1")
         expect(loc("#pulseMetrics [data-metric=total_tokens] b")).to_have_text("43")
+        expect(loc("#pulseMetrics [data-metric=credit] b")).to_have_text("1.5")
         expect(loc("#pulsePlot .pulse-bar").first).to_be_visible()
         expect(loc("#pulseHealth")).to_be_visible()
         expect(loc("#pulseHealth .pulse-count b")).to_have_text(["2", "0", "0"])
@@ -62,6 +63,14 @@ def check(browser, url, width):
         page.fill("#panelPwdInput", "admin")
         loc('button[onclick="submitPanelLogin()"]').click()
         page.wait_for_function("PANEL_READY && VIEW_REALM === 'cn'")
+        # 新版首次登录会弹内核选择提示（localStorage 记住后不再弹），先按当前内核继续。
+        try:
+            page.wait_for_selector("#goCoreNoticeDialog[open]", timeout=4000)
+        except Exception:
+            pass
+        if page.locator("#goCoreNoticeDialog").is_visible():
+            page.locator("#goCoreNoticeDialog button:visible").filter(has_text="继续使用").click()
+            expect(loc("#goCoreNoticeDialog")).to_be_hidden()
         assert page.evaluate("window.__NEXT_UI__ === false")
         expect(loc("html")).to_have_attribute("data-console-layout", "on")
         overview()
@@ -76,6 +85,10 @@ def check(browser, url, width):
         expect(loc("#pulseValue")).to_have_text(label)
         bar.click()
         expect(loc("#pulseValue")).to_have_text(label)
+        loc("#pulseMetrics [data-metric=credit]").click()
+        expect(loc("#pulseMetrics [data-metric=credit]")).to_have_attribute("aria-pressed", "true")
+        expect(loc('#pulsePlot .pulse-bar[aria-label$=" 1.5"]')).to_be_visible()
+        loc("#pulseMetrics [data-metric=total_tokens]").click()
         with page.expect_response(lambda r: r.url.startswith(url + "/usage/timeseries?")
                                   and "range=week" in r.url and r.status == 200):
             loc("#pulseRange [data-window=week]").click()

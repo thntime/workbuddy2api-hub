@@ -232,6 +232,13 @@ check(/const RECENT_FILTERS = \{query: '', outcome: '', account: '', model: '', 
   check(bins.length === 3 && bins[1].requests === 0 && bins[0].requests === 2, '从网关日界线起补齐无请求时段');
   check(bins[2].errors === 1 && bins[2].total_tokens === 48, '最后一个不完整时段保留独立指标');
   check(bucketize({...scope,series:[]}).every(b => b.requests === 0), '空序列不伪造请求');
+  const credited = bucketize({...scope, series:[{at:100,credit:1.25},{at:7300,credit:2.5,requests:1}]});
+  check(credited[0].credit === 1.25 && credited[1].credit === 0 && credited[2].credit === 2.5,
+    '积分按网关桶累加，缺省记 0');
+  check(bins[0].credit === 0 && bins[2].credit === 0, '没有 credit 的行按 0 处理，不污染其它指标');
+  check(/data-metric="credit"[^>]*><span>积分<\/span>/.test(html), '用量趋势缺少积分指标按钮');
+  check(/#pulseMetrics\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}/.test(html),
+    '四个用量指标应平铺一行');
   assert.throws(() => bucketize({...scope,bucket_seconds:0,series:[]}));
 }
 // Latency summaries only use valid samples from the displayed page.
