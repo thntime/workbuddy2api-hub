@@ -242,6 +242,29 @@ check('征集文本按区域/模型/窗口值生成',
       api.remainingSamplesText().includes('国际版 / deepseek-v4.1-flash / 199') &&
       api.remainingSamplesText().includes('201'), api.remainingSamplesText());
 
+// ---- 2e. 到达「检测上限 − 安全余量」：模型列黄字「模型降级 → 目标」 --------
+api.renderRemainingUsage({
+  window_seconds: 86400, budgets: [], models: [],
+  rows: [
+    row({uid: 'uid-es', used: 45057783, used_pct: 90.0,
+         early_switch: {target: 'deepseek-v4.1-flash-sg', threshold: 45057783,
+                        cap: 50057783, margin_m: 5}}),
+    row({uid: 'uid-noes', nickname: 'nobody', model: 'glm-5.3', used: 100,
+         used_pct: 1.0}),
+  ],
+});
+const esHtml = tbody.innerHTML;
+const esMark = (esHtml.match(/<span[^>]*>模型降级 → [^<]+<\/span>/) || [''])[0];
+check('到阈值的行显示「模型降级 → 目标模型」',
+      esHtml.includes('模型降级 → deepseek-v4.1-flash-sg'), esHtml);
+check('模型降级标记是黄色字（var(--warn)）', esMark.includes('color:var(--warn)'), esMark);
+check('未到阈值的行没有模型降级标记',
+      esHtml.split('模型降级 → ').length === 2, esHtml);
+check('模型降级徽章有英文词条',
+      html.includes("'模型降级 → ': 'Model fallback → '"));
+check('模型降级徽章有繁体词条',
+      html.includes('"模型降级 → ": "模型降級 → "'));
+
 // ---- 3. loadRemainingUsage() 打的就是这个接口 ------------------------------
 requested.length = 0;
 api.loadRemainingUsage().then(() => {

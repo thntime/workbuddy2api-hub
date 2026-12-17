@@ -120,6 +120,65 @@ class ChecksumTests(unittest.TestCase):
         self.assertEqual(sha_url, "https://github.com/o/r/releases/download/v2.0.0/SHA256SUMS")
 
 
+class AuthDownloadTests(unittest.TestCase):
+    def test_download_sends_extra_headers(self):
+        seen = {}
+
+        class Response(io.BytesIO):
+            headers = {"Content-Length": "8"}
+
+        def fake_urlopen(req, timeout=None):
+            seen.update({k.lower(): v for k, v in req.header_items()})
+            return Response(b"complete")
+
+        with tempfile.TemporaryDirectory() as directory:
+            dest = os.path.join(directory, "update.zip")
+            with mock.patch.object(U.urllib.request, "urlopen", side_effect=fake_urlopen):
+                U.download("https://api.github.com/x", dest,
+                           headers={"Authorization": "Bearer t",
+                                    "Accept": "application/octet-stream"})
+        self.assertEqual(seen.get("authorization"), "Bearer t")
+        self.assertEqual(seen.get("accept"), "application/octet-stream")
+
+    def test_api_asset_urls_use_the_api_asset_entries(self):
+        document = {"assets": [
+            {"name": "workbuddy2api-hub-v2.0.0.zip",
+             "url": "https://api.github.com/repos/o/r/releases/assets/1"},
+            {"name": "SHA256SUMS",
+             "url": "https://api.github.com/repos/o/r/releases/assets/2"},
+        ]}
+        seen = {}
+
+        class Response(io.BytesIO):
+            pass
+
+        def fake_urlopen(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["authorization"] = req.get_header("Authorization")
+            seen["accept"] = req.get_header("Accept")
+            return Response(json.dumps(document).encode("utf-8"))
+
+        with mock.patch.object(U.urllib.request, "urlopen", side_effect=fake_urlopen):
+            zip_url, sha_url, name = U._api_asset_urls(
+                "o/r", "v2.0.0", "2.0.0", "tok")
+        self.assertEqual(name, "workbuddy2api-hub-v2.0.0.zip")
+        self.assertTrue(zip_url.endswith("/assets/1"))
+        self.assertTrue(sha_url.endswith("/assets/2"))
+        self.assertEqual(seen["url"], "https://api.github.com/repos/o/r/releases/tags/v2.0.0")
+        self.assertEqual(seen["authorization"], "Bearer tok")
+        self.assertEqual(seen["accept"], "application/vnd.github+json")
+
+    def test_github_token_prefers_the_environment_then_the_setting(self):
+        import wb_settings
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": directory, "GITHUB_TOKEN": ""}):
+                self.assertEqual(U.github_token(), "")
+                wb_settings.set_update_check_token(directory, "stored-token")
+                self.assertEqual(U.github_token(), "stored-token")
+                with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}):
+                    self.assertEqual(U.github_token(), "env-token")
+
+
 class ExtractTests(unittest.TestCase):
     def test_safe_extract_keeps_manifest_and_root_only(self):
         with tempfile.TemporaryDirectory() as d:
@@ -628,4 +687,3 @@ class ExternalBridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

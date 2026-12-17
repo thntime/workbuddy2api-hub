@@ -126,6 +126,48 @@ def asset_urls(repo, tag, version):
     return base + "/" + name, base + "/SHA256SUMS", name
 
 
+def github_token():
+    """更新下载用的 GitHub 凭据：环境变量优先，其次设置页保存的令牌。
+
+    更新助手是独立进程，继承网关的环境（ACCOUNTS_DIR 等）；令牌只进请求头，
+    不写日志、不进 status.json。
+    """
+    token = str(os.environ.get("GITHUB_TOKEN") or "").strip()
+    if token:
+        return token
+    try:
+        import wb_settings
+        accounts = os.environ.get("ACCOUNTS_DIR") or os.path.join(app_root(), "accounts")
+        return wb_settings.update_check_token(accounts)
+    except Exception:
+        return ""
+
+
+def _api_asset_urls(repo, tag, version, token, timeout=30):
+    """私有仓库的 (zip_url, sha_url, zip_name)：走 API 资产端点，不是网页 URL。
+
+    网页下载地址对私有仓库匿名 404，带 Bearer 也还是 404；只有
+    /releases/assets/<id> + Accept: application/octet-stream 才会跳到签名地址。
+    """
+    url = "https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "wb-proxy-updater",
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        document = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+    name = "workbuddy2api-hub-v%s.zip" % version
+    assets = {}
+    for entry in document.get("assets") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            assets[str(entry["name"])] = entry
+    for wanted in (name, "SHA256SUMS"):
+        if wanted not in assets or not assets[wanted].get("url"):
+            raise UpdateError("Release 资产缺少 %s" % wanted)
+    return assets[name]["url"], assets["SHA256SUMS"]["url"], name
+
+
 def parse_checksums(text):
     out = {}
     for line in str(text or "").splitlines():
@@ -143,8 +185,11 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def download(url, dest, timeout=60):
-    req = urllib.request.Request(url, headers={"User-Agent": "wb-proxy-updater"})
+def download(url, dest, timeout=60, headers=None):
+    merged = {"User-Agent": "wb-proxy-updater"}
+    if headers:
+        merged.update(headers)
+    req = urllib.request.Request(url, headers=merged)
     part = None
     try:
         with urllib.request.urlopen(req, timeout=timeout) as src:
@@ -1053,10 +1098,18 @@ def run_update(root, package, tag, version, port, lan, pid, repo,
         except OSError as exc:
             raise UpdateError("应用目录不可写: %s" % exc)
         zip_url, sha_url, zip_name = asset_urls(repo or REPO_DEFAULT, tag, version)
+        headers = None
+        token = github_token()
+        if token:
+            # 私有仓库的网页下载地址匿名/带 Bearer 都是 404；有令牌就走 API 资产入口。
+            zip_url, sha_url, _ = _api_asset_urls(
+                repo or REPO_DEFAULT, tag, version, token)
+            headers = {"Authorization": "Bearer " + token,
+                       "Accept": "application/octet-stream"}
         zip_path = os.path.join(updates, zip_name)
         sha_path = os.path.join(updates, "SHA256SUMS")
-        download(zip_url, zip_path)
-        download(sha_url, sha_path)
+        download(zip_url, zip_path, headers=headers)
+        download(sha_url, sha_path, headers=headers)
 
         mark("verifying", "正在校验更新包")
         with open(sha_path, encoding="utf-8") as fh:

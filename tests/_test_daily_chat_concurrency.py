@@ -63,6 +63,15 @@ class ConcurrencySettingTests(unittest.TestCase):
         wb_settings.save(d, data)
         self.assertEqual(wb_settings.daily_chat_web_concurrency(d), 1)
 
+    def test_the_settings_view_returns_the_saved_value(self):
+        # A saved value that /settings does not return is silently replaced by
+        # the UI default (1) on the next reload, and saving again writes 1.
+        d = tempfile.mkdtemp(prefix="daily-conc-view-")
+        wb_settings.set_daily_chat_web_concurrency(d, 3)
+        with mock.patch.object(wb_proxy, "ACCOUNTS_DIR", d):
+            self.assertEqual(
+                wb_proxy.runtime_settings_view()["daily_chat_web_concurrency"], 3)
+
 
 class BatchTests(unittest.TestCase):
     def setUp(self):

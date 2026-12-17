@@ -75,6 +75,7 @@ const SETTINGS = {
   auto_switch_product: true,
   identity: {private_data: 'false'},
   daily_chat_web: false,
+  daily_chat_web_concurrency: 3,
   daily_chat_web_timeout: 300,
   daily_chat_web_timeout_default: 120,
   daily_chat_web_attempts_default: 3,
@@ -97,6 +98,9 @@ const SETTINGS = {
     auto_retry_available: true,
   },
   version: 'v1.6.14',
+  project: 'WorkBuddy2API-Hub',
+  update_repository: 'thntime/workbuddy2api-hub',
+  update_check_token_set: true,
   accounts_dir: '/data/accounts',
   usage_dir: '/data/usage',
   settings_file: '/data/settings.json',
@@ -194,6 +198,9 @@ global.__toasts = toasts;
 
   // 5. 异常后面那些区块也得填上：漏填说明执行又提前断了。
   assert.equal(element('setVersion').textContent, 'v1.6.14');
+  assert.equal(element('setProject').textContent, 'WorkBuddy2API-Hub');
+  assert.equal(element('setUpdateRepo').textContent, 'thntime/workbuddy2api-hub');
+  assert.equal(element('setUpdateCheckTokenState').textContent, '(已配置)');
   assert.equal(element('setAccountsDir').textContent, '/data/accounts');
   assert.equal(element('setPricingState').textContent, '(每 5 分钟)');
   assert.equal(element('setAutoSwitch').checked, true);
@@ -204,7 +211,7 @@ global.__toasts = toasts;
   // 显示；候选序列为空时是「自动」。
   assert.equal(element('setDailyChatBudget').value, '600', '单账号预算没按默认写回');
   assert.equal(element('setDailyChatTurnTimeout').value, '300', '单轮最长等待没写回');
-  assert.equal(element('setDailyChatWebConcurrency').value, '1', '并发数没写回');
+  assert.equal(element('setDailyChatWebConcurrency').value, '3', '并发数没按后端值写回');
   assert.equal(element('setDailyChatStartupCatchup').checked, true, '启动补跑没按默认写回');
   assert.equal(element('setDailyChatModelsState').textContent,
     '(自动：首选 + 该区域免费模型)', '候选序列状态没写回');

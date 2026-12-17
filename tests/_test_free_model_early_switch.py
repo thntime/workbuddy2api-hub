@@ -414,6 +414,73 @@ class EarlySwitchTests(unittest.TestCase):
         self.assertEqual(captured["requested_model"], MODEL)
         self.assertEqual(captured["fallback_from"], MODEL)
 
+    def test_remaining_payload_marks_early_switch_rows(self):
+        """剩余用量行在达到阈值时带 early_switch，供面板显示黄色「模型降级」。"""
+        self._chain({MODEL: [PAID]})
+        self._margin(5)
+        now = time.time()
+        acc = _account("early-mark")
+        self._cap(acc)
+        _write_log([_usage_row(now - 1800, acc.uid, 45_000_000)])
+        _restart_fold()
+        payload = P._remaining_payload(now=now, accounts=[acc])
+        row = next(r for r in payload["rows"]
+                   if r["uid"] == acc.uid and r["model"] == MODEL)
+        self.assertEqual(row.get("early_switch"), {
+            "target": PAID, "threshold": 45_000_000,
+            "cap": 50_000_000, "margin_m": 5,
+        })
+
+        # 未到阈值：不出现标记。
+        _write_log([_usage_row(now - 1800, acc.uid, 44_900_000)])
+        _restart_fold()
+        payload = P._remaining_payload(now=now, accounts=[acc])
+        row = next(r for r in payload["rows"]
+                   if r["uid"] == acc.uid and r["model"] == MODEL)
+        self.assertNotIn("early_switch", row)
+
+        # 余量关掉：不出现标记（与请求路径 margin=0 关闭一致）。
+        self._margin(0)
+        _write_log([_usage_row(now - 1800, acc.uid, 45_000_000)])
+        _restart_fold()
+        payload = P._remaining_payload(now=now, accounts=[acc])
+        row = next(r for r in payload["rows"]
+                   if r["uid"] == acc.uid and r["model"] == MODEL)
+        self.assertNotIn("early_switch", row)
+
+        # 冷却中（reset 在未来）：请求路径不会早切，面板也不标。
+        self._margin(5)
+        cooling = _account("early-mark-cooling")
+        cooling.model_caps[MODEL] = {
+            "at": now - 2 * HOUR, "reset": now + HOUR, "tokens": 50_000_000,
+        }
+        _write_log([_usage_row(now - 1800, cooling.uid, 45_000_000)])
+        _restart_fold()
+        payload = P._remaining_payload(now=now, accounts=[cooling])
+        row = next(r for r in payload["rows"]
+                   if r["uid"] == cooling.uid and r["model"] == MODEL)
+        self.assertTrue(row["cooling"])
+        self.assertNotIn("early_switch", row)
+
+    def test_remaining_payload_marks_legacy_event_sample_without_deadlock(self):
+        """旧 modelCaps 没 tokens 时回找事件样本，不能在状态锁里再拿同一把锁。"""
+        self._chain({MODEL: [PAID]})
+        self._margin(5)
+        now = time.time()
+        acc = _account("early-mark-legacy")
+        acc.model_caps[MODEL] = {"at": now - 2 * HOUR, "reset": now - HOUR}
+        _write_log([_usage_row(now - 1800, acc.uid, 45_000_000)])
+        _write_event({
+            "at": now - 2 * HOUR, "account": acc.uid, "model": MODEL,
+            "realm": "intl", "reset": now - HOUR, "sample": 50_000_000,
+        })
+        _restart_fold()
+        payload = P._remaining_payload(now=now, accounts=[acc])
+        row = next(r for r in payload["rows"]
+                   if r["uid"] == acc.uid and r["model"] == MODEL)
+        self.assertEqual(row.get("early_switch", {}).get("target"), PAID)
+        self.assertEqual(row["early_switch"]["threshold"], 45_000_000)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -8,6 +8,7 @@ import time
 import wb_accounts
 import wb_catalog
 import wb_ledger
+import wb_model_fallback
 import wb_settings
 import wb_time
 
@@ -846,6 +847,30 @@ def _remaining_sample_rows(events, realm, model):
     return rows
 
 
+def _attach_early_switch(payload, accounts, now):
+    """给剩余用量行附上「已到提前切换线」的展示标记（只在达到阈值时）。"""
+    try:
+        margin = int(wb_settings.free_cap_early_margin_m(app.ACCOUNTS_DIR) or 0)
+    except Exception:
+        margin = 0
+    if margin <= 0:
+        return
+    try:
+        cfg = wb_settings.model_fallback_config(app.ACCOUNTS_DIR)
+    except Exception:
+        return
+    if not cfg.get("enabled"):
+        return
+    by_uid = {getattr(a, "uid", ""): a for a in accounts}
+    for row in payload.get("rows") or []:
+        acct = by_uid.get(str(row.get("uid") or ""))
+        if acct is None:
+            continue
+        marker = _early_switch_marker(acct, row.get("model"), row, now, margin, cfg)
+        if marker:
+            row["early_switch"] = marker
+
+
 def _remaining_payload(now=None, accounts=None):
     """Per-account remaining usage against the estimated per-model budget.
 
@@ -884,6 +909,9 @@ def _remaining_payload(now=None, accounts=None):
         daily = app._estimate_daily_view(app._estimate_daily_read(), archived)
         payload = app._remaining_payload_locked(state, now, accounts, realm_of, daily)
         offset = state["log"].get("offset") or 0
+    # 早切标记要读 modelCaps 的事件回退（_early_cap_tokens 会拿状态锁），
+    # 所以放在状态锁外补：锁内调用会撞上不可重入的 _remaining_state_lock。
+    _attach_early_switch(payload, accounts, now)
     # 归档与 checkpoint 的写盘都在锁外做（见 checkpoint 一节）：写盘要逐把读
     # 各份状态，在状态锁里再取别的状态锁会构成锁序环。折叠失败的那次 offset
     # 已归零，落盘函数会跳过。
@@ -1024,7 +1052,7 @@ def _remaining_payload_locked(state, now, accounts, realm_of, daily):
             elif budget:
                 remaining = max(0, budget["avg"] - used)
                 pct = round(used * 100.0 / budget["avg"], 1) if budget["avg"] else None
-            rows.append({
+            row = {
                 "uid": uid,
                 "nickname": getattr(acct, "nickname", "") or "",
                 "realm": realm,
@@ -1043,7 +1071,8 @@ def _remaining_payload_locked(state, now, accounts, realm_of, daily):
                 "cooling": cooling,
                 "estimated": estimated,
                 "segments": segments,
-            })
+            }
+            rows.append(row)
             # 按模型总剩余 = 可用组的剩余之和：冷却/已满的组 remaining 本身就是
             # 0（只加不减，绝不把别的组拉低），没有预算的组计入 unknown 不计数。
             total = totals.get((realm, model))
@@ -1162,10 +1191,11 @@ def _early_cap_tokens(account, model):
     return best
 
 
-def early_switch_snapshot(account, model, margin_m, payload=None):
+def early_switch_snapshot(account, model, margin_m, payload=None, now=None):
     """检查该账号×模型是否到达“检测上限 − 安全余量”。
 
-    ``payload`` 供测试传入指定时刻的载荷；请求路径使用正常的缓存余量载荷。
+    ``payload`` 供测试传入指定时刻的载荷；``now`` 供剩余用量载荷按同一个
+    时刻判定（缺省取当前时间）。请求路径使用正常的缓存余量载荷。
     上限样本只来自真实检测到的 6004 窗口，按账号×模型隔离；没有检测值或
     没有恢复锚点时不提前切换。
     """
@@ -1209,7 +1239,7 @@ def early_switch_snapshot(account, model, margin_m, payload=None):
     })
     # 检测样本只对紧随其 reset 的一个窗口有效；过期后停用旧 Tokens，
     # 等该账号×模型下一次真实 6004 重学，不能把一次样本当固定上限。
-    now = time.time()
+    now = time.time() if now is None else now
     try:
         reset = float(account.model_caps[model].get("reset") or 0)
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -1218,6 +1248,35 @@ def early_switch_snapshot(account, model, margin_m, payload=None):
         return result
     result["switch"] = (not result["cooling"] and used >= threshold)
     return result
+
+
+def _early_switch_marker(account, model, row, now, margin_m, fb_cfg):
+    """剩余用量行的「已到提前切换线」标记；不满足返回 None。
+
+    与请求路径共用 early_switch_snapshot 的判据（账号×模型、margin、6004
+    样本、窗口有效期、used >= 阈值）。target 取手工降级链的第一个候选，只
+    用于展示——真正选目标时还会按 Key 白名单与账号可用性筛选。
+    """
+    try:
+        if not wb_accounts.is_free_cap_model(getattr(account, "realm", ""), model):
+            return None
+        snap = early_switch_snapshot(account, model, margin_m,
+                                      payload={"rows": [row]}, now=now)
+        if not snap.get("switch"):
+            return None
+        candidates = wb_model_fallback.resolve_candidates(
+            model, (fb_cfg or {}).get("chains") or {})
+        target = candidates[0] if candidates else ""
+        if not target:
+            return None
+        return {
+            "target": target,
+            "threshold": int(snap.get("threshold") or 0),
+            "cap": int(snap.get("cap") or 0),
+            "margin_m": int(margin_m),
+        }
+    except Exception:
+        return None
 
 
 def remaining_usage_etag():

@@ -119,6 +119,9 @@ const api = new Function('window', 'document', 'MutationObserver', 'localStorage
 // Check source does not contain unguarded count.textContent =
 check('updateCounts uses setTextOnce rather than raw textContent=',
   !agentDSrc.includes('count.textContent ='));
+check('settings nav total is computed from the visible sections, not hardcoded',
+  agentDSrc.includes('nextSettingsCount') &&
+  agentDSrc.includes("'7 个分组 · ' + total + ' 项'"));
 
 // Run nextInitD + repeat refresh and verify observer pauses + 0 redundant text/attr writes on repeat.
 api.nextInitD();

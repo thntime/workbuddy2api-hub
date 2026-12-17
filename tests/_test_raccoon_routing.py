@@ -126,6 +126,9 @@ try:
 
     print("== default-off isolation ==")
     R.save_config(ACCOUNTS, {"enabled": False})
+    st_test, test_body = call_json("POST", "/raccoon/test", {}, token=PANEL_TOK)
+    check("disabled: /raccoon/test fails instead of reporting a seed model as connected",
+          st_test == 503, (st_test, test_body))
     st, realm_info = call_json("GET", "/realm", token=PANEL_TOK)
     check("disabled: /realm omits raccoon",
           st == 200 and "raccoon" not in (realm_info.get("options") or []),
@@ -144,6 +147,9 @@ try:
     check("settings save raccoon enabled",
           st == 200 and (saved.get("raccoon") or {}).get("enabled") is True,
           (st, saved))
+    st_test, test_body = call_json("POST", "/raccoon/test", {}, token=PANEL_TOK)
+    check("enabled: /raccoon/test succeeds",
+          st_test == 200 and test_body.get("ok") is True, (st_test, test_body))
 
     st, realm_on = call_json("GET", "/realm", token=PANEL_TOK)
     check("enabled: /realm lists raccoon",

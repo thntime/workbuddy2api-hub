@@ -87,6 +87,8 @@ def panel_options(app):
                                                default=wb_accounts.WEB_TURN_TIMEOUT),
         "daily_chat_web_timeout_default": wb_accounts.WEB_TURN_TIMEOUT,
         "daily_chat_web_timeout_max": wb_settings.DAILY_CHAT_WEB_TIMEOUT_MAX,
+        "daily_chat_web_concurrency":
+            wb_settings.daily_chat_web_concurrency(app.ACCOUNTS_DIR),
         "daily_chat_web_retry_backoff":
             wb_settings.daily_chat_web_retry_backoff(
                 app.ACCOUNTS_DIR, default=wb_accounts.WEB_RETRY_BACKOFF),
@@ -180,6 +182,8 @@ def panel_options(app):
         "hidden_pages": wb_settings.hidden_pages(app.ACCOUNTS_DIR),
         "update_check_enabled": wb_settings.update_check_enabled(app.ACCOUNTS_DIR),
         "update_check_proxy_slot": wb_settings.update_check_proxy_slot(app.ACCOUNTS_DIR),
+        # 只回答「有没有配」；令牌本身永远不随 /settings 返回。
+        "update_check_token_set": bool(wb_settings.update_check_token(app.ACCOUNTS_DIR)),
         "update_check_proxy_slots": [
             {
                 "id": slot.get("id") or "",
@@ -1038,6 +1042,24 @@ def _storage_interface_and_updates(app, handler, payload, reply):
             wb_settings.set_update_check_proxy_slot(app.ACCOUNTS_DIR, slot_id))
         if app.UPDATES:
             # Apply the new route on the next check without a restart.
+            app.UPDATES.wake()
+    if "update_check_token" in payload:
+        raw = payload.get("update_check_token")
+        if not isinstance(raw, str):
+            return handler._error(400, "update_check_token must be a string",
+                               "invalid_request_error")
+        token = raw.strip()
+        if len(token) > wb_settings.UPDATE_CHECK_TOKEN_MAX:
+            return handler._error(400, "update_check_token is too long",
+                               "invalid_request_error")
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in token):
+            return handler._error(
+                400, "update_check_token contains whitespace or control characters",
+                "invalid_request_error")
+        stored = wb_settings.set_update_check_token(app.ACCOUNTS_DIR, token)
+        reply["update_check_token_set"] = bool(stored)
+        if app.UPDATES:
+            # 下一次手动检查立刻用新令牌；不用重启进程。
             app.UPDATES.wake()
     if "keep_backups" in payload:
         # An integer count, not a boolean-ish string: "2" would otherwise

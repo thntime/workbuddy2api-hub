@@ -4185,6 +4185,13 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '上次检查': 'Last check',
     '每天自动检查更新': 'Check for updates daily',
     '默认关闭。开启后最多每 24 小时自动检查一次；安装仍需手动点击。': 'Off by default. When enabled, it checks at most once every 24 hours; installation still requires a manual click.',
+    'GitHub 访问令牌': 'GitHub access token',
+    '仅私有仓库需要；留空保存即清除': 'Only needed for private repositories; save empty to clear',
+    '保存令牌': 'Save token',
+    '更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。': 'For a private update repository, enter a GitHub PAT with read access to it. The token is stored only in the local settings and is never shown again; the GITHUB_TOKEN environment variable takes priority.',
+    '(已配置)': '(configured)',
+    '已保存 GitHub 访问令牌': 'GitHub access token saved',
+    '已清除 GitHub 访问令牌': 'GitHub access token cleared',
     '保留历史版本备份': 'Keep backups of previous versions',
     '不保留（无法回退）': 'Keep none (no rollback)',
     '1 份': '1 backup',
@@ -4874,9 +4881,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '（账号已不存在）': '(account no longer exists)',
     '提前切换安全余量 (M tokens)': 'Early-switch safety margin (M tokens)',
     '提前切换安全余量应为 0 至 1000 的整数（单位 M tokens）': 'Early-switch safety margin must be an integer from 0 to 1000 (M tokens).',
+    '模型降级 → ': 'Model fallback → ',
     '只对已配置降级链的免费模型生效。按该「账号 × 模型」最近一次 6004 时窗口成功 tokens 作为检测上限，当前窗口用到「上限 − 余量」时提前走降级目标；默认 0 关闭。不会使用固定 45M、跨账号平均或别的模型的上限。': 'Only applies to free models with a fallback chain. The detected limit is this account × model\'s successful tokens in the window of its latest 6004; when the current window reaches limit − margin, traffic takes the fallback target early. Default 0 disables it. It never uses a fixed 45M, a cross-account average, or another model\'s limit.'
   };
   var HANT_PHRASES = {
+    "模型降级 → ": "模型降級 → ",
     "Python 运行模式": "Python 執行模式",
     "智能自动（推荐）": "智慧自動（建議）",
     "节能模式": "節能模式",
@@ -5000,6 +5009,13 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "请求已暂停": "請求已暫停",
     "切换内核，查看进程、请求去向与结算状态。": "切換核心，查看行程、請求去向與結算狀態。",
     "7 个分组 · 43 项": "7 個群組 · 43 項",
+    "GitHub 访问令牌": "GitHub 存取權杖",
+    "仅私有仓库需要；留空保存即清除": "僅私有儲存庫需要；留空儲存即清除",
+    "保存令牌": "儲存權杖",
+    "更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。": "更新來源是私有儲存庫時填有該儲存庫讀取權限的 GitHub PAT。權杖只儲存在本機設定裡，不會再顯示；環境變數 GITHUB_TOKEN 優先。",
+    "(已配置)": "(已設定)",
+    "已保存 GitHub 访问令牌": "已儲存 GitHub 存取權杖",
+    "已清除 GitHub 访问令牌": "已清除 GitHub 存取權杖",
     "当前运行": "目前執行",
     "用量账本": "用量帳本",
     "运行时长": "運行時間",
@@ -6504,6 +6520,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     [/共 (\d+) 个，启用 (\d+) 个/, function(m, a, b){ return a + ' total, ' + b + ' enabled'; }],
     [/含失败共 ([\d,]+) 次/, function(m, n){ return n + ' calls including failures'; }],
     [/失败 ([\d,]+) 次/, function(m, n){ return n + ' failed'; }],
+    [/7 个分组 · (\d+) 项/, function(m, n){ return '7 groups · ' + n + ' settings'; }],
     [/已绑定 (\d+) 个账号/, function(m, n){ return n + ' accounts bound'; }]
   ];
   var KEYS = Object.keys(DICT);
@@ -14415,6 +14432,17 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
         </div>
         <div class="tw-mt-2.5">
           <button onclick="saveUpdateCheckEnabled(this)">保存</button>
+        </div>
+        <div class="tw-separator tw-mt-3">
+          <div class="tw-field-label">GitHub 访问令牌 <em id="setUpdateCheckTokenState">(未配置)</em></div>
+          <div class="tw-form-actions">
+            <input id="setUpdateCheckToken" type="password" class="tw-control tw-field-lg"
+                   autocomplete="off" placeholder="仅私有仓库需要；留空保存即清除">
+            <button onclick="saveUpdateCheckToken(this)">保存令牌</button>
+          </div>
+          <div class="tw-help">
+            更新源是私有仓库时填有该仓库读取权限的 GitHub PAT。令牌只保存在本机设置里，不会再显示；环境变量 GITHUB_TOKEN 优先。
+          </div>
         </div>
         <div class="tw-separator tw-mt-3">
           <div class="tw-field-label">检查更新使用的出口</div>
@@ -27156,6 +27184,15 @@ async function loadSettings(showToast, opts){
       updateProxy.value = (current === '__system__'
         || choices.some(slot => slot.id === current)) ? current : '';
     }
+    // 令牌只写不读：/settings 只回一个布尔，输入框永远不回填原文。
+    const updateTokenState = document.getElementById('setUpdateCheckTokenState');
+    if(updateTokenState){
+      const tokenSet = data.update_check_token_set === true;
+      updateTokenState.textContent = tokenSet ? '(已配置)' : '(未配置)';
+      updateTokenState.style.color = tokenSet ? 'var(--accent2)' : 'var(--dim)';
+    }
+    const updateTokenInput = document.getElementById('setUpdateCheckToken');
+    if(updateTokenInput) updateTokenInput.value = '';
       // 用量聚合保留窗口：没改过时后端给的就是内置默认（小时层 48 / 日桶 32），
       // 所以「等于默认」按默认态显示，只有被调过才标出实际值。
       const usageKeep = data.usage || {};
@@ -29862,6 +29899,23 @@ async function saveUpdateCheckEnabled(btn){
   try {
     await postJSON('/settings/save', {update_check_enabled: value});
     toast(value ? '已启用：每天自动检查更新' : '已关闭：不再自动检查更新', 'ok');
+    loadSettings();
+  } catch(e) {
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function saveUpdateCheckToken(btn){
+  const el = document.getElementById('setUpdateCheckToken');
+  const value = String((el && el.value) || '').trim();
+  if(btn) btn.disabled = true;
+  try {
+    const data = await postJSON('/settings/save', {update_check_token: value});
+    const set = !!(data && data.update_check_token_set);
+    toast(set ? '已保存 GitHub 访问令牌' : '已清除 GitHub 访问令牌', 'ok');
+    if(el) el.value = '';
     loadSettings();
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
@@ -33411,6 +33465,14 @@ const emptyRow = '<tr><td colspan="6" style="text-align:center;color:var(--dim)"
         + esc((r.reset_iso || '').slice(5, 16)) + '</span>');
         else if(r.estimated) flags.push('<span class="badge" style="font-size:10px;color:var(--dim)" '
         + 'title="当前窗口的起点未知（没有撞线记录，或记录已过期），已用按最近 24 小时统计，是剩余量的下界">按 24h 估算</span>');
+      if(r.early_switch && r.early_switch.target){
+        const es = r.early_switch;
+        flags.push('<span class="badge" style="font-size:10px;color:var(--warn)" '
+          + 'title="' + esc('已用到 ' + fmtTok(r.used) + '，达到阈值 ' + fmtTok(es.threshold)
+             + '（检测上限 ' + fmtTok(es.cap) + ' − 余量 ' + es.margin_m + 'M），将提前降级到 '
+             + es.target) + '">'
+          + '模型降级 → ' + esc(es.target) + '</span>');
+      }
       const remainCell = r.remaining == null ? '—'
         : (r.cooling ? '<b style="color:var(--bad)">0</b>' : '<b>' + fmtTok(r.remaining) + '</b>');
       // 分段明细不在这张表里展示：两段相加的总量看「各账号用量透视与模型消耗
@@ -38009,7 +38071,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     var groups = document.getElementById('nextSettingsGroups');
     var navHead = document.createElement('div');
     navHead.className = 'next-srail-head';
-    navHead.innerHTML = '<span>设置导航</span><small>7 个分组 · 43 项</small>';
+    navHead.innerHTML = '<span>设置导航</span><small id="nextSettingsCount"></small>';
 
     shell = document.createElement('div');
     shell.className = 'next-settings-shell';
@@ -38171,9 +38233,13 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   function updateCounts(){
     var sections = getSections();
     var counts = {};
+    var total = 0;
     for(var i = 0; i < sections.length; i++){
       var group = groupOf(sections[i]);
-      if(isVisibleSetting(sections[i])) counts[group] = (counts[group] || 0) + 1;
+      if(isVisibleSetting(sections[i])){
+        counts[group] = (counts[group] || 0) + 1;
+        total++;
+      }
     }
     var buttons = document.querySelectorAll('#nextSettingsGroups .next-settings-group');
     for(var j = 0; j < buttons.length; j++){
@@ -38189,6 +38255,9 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       var label = button.querySelector('.next-settings-group-label');
       if(label && GROUPS[key]) setTextOnce(label, GROUPS[key].title);
     }
+    // 总数不再写死：设置项会增减，页面上方的小字必须跟着真实可见项数走。
+    var headCount = document.getElementById('nextSettingsCount');
+    if(headCount) setTextOnce(headCount, '7 个分组 · ' + total + ' 项');
   }
 
   function setActiveButton(group){

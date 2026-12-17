@@ -14,8 +14,9 @@
    每 24 小时一次。
 2. **失败不致命**。网络超时、HTTP 错误、JSON 坏了都只记一行短原因，网关照常
    服务；后台检查永远不挡请求路径。
-3. **只留安全运维字段**。落盘的只有「上次尝试时间 / 上次成功时间 / 见过的版本
-   号」；URL、请求头、响应体一律不落。
+3. **只留安全运维字段**。更新检查状态落盘的只有「上次尝试时间 / 上次成功时间 /
+   见过的版本号」；URL、请求头、响应体一律不落。可选的 GitHub 访问令牌是
+   单独的设置项（update_check_token），只写不读：/settings 只回答「有没有配」。
 
 纯标准库，Python 3.9 兼容。
 """
@@ -49,8 +50,9 @@ RELEASES_URL = "https://api.github.com/repos/%s/releases" % REPOSITORY
 # 不受 API 那 60 次/小时/出口 IP 的匿名配额限制，也不需要凭据。
 LATEST_RELEASE_URL = "https://github.com/%s/releases/latest" % REPOSITORY
 TAG_RE = re.compile(r"/releases/tag/([^/?#]+)")
-# 可选凭据：认证请求的配额是 5000 次/小时。只从环境变量读，绝不落盘
-# （模块头第 3 条）。
+# 可选凭据：认证请求的配额是 5000 次/小时。环境变量 GITHUB_TOKEN 优先；
+# 设置页的 update_check_token 是给没有 compose 注入点的 Windows 包用的，
+# 它只写不读：/settings 只回一个 update_check_token_set 布尔。
 TOKEN_ENV = "GITHUB_TOKEN"
 USER_AGENT = "wb2api-hub-update-check"
 # 回退路径是 302 跳转 + 对象存储下载，代理出口下实测 4.2~10s；5s 会把
@@ -185,7 +187,25 @@ def _open(request, timeout, proxy=""):
     return _opener(proxy).open(request, timeout=timeout)
 
 
-def fetch_releases(url=RELEASES_URL, timeout=REQUEST_TIMEOUT, proxy=""):
+def update_token(settings_dir=None):
+    """本次更新请求用的 GitHub 凭据；没有就返回空串。
+
+    GITHUB_TOKEN 环境变量优先（Docker 生产用它）。没有环境变量时再看设置页
+    保存的 update_check_token。返回值只进 Authorization 头，不进状态文件，
+    也不进 /settings 的响应。
+    """
+    token = str(os.environ.get(TOKEN_ENV) or "").strip()
+    if token:
+        return token
+    if settings_dir:
+        try:
+            return wb_settings.update_check_token(settings_dir)
+        except Exception:
+            return ""
+    return ""
+
+
+def fetch_releases(url=RELEASES_URL, timeout=REQUEST_TIMEOUT, proxy="", token=None):
     """releases 文档的原始 JSON 文本；任何失败都抛异常给调用方。
 
     API 那一跳走的是**匿名**配额：60 次/小时/出口 IP。国内用户普遍从共享代理
@@ -194,7 +214,7 @@ def fetch_releases(url=RELEASES_URL, timeout=REQUEST_TIMEOUT, proxy=""):
     拿回来；那边也失败才抛异常，抛的是 API 的原因，它才是主路径。
     """
     try:
-        return _fetch_api(url, timeout, proxy=proxy)
+        return _fetch_api(url, timeout, proxy=proxy, token=token)
     except Exception as api_error:
         try:
             return json.dumps([fetch_latest_release(timeout, proxy=proxy)])
@@ -202,12 +222,14 @@ def fetch_releases(url=RELEASES_URL, timeout=REQUEST_TIMEOUT, proxy=""):
             raise api_error
 
 
-def _fetch_api(url, timeout, proxy=""):
+def _fetch_api(url, timeout, proxy="", token=None):
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/vnd.github+json",
     }
-    token = str(os.environ.get(TOKEN_ENV) or "").strip()
+    if token is None:
+        token = str(os.environ.get(TOKEN_ENV) or "").strip()
+    token = str(token or "").strip()
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(url, headers=headers)
@@ -420,7 +442,8 @@ class UpdateChecker(threading.Thread):
                 except Exception:
                     proxy = ""
                 document = json.loads(fetch_releases(
-                    RELEASES_URL, REQUEST_TIMEOUT, proxy=proxy))
+                    RELEASES_URL, REQUEST_TIMEOUT, proxy=proxy,
+                    token=update_token(self.settings_dir)))
             if not isinstance(document, list):
                 raise ValueError("releases document is not a list")
             picked = pick_latest(document, self.current_version)

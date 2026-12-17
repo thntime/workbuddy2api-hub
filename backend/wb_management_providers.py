@@ -265,7 +265,13 @@ def raccoon(app, handler, path, payload):
     uid = str(payload.get("uid") or "").strip()
     try:
         if path == "/raccoon/test":
+            if not wb_raccoon.configured_config(cfg):
+                return handler._error(
+                    503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                    "invalid_request_error")
             health = wb_raccoon.health(cfg, force=True)
+            if not health.get("ok"):
+                return handler._json(502, {"ok": False, "health": health})
             data = wb_raccoon.overview(cfg, force=True)
             return handler._json(200, {
                 "ok": True,
