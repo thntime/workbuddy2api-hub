@@ -326,17 +326,20 @@ README_SPONSOR_NOTE = {
     "README.md": "> 本仓库为私有自用分支，赞助商列表沿用上游记录，仅供参考。",
     "README_EN.md": "> This is a private personal fork; the sponsor list is kept from upstream for reference.",
 }
+# 上游 v2.7.8 起把「方式一 / Option 1」改成了普通小标题；新旧两种标题都认，
+# 仍按「标题 + bash 代码块」整段替换成本仓库的 clone 部署方式。
 README_QUICK_RE = {
     "README.md": re.compile(
-        r"\*\*方式一：[^\n]*\*\*\n\n```bash\n.*?\n```\n", re.S
+        r"\*\*(?:方式一：)?[^\n]*一键脚本[^\n]*\*\*[^\n]*\n\n```bash\n.*?\n```\n", re.S
     ),
     "README_EN.md": re.compile(
-        r"\*\*Option 1:[^\n]*\*\*\n\n```bash\n.*?\n```\n", re.S
+        r"\*\*(?:Option 1: )?[^\n]*[Oo]ne-[Ll]ine [Ss]cript[^\n]*\*\*[^\n]*\n\n```bash\n.*?\n```\n",
+        re.S,
     ),
 }
 README_QUICK_BLOCK = {
     "README.md": (
-        "**方式一：一键脚本**\n\n"
+        "**一键脚本**：\n\n"
         "> 本仓库是私有仓库，`raw.githubusercontent.com` 的匿名地址读不到内容，请先 clone 再本地执行。\n\n"
         "```bash\n"
         "git clone https://github.com/thntime/workbuddy2api-hub.git\n"
@@ -344,7 +347,7 @@ README_QUICK_BLOCK = {
         "```\n"
     ),
     "README_EN.md": (
-        "**Option 1: One-Line Script**\n\n"
+        "**One-line script**:\n\n"
         "> This repository is private, so anonymous `raw.githubusercontent.com` URLs return nothing. Clone it first and run the script locally.\n\n"
         "```bash\n"
         "git clone https://github.com/thntime/workbuddy2api-hub.git\n"
@@ -353,8 +356,30 @@ README_QUICK_BLOCK = {
     ),
 }
 README_STAR_RE = {
-    "README.md": re.compile(r"\n## ⭐ Star 趋势.*\Z", re.S),
-    "README_EN.md": re.compile(r"\n## Star History.*\Z", re.S),
+    "README.md": re.compile(
+        r"\n+(?:## ⭐ Star 趋势.*|<p align=\"center\">\s*"
+        r"<a href=\"https://star-history\.com/[^\n]*\n.*?</p>\s*)\Z",
+        re.S,
+    ),
+    "README_EN.md": re.compile(
+        r"\n+(?:## Star History.*|<p align=\"center\">\s*"
+        r"<a href=\"https://star-history\.com/[^\n]*\n.*?</p>\s*)\Z",
+        re.S,
+    ),
+}
+# 本地还固定声明「私有自用分支」。上游 v2.7.8 重写 README 后旧位置消失，改按
+# 新版「双内核与回退」标题重新插入；标题改名就报错，不静默丢掉这条本地声明。
+README_PRIVATE_MARKER = {
+    "README.md": "本仓库为私有自用分支",
+    "README_EN.md": "This is a private personal fork",
+}
+README_PRIVATE_NOTE = {
+    "README.md": "> 本仓库为私有自用分支，仅供个人使用。",
+    "README_EN.md": "> This is a private personal fork; for personal use only.",
+}
+README_PRIVATE_ANCHOR_RE = {
+    "README.md": re.compile(r"^## [^\n]*双内核[^\n]*$", re.M),
+    "README_EN.md": re.compile(r"^## [^\n]*Dual Engines & Rollback[^\n]*$", re.M),
 }
 
 
@@ -386,6 +411,16 @@ def apply_readme_overlay(text, path):
         new_text, count = README_STAR_RE[path].subn("", text, count=1)
         if count == 0:
             raise SystemExit("%s 找不到 Star History 段" % path)
+        text = new_text
+
+    if README_PRIVATE_MARKER[path] not in text:
+        new_text, count = README_PRIVATE_ANCHOR_RE[path].subn(
+            lambda match: match.group(0) + "\n\n" + README_PRIVATE_NOTE[path],
+            text,
+            count=1,
+        )
+        if count == 0:
+            raise SystemExit("%s 找不到私有自用说明的上游锚点" % path)
         text = new_text
 
     missing = [marker for marker in README_LOCAL_MARKERS[path] if marker not in text]
@@ -431,6 +466,44 @@ def ensure_local_changelog_entries(local_headings, upstream_tag):
         )
 
 
+README_SUITE_COUNT_RE = {
+    "README.md": re.compile(r"\d+ 个套件：\d+ 个 Python \+ \d+ 个 JS"),
+    "README_EN.md": re.compile(r"\*\*\d+ test suites\*\*: \d+ Python \+ \d+ JS"),
+}
+
+
+def sync_readme_suite_count():
+    """按 tests/ 里的实际文件数刷新 README 中英文的套件计数。
+
+    上游只统计它自己的套件数，本仓库有额外的本地测试；照抄上游会让发布工程
+    测试报红。每次合并后重算，找不到计数文案就报错，避免悄悄漏改。
+    """
+    if not os.path.isdir("tests"):
+        return []
+    names = [name for name in os.listdir("tests")
+             if name.startswith("_test_") and name.endswith((".py", ".js"))]
+    py = sum(1 for name in names if name.endswith(".py"))
+    js = len(names) - py
+    replacements = {
+        "README.md": "%d 个套件：%d 个 Python + %d 个 JS" % (len(names), py, js),
+        "README_EN.md": "**%d test suites**: %d Python + %d JS" % (len(names), py, js),
+    }
+    changed = []
+    for path, pattern in README_SUITE_COUNT_RE.items():
+        try:
+            text = io.open(path, encoding="utf-8").read()
+        except FileNotFoundError:
+            continue
+        new_text, count = pattern.subn(replacements[path], text, count=1)
+        if count == 0:
+            raise SystemExit("%s 找不到套件计数锚点" % path)
+        if new_text != text:
+            io.open(path, "w", encoding="utf-8", newline="\n").write(new_text)
+            changed.append(path)
+            print("  套件计数同步：%s" % path)
+    return changed
+
+
 def cmd_merge():
     upstream_tag = latest_upstream_tag()
     upstream_version = upstream_tag.lstrip("v")
@@ -469,14 +542,17 @@ def cmd_merge():
     touched += ensure_four_part(upstream_version)
     touched += normalize_refs()
     touched += apply_local_overlays()
-    ensure_no_unmerged_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
+    touched += sync_readme_suite_count()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
     # 只暂存规则表里的文件，别把工作区其他东西卷进这次自动提交。
+    # 解冲突时写回文件还不够：必须先 git add，未合并索引才会清掉；这一步
+    # 放在检查「是否还有未合并路径」之前，否则每次有冲突都会被自己拦住。
     staged = sorted({path for path in touched if os.path.exists(path)})
     if staged:
         git("add", "--", *staged)
+    ensure_no_unmerged_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
     merge_head = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
     has_staged = bool(git("diff", "--cached", "--name-only", check=False).strip())
     if merge_head or has_staged:
