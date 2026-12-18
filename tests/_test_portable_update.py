@@ -9,10 +9,12 @@ import hashlib
 import io
 import json
 import os
+import ssl
 import stat
 import sys
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -96,6 +98,124 @@ class DownloadTests(unittest.TestCase):
             with open(dest, "rb") as fh:
                 self.assertEqual(fh.read(), b"complete")
 
+    def test_download_retries_transient_ssl_eof_and_succeeds(self):
+        good = io.BytesIO(b"payload")
+        good.headers = {"Content-Length": "7"}
+        eof = urllib.error.URLError(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"))
+        with tempfile.TemporaryDirectory() as directory:
+            dest = os.path.join(directory, "update.zip")
+            with mock.patch.object(U.urllib.request, "urlopen", side_effect=[eof, good]) as mocked:
+                self.assertEqual(
+                    U.download("https://example.test/update.zip", dest, retries=3, retry_delay=0),
+                    dest,
+                )
+            self.assertEqual(mocked.call_count, 2)
+            self.assertEqual(os.listdir(directory), ["update.zip"])
+            with open(dest, "rb") as fh:
+                self.assertEqual(fh.read(), b"payload")
+
+    def test_download_does_not_retry_http_404(self):
+        err = urllib.error.HTTPError("https://example.test/missing", 404, "Not Found", {}, None)
+        with tempfile.TemporaryDirectory() as directory:
+            dest = os.path.join(directory, "missing.zip")
+            with mock.patch.object(U.urllib.request, "urlopen", side_effect=err) as mocked:
+                with self.assertRaises(urllib.error.HTTPError):
+                    U.download("https://example.test/missing", dest, retries=3, retry_delay=0)
+            self.assertEqual(mocked.call_count, 1)
+
+    def test_download_uses_explicit_proxy_slot_via_wb_socks5(self):
+        import wb_socks5
+
+        resp = io.BytesIO(b"via-proxy")
+        resp.headers = {"Content-Length": "9"}
+        opener = mock.Mock()
+        opener.open.return_value = resp
+        with tempfile.TemporaryDirectory() as directory:
+            dest = os.path.join(directory, "update.zip")
+            with mock.patch.object(wb_socks5, "build_opener", return_value=opener) as build_mock:
+                self.assertEqual(
+                    U.download(
+                        "https://example.test/update.zip",
+                        dest,
+                        proxy="socks5h://127.0.0.1:1080",
+                        retry_delay=0,
+                    ),
+                    dest,
+                )
+            build_mock.assert_called_once_with("socks5h://127.0.0.1:1080")
+            opener.open.assert_called_once()
+            with open(dest, "rb") as fh:
+                self.assertEqual(fh.read(), b"via-proxy")
+
+    def test_update_proxy_setting_reads_enabled_slot_and_ignores_system_or_disabled(self):
+        def write_settings(directory, payload):
+            os.makedirs(directory, exist_ok=True)
+            with open(os.path.join(directory, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump(payload, fh)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = os.path.join(directory, "app")
+            accounts_dir = os.path.join(root, "accounts")
+            override_dir = os.path.join(directory, "override")
+
+            write_settings(accounts_dir, {
+                "proxy_slots": [{"id": "slot-1", "url": "socks5h://127.0.0.1:1080", "enabled": True}],
+                "update_check_proxy_slot": "slot-1",
+            })
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": ""}):
+                self.assertEqual(U.update_proxy_setting(root), "socks5h://127.0.0.1:1080")
+
+            write_settings(accounts_dir, {
+                "proxy_slots": [{"id": "slot-1", "url": "socks5h://127.0.0.1:1080", "enabled": False}],
+                "update_check_proxy_slot": "slot-1",
+            })
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": ""}):
+                self.assertEqual(U.update_proxy_setting(root), "")
+
+            write_settings(accounts_dir, {
+                "proxy_slots": [{"id": "slot-1", "url": "socks5h://127.0.0.1:1080", "enabled": True}],
+                "update_check_proxy_slot": "__system__",
+            })
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": ""}):
+                self.assertEqual(U.update_proxy_setting(root), "")
+
+            write_settings(override_dir, {
+                "proxy_slots": [{"id": "slot-2", "url": "http://127.0.0.1:7890", "enabled": True}],
+                "update_check_proxy_slot": "slot-2",
+            })
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": override_dir}):
+                self.assertEqual(U.update_proxy_setting(root), "http://127.0.0.1:7890")
+
+    def test_run_update_passes_proxy_slot_and_retries_to_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = os.path.join(directory, "package")
+            root = os.path.join(package, "wb-proxy")
+            accounts_dir = os.path.join(root, "accounts")
+            os.makedirs(accounts_dir, exist_ok=True)
+            with open(os.path.join(accounts_dir, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "proxy_slots": [{"id": "slot-1", "url": "socks5h://127.0.0.1:1080", "enabled": True}],
+                    "update_check_proxy_slot": "slot-1",
+                }, fh)
+            status_file = os.path.join(root, "updates", "status.json")
+            seen = []
+
+            def fake_download(url, dest, **kw):
+                seen.append((url, kw.get("proxy"), kw.get("retries")))
+                raise U.UpdateError("stop")
+
+            with mock.patch.dict(os.environ, {"ACCOUNTS_DIR": ""}), \
+                    mock.patch.object(U, "github_token", lambda: ""), \
+                    mock.patch.object(U, "download", side_effect=fake_download):
+                code = U.run_update(
+                    root, package, "v2.0.0", "2.0.0", 8788, False, 1234, "o/r",
+                    status_file=status_file,
+                )
+            self.assertEqual(code, 1)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(seen[0][1], "socks5h://127.0.0.1:1080")
+            self.assertEqual(seen[0][2], U.DOWNLOAD_RETRIES)
+
 
 class ChecksumTests(unittest.TestCase):
     def test_default_repository_is_the_migrated_repository(self):
@@ -167,6 +287,26 @@ class AuthDownloadTests(unittest.TestCase):
         self.assertEqual(seen["url"], "https://api.github.com/repos/o/r/releases/tags/v2.0.0")
         self.assertEqual(seen["authorization"], "Bearer tok")
         self.assertEqual(seen["accept"], "application/vnd.github+json")
+
+    def test_api_asset_lookup_uses_configured_proxy(self):
+        import wb_socks5
+        document = {"assets": [
+            {"name": "workbuddy2api-hub-v2.0.0.zip",
+             "url": "https://api.github.com/repos/o/r/releases/assets/1"},
+            {"name": "SHA256SUMS",
+             "url": "https://api.github.com/repos/o/r/releases/assets/2"},
+        ]}
+        opener = mock.Mock()
+        opener.open.return_value = io.BytesIO(json.dumps(document).encode("utf-8"))
+        with mock.patch.object(wb_socks5, "build_opener", return_value=opener) as build_mock:
+            zip_url, _sha_url, _name = U._api_asset_urls(
+                "o/r", "v2.0.0", "2.0.0", "tok",
+                proxy="socks5h://127.0.0.1:1080")
+        build_mock.assert_called_once_with("socks5h://127.0.0.1:1080")
+        self.assertTrue(zip_url.endswith("/assets/1"))
+        request = opener.open.call_args[0][0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer tok")
+        self.assertEqual(opener.open.call_args[1].get("timeout"), 30)
 
     def test_github_token_uses_the_builtin_token_and_the_environment_wins(self):
         import wb_updates

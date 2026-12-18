@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,43 @@ func TestDeepProtocolClientHints(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDeepProtocolChatClientHints(t *testing.T) {
+	const model = "deepseek-v4.1-flash"
+	for _, raw := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":"high"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"reasoning_summary":"auto"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"extra_vars":{"harnessMetadata":"{}","initiator":"user","interactionType":"prompt"}}`,
+		`{"messages":[{"role":"user","content":"hi","agent":"cli","conversationRequestId":"r1","extra_fields":{"_meta":{"k":"v"}}}]}`,
+		`{"messages":[{"role":"user","content":"read a.txt","agent":"cli"},` +
+			`{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"Read","arguments":"{}"}}],"messageId":"m1","traceId":"t1","model":"m","requestModelId":"m","requestModelName":"M","stepSeq":1},` +
+			`{"role":"tool","tool_call_id":"c1","content":"ok","agent":"cli","messageId":"m1","stepSeq":1}]}`,
+	} {
+		plan, err := deepProtocol("chat", protocolTestBody(t, raw), model, "")
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		for _, k := range []string{"verbosity", "reasoning_summary", "extra_vars", "harnessMetadata", "agent", "conversationRequestId", "messageId", "traceId", "requestModelId", "requestModelName", "stepSeq", "extra_fields"} {
+			if bytes.Contains(plan.Upstream.Body, []byte(`"`+k+`"`)) {
+				t.Fatalf("%s forwarded: %s", k, plan.Upstream.Body)
+			}
+		}
+	}
+	for _, raw := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":"loud"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":1}`,
+		`{"messages":[{"role":"user","content":"hi"}],"reasoning_summary":"everything"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"extra_vars":"x"}`,
+		`{"messages":[{"role":"user","content":"hi","agent":1}]}`,
+		`{"messages":[{"role":"user","content":"hi","extra_fields":"x"}]}`,
+		`{"messages":[{"role":"user","content":"hi","stepSeq":"1"}]}`,
+		`{"messages":[{"role":"user","content":"hi","unknown":"x"}]}`,
+	} {
+		if _, err := deepProtocol("chat", protocolTestBody(t, raw), model, ""); err != errProtocolField {
+			t.Fatalf("%s: want errProtocolField, got %v", raw, err)
+		}
 	}
 }
 
@@ -605,5 +643,111 @@ func TestCatalogCachedReasoning(t *testing.T) {
 	entry = catalogModelEntry("deepseek-v4.1-flash", map[string]any{"supportsReasoning": false})
 	if entry["supports_reasoning"] != false || entry["reasoning_efforts"] != nil {
 		t.Fatalf("disabled=%v", entry)
+	}
+}
+
+func TestRaccoonCatalogMetadataAndThinkingLevels(t *testing.T) {
+	cold := catalogModelEntry("sn-deepseek-v4-1-flash-1214", nil)
+	if cold["supports_reasoning"] != true || cold["reasoning_can_disable"] != true {
+		t.Fatalf("cold-start raccoon reasoning missing: %v", cold)
+	}
+	efforts, _ := cold["reasoning_efforts"].([]string)
+	if !slices.Equal(efforts, []string{"low", "medium", "max"}) {
+		t.Fatalf("cold-start raccoon efforts=%v", cold["reasoning_efforts"])
+	}
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "raccoon"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	saveAuthority(t, filepath.Join(dir, "raccoon", diskProviderCatalogFile), map[string]any{
+		"version": 1,
+		"accounts": map[string]any{
+			"rc": map[string]any{"fetched_at": 1, "models": []any{"sn-deepseek-v4-1-flash-1017"}},
+		},
+		"metadata": map[string]any{
+			"sn-deepseek-v4-1-flash-1017": map[string]any{
+				"name":              "DeepSeek V4.1 Flash",
+				"maxInputTokens":    180000,
+				"maxOutputTokens":   80000,
+				"supportsReasoning": true,
+				"reasoning": map[string]any{
+					"supportedEfforts":   []any{"low", "medium", "max"},
+					"canDisableThinking": true,
+				},
+			},
+		},
+	})
+	meta, source := readCatalogMetadata(dir, "raccoon")
+	if meta["sn-deepseek-v4-1-flash-1017"] == nil || source == nil {
+		t.Fatalf("expected raccoon catalog metadata, got meta=%v source=%v", meta, source)
+	}
+	loaded := catalogModelEntry("sn-deepseek-v4-1-flash-1017", meta["sn-deepseek-v4-1-flash-1017"])
+	if loaded["supports_reasoning"] != true || loaded["reasoning_can_disable"] != true {
+		t.Fatalf("loaded raccoon metadata=%v", loaded)
+	}
+	if loadedEfforts, _ := loaded["reasoning_efforts"].([]string); !slices.Equal(loadedEfforts, []string{"low", "medium", "max"}) {
+		t.Fatalf("loaded efforts=%v", loaded["reasoning_efforts"])
+	}
+}
+
+func TestDeepProtocolResponsesHistoryAndGLMCompat(t *testing.T) {
+	// Issue #163: Responses API history items & top-level fields accepted cleanly
+	raw163 := `{
+		"model":"deepseek-v4.1-flash",
+		"stream":false,
+		"include":["reasoning.encrypted_content","message.output_text.logprobs"],
+		"stream_options":{"include_usage":true,"include_obfuscation":false},
+		"presence_penalty":0.1,
+		"conversation":"conv_123",
+		"input":[
+			{"role":"user","content":[{"type":"input_text"},{"type":"input_text","text":"Use tool"},{"type":"unknown_part","text":"extra"},{"type":"refusal","refusal":"skip note"}]},
+			{"role":"function","content":"helper note"},
+			{"type":"reasoning","summary":[{"type":"summary_text"}],"content":[{"type":"reasoning_text","text":"I will call get_date."}]},
+			{"type":"local_shell_call","call_id":"ls1","status":"completed","action":{"type":"exec","command":["echo","hi"]}},
+			{"type":"shell_call","call_id":"sh1","status":"completed"},
+			{"type":"web_search_call","id":"ws1","status":"completed"},
+			{"type":"file_search_call","id":"fs1","status":"completed"},
+			{"type":"code_interpreter_call","id":"ci1","status":"completed"},
+			{"type":"mcp_call","id":"mc1","status":"completed"},
+			{"type":"mcp_list_tools","id":"ml1"},
+			{"type":"item_reference","id":"ref1"},
+			{"type":"function_call","call_id":"call_probe","name":"get_date","arguments":"{}"},
+			{"type":"function_call_output","call_id":"call_probe","output":"2026-12-17"},
+			{"type":"custom_tool_call","call_id":"ctc_empty","name":"patch"}
+		]
+	}`
+	_, out163 := protocolTestPlan(t, "responses", raw163, "deepseek-v4.1-flash")
+	msgs163 := chatList(out163["messages"])
+	if len(msgs163) < 5 {
+		t.Fatalf("expected converted messages, got %d: %v", len(msgs163), msgs163)
+	}
+	foundReasoning := false
+	for _, item := range msgs163 {
+		m := chatMap(item)
+		if m["role"] == "assistant" && strings.Contains(chatString(m["reasoning_content"]), "I will call get_date.") {
+			foundReasoning = true
+		}
+	}
+	if !foundReasoning {
+		t.Fatalf("reasoning_text lost: %v", msgs163)
+	}
+
+	// Issue #162: GLM thinking / clear_thinking / enable_thinking / empty reasoning_effort / max_tokens=0
+	_, outGLM := protocolTestPlan(t, "chat", `{
+		"model":"glm-5.4",
+		"max_tokens":0,
+		"reasoning_effort":"",
+		"enable_thinking":true,
+		"thinking":{"type":"enabled","clear_thinking":false},
+		"reasoning":{"effort":"high","exclude":false},
+		"stream_options":{"include_usage":true,"include_obfuscation":false},
+		"messages":[{"role":"user","content":"hello glm"}]
+	}`, "glm-5.4")
+	if outGLM["max_tokens"] != float64(48000) || chatMap(outGLM["thinking"])["type"] != "enabled" || chatMap(outGLM["thinking"])["clear_thinking"] != nil {
+		t.Fatalf("unexpected GLM wire body: %v", outGLM)
+	}
+	if _, err := deepProtocol("chat", protocolTestBody(t, `{"messages":[{"role":"user","content":"hi"}],"reasoning":{"effort":"medium"},"reasoning_effort":"high"}`), "glm-5.3", ""); err != nil {
+		t.Fatalf("expected combined reasoning + reasoning_effort to succeed, got %v", err)
 	}
 }

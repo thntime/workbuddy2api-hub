@@ -1,3 +1,25 @@
+## v2.7.9
+
+- `#179` **小浣熊思考档位适配**：支持官方 `params.raccoon_thinking` 与通用 `reasoning_effort` → `raccoon_thinking_level`（`off`/`low`/`medium`/`high`），并在模型目录与 Go `/v1/models` 元数据中补充支持档位与默认档位，解决无法关闭或调节小浣熊深度思考的问题。
+- `#176` **历史价格时间线定期压缩**：`wb_pricing.compact_timeline()` 在写入与定时巡检时自动将过往日期的价格事件原子压缩为每个模型每日一条快照（保留 `.bak` 备份并通过回放自检），避免长期运行后 `pricing-timeline.jsonl` 体积膨胀。
+- `#174` / `#172` / `#173` **后台线程命名与大跨度 `/usage` 汇总让路**：Linux 下通过 `prctl(PR_SET_NAME)` 同步底层 OS 线程名便于 `top -H` / `ps -L` 定位；大跨度归档汇总加入自适应定时让路（cooperative yield）与阶段进度日志，降低高负载下对请求线程的 GIL 抢占。
+- `#169` **便携版更新下载代理与断线重试**：`wb_update_portable` 自动复用已配置的更新代理槽，并在下载瞬断或连接异常时自动重试，提升弱网与代理环境更新成功率。
+- `#168` **Go 网关兼容 CodeBuddy CLI 客户端字段**：Go `/v1/chat/completions` 路由放行 CodeBuddy CLI 扩展提示字段，消除客户端请求误报 400。
+- **CodeArts / 小浣熊账号页对齐 WorkBuddy 版式（#171）**：两张账号表统一 13px 字号 / 11px 表头与列宽，支持「显示列」弹窗持久化和批量操作，收拢活动状态/错误截断/悬浮全文及表头排序。
+- **小浣熊（Raccoon）完整客户端指纹与账号级风控保护（#171）**：Python 与 Go 统一携带桌面端 `@raccoon/office-desktop`、`X-Stainless-*` 与会话/轮次头并去除控制面 `X-Client-Device-ID`；新增滚动 1 小时调用预算（默认 40 次/小时，可用 `WB_RACCOON_HOURLY_LIMIT` 调整），`200108`/`200109` 账号级风控后 Go/Python 同步整号冷却停手（4h/12h）。
+- **取消已停发的国际版每日活跃任务**：配合上游已切换为客户端每日签到的积分规则，移除国际版每日活跃任务与相关调度，保留国际版每日签到。
+- **管理面板「智能体」入口暂时下线提示**：点击「能力与任务 → 智能体」及顶部导航智能体入口时弹出暂时下线提示弹窗。
+
+## v2.7.8
+
+- `#163` 修复 Go 原生内核 `/v1/responses` 入参校验过严导致 Codex CLI 多轮历史报错 400 的问题：支持 `reasoning_text`、缺 `text` 的 `summary` 条目、空 `input_text`、`refusal`、响应内容块容错、`role: "function"`、空 `input` 的 `custom_tool_call`、`agent_message`、`local_shell_call` / `shell_call` / `web_search_call` / `file_search_call` / `code_interpreter_call` / `mcp_call` / `mcp_list_tools` / `item_reference` 回执（且不再清空后续 `function_call` 前的 `pending` 推理内容），并放宽 `include`、`stream_options`（`include_usage` / `include_obfuscation`）、`presence_penalty`、`frequency_penalty`、`conversation`、`max_tokens: 0` 等字段。
+- `#162` 补充 `glm-5.4` 上下文窗口与默认档位元数据，放宽 Go 网关对 GLM 常见字段（`thinking.clear_thinking`、`thinking.type="adaptive"`、`enable_thinking` 与 `thinking`/`reasoning_effort` 共存、空串 `reasoning_effort`）的协议校验。
+- `#161` 修复账号重新登录及导入合并时未显式携带备注等字段会覆盖清空已有配置的问题：在 `AccountPool.add()` 与 `normalise_import_row()` 中完整保留并传递 `note`、`group`、`weight`、`disabledModels`、`poolScope` 与 `proxySlot`。
+- `#165` / `#166` 修复 `/usage` 价格时间线摘要重复全量计算与卡死/高 CPU 线程问题：`_object_digest()` 扩展至 512 槽位 LRU 并为长列表按行缓存紧凑 JSON（保持逐字节一致的 SHA-1），`_pricing_inputs()` / `_pricing_timeline_digest()` 增设记忆与锁保护，`pricing-timeline.jsonl` 后续变更写入紧凑 `delta` 行；`usage_snapshot()` 改为单飞去重 + 有界后台异步刷新（`ttl > 0` 最多等待 `_SNAP_STALE_WAIT = 2.0s`，超时即放行旧缓存避免阻塞请求线程，同时保持 `_json_cached` ETag 语义）。
+- `#164` 优化大请求体内存与延迟：`prompt_fingerprint()` 改为单遍流式 SHA-256（消除对 `msgs` 与 `msgs[:-1]` 的重复全量序列化），`_read_payload()` 支持有界 `Content-Encoding: gzip` 解压并直接基于 `bytes` 解析 JSON。
+- `#167` 优化面板 5 秒全局轮询：将 `applyAllTableSorts(true)` 限定为只扫描当前激活页（`.main-page.active table`），并在切换页签时立即补齐表格排序。
+- 精简重写中英文 README（移除旧版与冗余说明，开头补充 `ardeyouxipianyi/workbuddy2api-hub` 原作者延续开发与赞助联系方式）。
+
 ## v2.7.7.2
 
 - 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载改用系统内置的只读 GitHub 令牌（`GITHUB_TOKEN` 环境变量仍优先），无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
