@@ -967,7 +967,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					}
 				}
 			}
-			if started {
+			// A fallback hop releases the prior lease and clears last before
+			// trying the paid target. If that target cannot be admitted, keep
+			// the real local reason below (503 admission denied) instead of
+			// reporting an upstream result we never received.
+			if started && last != nil {
 				lease = last
 				outcome = "failed"
 				break

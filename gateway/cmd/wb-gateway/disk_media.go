@@ -169,7 +169,7 @@ func diskMedia(dir string, raw []byte, p *deepPolicy) error {
 		if !ok {
 			continue
 		}
-		if !existing {
+		if !existing && cfg.Guards.resolve(a.Realm) != nil {
 			a.Guard = cfg.accountGuard(info, a.Realm, nil)
 		}
 		a.Expires = stamp.until

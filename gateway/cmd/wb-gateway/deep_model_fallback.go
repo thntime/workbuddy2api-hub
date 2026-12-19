@@ -317,6 +317,12 @@ func (d *deepEngine) earlySwitchTarget(p *deepPolicy, key dispatch.Key, account 
 	if target == "" || !fallbackAccountServes(account, target) {
 		return ""
 	}
+	// This switch happens while the lease belongs to the free-model request.
+	// Recheck the target against the same credit guard that admission would
+	// use; otherwise a reserve-blocked account could spend paid credits here.
+	if !d.pool.CreditReadyForModel(account, target, time.Now()) {
+		return ""
+	}
 	return target
 }
 

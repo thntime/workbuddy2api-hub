@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 )
 
 func diskFixtureAccount(t *testing.T, dir, id string, fields map[string]any) {
@@ -89,8 +91,27 @@ func TestDiskAccountsGuards(t *testing.T) {
 	diskFixtureAccount(t, dir, "valid", map[string]any{"credits": map[string]any{"remain": 41}})
 	raw := []byte(`{"daily_token_limit":7,"daily_credit_limit":3,"model_daily_token_limit":1,"pool_separation_enabled":true,"reserve_credits":40}`)
 	p := &deepPolicy{}
-	if err := diskAccounts(dir, raw, p); err != nil || len(p.Accounts) != 1 || p.Accounts[0].UID != "valid" {
+	if err := diskAccounts(dir, raw, p); err != nil || len(p.Accounts) != 3 {
 		t.Fatal("incorrect account guards", err)
+	}
+	byUID := map[string]dispatch.Account{}
+	for _, account := range p.Accounts {
+		byUID[account.UID] = account
+	}
+	for _, uid := range []string{"k", "m"} {
+		account, ok := byUID[uid]
+		if !ok || account.Guard == nil {
+			t.Fatalf("below-reserve account %s must stay loaded with a guard: %#v", uid, p.Accounts)
+		}
+		if !dispatch.New().CreditReadyForModel(account, "hy4flash-free", time.Now()) {
+			t.Fatalf("below-reserve account %s lost its free model", uid)
+		}
+		if dispatch.New().CreditReadyForModel(account, "deepseek-v4.1-flash", time.Now()) {
+			t.Fatalf("below-reserve account %s can still spend on a paid model", uid)
+		}
+	}
+	if valid, ok := byUID["valid"]; !ok || valid.Guard == nil || !dispatch.New().CreditReadyForModel(valid, "deepseek-v4.1-flash", time.Now()) {
+		t.Fatal("above-reserve account lost its paid model")
 	}
 	for _, raw := range []string{"null", "{", `{"proxy_slots":[{"id":"a"},{"id":"a"}]}`, `{"identity":{"private_data":"?"}}`} {
 		if diskAccounts(dir, []byte(raw), &deepPolicy{}) == nil {

@@ -114,10 +114,17 @@ func creditFreeModels(dir, realm string) []string {
 
 func (o *diskAccountOptions) accountGuard(info diskAccountDetails, realm string, free []string) *dispatch.CreditGuard {
 	r := o.Guards.resolve(realm)
-	if r == nil {
+	reserve := o.reserve(info, realm)
+	if r == nil && reserve <= 0 {
 		return nil
 	}
-	g := &dispatch.CreditGuard{NewSession: r.NewSession, Precheck: r.Precheck, StaleHours: r.StaleHours, Reserve: o.reserve(info, realm), FreeModels: free}
+	// A reserve is a per-model guard: free models are exempt, while paid
+	// models still need to pass the balance check. Keep it on the account
+	// even when no advanced credit_guard rule is configured.
+	g := &dispatch.CreditGuard{Reserve: reserve, FreeModels: free}
+	if r != nil {
+		g.NewSession, g.Precheck, g.StaleHours = r.NewSession, r.Precheck, r.StaleHours
+	}
 	g.Remain = diskMediaNumber(info.Credits)
 	var snapshot struct {
 		Remain, Updated json.RawMessage

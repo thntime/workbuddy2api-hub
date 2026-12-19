@@ -75,9 +75,9 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 				}
 			}
 		}
-		if opts.Guards.resolve(realm) != nil {
-			free[realm] = models
-		}
+		// Keep the list even without credit_guard: a plain reserve still
+		// needs the free-model exemptions on the per-account guard.
+		free[realm] = models
 	}
 	if len(freeByRealm) > 0 {
 		p.FreeModelsByRealm = freeByRealm
@@ -193,7 +193,7 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 				p.Renew[uid] = exp
 			}
 		}
-		if info.AuthFailed401 || !opts.permits(info, realm) {
+		if info.AuthFailed401 || !opts.chatPermits(info, realm) {
 			continue
 		}
 		a := dispatch.Account{UID: uid, Realm: realm, Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, Weight: max(1, min(100, doc.Weight))}
@@ -241,25 +241,10 @@ func diskAllowsModel(list []string, model string) bool {
 }
 
 func (o *diskAccountOptions) permits(info diskAccountDetails, realm string) bool {
-	switch strings.ToLower(strings.TrimSpace(info.PoolScope)) {
-	case "", "text", "chat", "llm", "txt", "文本", "对话":
-	case "media", "image", "video", "img", "媒体", "图片", "视频":
-		if o.Separate {
-			return false
-		}
-	default:
+	if !o.commonPermits(info, realm) {
 		return false
 	}
-	// SQLite enforces global and realm daily guards. Account-file overrides
-	// are not supported by that path, so they must not grant access.
-	if info.DailyTokenLimit != 0 || info.DailyCreditLimit != 0 || info.ModelDailyTokenLimit != 0 {
-		return false
-	}
-
 	reserve := o.reserve(info, realm)
-	if reserve < 0 {
-		return false
-	}
 	if reserve == 0 || o.Guards.resolve(realm) != nil {
 		return true
 	}
@@ -281,6 +266,51 @@ func (o *diskAccountOptions) permits(info diskAccountDetails, realm string) bool
 		}
 	}
 	return false
+}
+
+// chatPermits keeps known-balance chat accounts loaded regardless of the
+// reserve. The per-model CreditGuard decides whether a target may spend;
+// media-only credentials and embeddings continue to use permits().
+func (o *diskAccountOptions) chatPermits(info diskAccountDetails, realm string) bool {
+	if !o.commonPermits(info, realm) {
+		return false
+	}
+	reserve := o.reserve(info, realm)
+	if reserve == 0 || o.Guards.resolve(realm) != nil {
+		return true
+	}
+	var balance *float64
+	if json.Unmarshal(info.Credits, &balance) != nil {
+		var obj struct{ Remain *float64 }
+		if json.Unmarshal(info.Credits, &obj) != nil {
+			return false
+		}
+		balance = obj.Remain
+	}
+	return balance != nil
+}
+
+func (o *diskAccountOptions) commonPermits(info diskAccountDetails, realm string) bool {
+	switch strings.ToLower(strings.TrimSpace(info.PoolScope)) {
+	case "", "text", "chat", "llm", "txt", "文本", "对话":
+	case "media", "image", "video", "img", "媒体", "图片", "视频":
+		if o.Separate {
+			return false
+		}
+	default:
+		return false
+	}
+	// SQLite enforces global and realm daily guards. Account-file overrides
+	// are not supported by that path, so they must not grant access.
+	if info.DailyTokenLimit != 0 || info.DailyCreditLimit != 0 || info.ModelDailyTokenLimit != 0 {
+		return false
+	}
+
+	reserve := o.reserve(info, realm)
+	if reserve < 0 {
+		return false
+	}
+	return true
 }
 
 // Do not interpret an unknown permission vocabulary as a public account.

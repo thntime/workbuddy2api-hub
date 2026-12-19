@@ -142,6 +142,27 @@ func (p *Pool) creditReady(a *Account, r creditRequest, now time.Time) (bool, bo
 	return ready, !ready && held > 0 && fits(balance)
 }
 
+// CreditReadyForModel reports whether an account may spend on model under its
+// credit guard right now. It is a read-only check for fallback planning: it
+// never reserves a slot, and deliberately ignores the paid-request precheck
+// cost (admission later enforces the exact cost).
+func (p *Pool) CreditReadyForModel(a Account, model string, now time.Time) bool {
+	if a.Guard == nil {
+		return true
+	}
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	probe := a
+	g := *a.Guard
+	g.Precheck = false
+	probe.Guard = &g
+	ready, _ := p.creditReady(&probe, creditRequest{model: model}, now)
+	return ready
+}
+
 type creditHold struct {
 	pool    *Pool
 	balance *creditBalance
