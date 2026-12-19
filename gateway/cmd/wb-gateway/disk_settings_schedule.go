@@ -92,7 +92,12 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 		// Still compute TodayUntil even when expiring_window_days is 0.
 		days = 0
 	}
-	endOfToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+	// WorkBuddy 的 expire_time 不带时区时按 UTC+8 解析（见下面的
+	// ParseInLocation），所以“今日”也必须固定用北京时间日界。否则 UTC 主机
+	// 在 16:00Z 后会把北京时间次日当成今天，早段过期包就不会被优先消耗。
+	beijing := time.FixedZone("UTC+8", 8*3600)
+	nowBeijing := now.In(beijing)
+	endOfToday := time.Date(nowBeijing.Year(), nowBeijing.Month(), nowBeijing.Day(), 23, 59, 59, 0, beijing)
 	window := min(max(days, 0), 30) * 86400
 	var risk, soonest float64
 	for _, pkg := range c.Packages {

@@ -2082,10 +2082,15 @@ class Account(object):
         return out
 
     def soonest_today_expiring_ts(self, now=None):
-        """Soonest Unix expiry timestamp before local midnight, or None."""
+        """Soonest Unix expiry timestamp before Beijing midnight, or None.
+
+        WorkBuddy's expire_time is pinned to +08:00 by _package_expire_epoch,
+        so "today" uses the same fixed calendar day.  Using the host's local
+        zone made the day boundary wrong on UTC hosts after 16:00Z (00:00 CST).
+        """
         now_ts = time.time() if now is None else float(now)
-        lt = time.localtime(now_ts)
-        end_of_today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 59, 59, 0, 0, lt.tm_isdst))
+        lt = datetime.datetime.fromtimestamp(now_ts, tz=_CN_TZ)
+        end_of_today = lt.replace(hour=23, minute=59, second=59, microsecond=0).timestamp()
         best = None
         for epoch, remain in self._expiry_epochs_cached():
             if remain <= 0 or epoch <= now_ts or epoch > end_of_today:

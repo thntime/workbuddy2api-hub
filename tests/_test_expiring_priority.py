@@ -963,13 +963,14 @@ class ExpiryWeightTests(unittest.TestCase):
 class ExpiringTodayFirstTests(unittest.TestCase):
     _CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
-    def _today_credits(self, seconds_from_now, remain=10):
-        exp = time.time() + seconds_from_now
+    def _today_credits(self, seconds_from_now, remain=10, now=None):
+        now = time.time() if now is None else now
+        exp = now + seconds_from_now
         lt = datetime.datetime.fromtimestamp(exp, tz=self._CN_TZ)
         iso = lt.strftime("%Y-%m-%dT%H:%M:%S+08:00")
         return {
             "remain": remain, "used": 0, "size": remain,
-            "updated_at": time.time(),
+            "updated_at": now,
             "packages": [{
                 "package_code": "p", "remain": remain,
                 "expire_time": iso, "no_expiry": False,
@@ -977,17 +978,30 @@ class ExpiringTodayFirstTests(unittest.TestCase):
             }],
         }
 
+    def test_today_boundary_uses_beijing_midnight_on_utc_host(self):
+        # 2026-12-19T16:30Z is already 2026-12-20 00:30 in Beijing.  An expiry
+        # later on that Beijing day must still count as "today" even though it
+        # is past the UTC host's midnight.
+        now = datetime.datetime(2026, 12, 19, 16, 30, tzinfo=datetime.timezone.utc).timestamp()
+        account = make_account("beijing-day", credits=self._today_credits(16 * 3600, now=now))
+        self.assertEqual(account.soonest_today_expiring_ts(now=now), now + 16 * 3600)
+
     def test_hard_priority_bypasses_sticky_and_reserve_and_falls_back(self):
         directory = tempfile.mkdtemp(prefix="expiry-today-")
         wb_settings.set_expiring_today_first(directory, True)
-        now_cn = datetime.datetime.fromtimestamp(time.time(), tz=self._CN_TZ)
-        secs_left = (23 - now_cn.hour) * 3600 + (59 - now_cn.minute) * 60 + max(10, 50 - now_cn.second)
+        now_ts = time.time()
+        now_cn = datetime.datetime.fromtimestamp(now_ts, tz=self._CN_TZ)
+        next_midnight = (now_cn.replace(hour=0, minute=0, second=0, microsecond=0)
+                         + datetime.timedelta(days=1)).timestamp()
+        # 给两条今日到期记录留出 10 秒余量；原先 max(10, 50-sec) 在秒数
+        # 超过 50 时会把 later-today 算到次日 00:00:01 之后，每分钟都会偶发。
+        secs_left = next_midnight - now_ts - 10
         # Ensure we have room for two distinct today-expiring timestamps
         if secs_left < 60:
             self.skipTest("too close to CN midnight")
         sticky = make_account("sticky-acc", credits=credits(30, remain=200))
-        later_today = make_account("later-today", credits=self._today_credits(secs_left - 5, remain=5))
-        soonest_today = make_account("soonest-today", credits=self._today_credits(max(20, secs_left // 2), remain=5))
+        later_today = make_account("later-today", credits=self._today_credits(secs_left - 5, remain=5, now=now_ts))
+        soonest_today = make_account("soonest-today", credits=self._today_credits(max(20, secs_left // 2), remain=5, now=now_ts))
         soonest_today.reserve_credits = 1000  # hard drain bypasses soft reserve floor
 
         pool = wb_accounts.AccountPool(directory, log=lambda _m: None)

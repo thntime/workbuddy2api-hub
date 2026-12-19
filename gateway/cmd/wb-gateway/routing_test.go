@@ -143,3 +143,16 @@ func TestRoutingCreditTodayUntil(t *testing.T) {
 		t.Fatalf("expected TodayUntil=%d even with window=0, got %d", want, s.TodayUntil)
 	}
 }
+
+func TestRoutingCreditTodayUntilUsesBeijingDay(t *testing.T) {
+	// 16:30 UTC is already 00:30 on the next day in Beijing.  A package that
+	// expires later that Beijing day is past the UTC host's midnight, but must
+	// still be treated as expiring today.
+	now := time.Date(2026, 12, 19, 16, 30, 0, 0, time.UTC)
+	soon := now.Add(12 * time.Hour).Format(time.RFC3339)
+	raw := []byte(`{"packages":[{"remain":5,"expire_time":"` + soon + `","status":0}]}`)
+	s := creditSchedule(raw, now, 0, 0, false)
+	if want := now.Add(12 * time.Hour).Unix(); s.TodayUntil != want {
+		t.Fatalf("expected Beijing-day TodayUntil=%d, got %d", want, s.TodayUntil)
+	}
+}
