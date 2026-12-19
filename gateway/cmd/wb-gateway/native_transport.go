@@ -14,33 +14,38 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"workbuddy2api-hub/wb-gateway/internal/ledger"
 )
 
 type nativePlan struct {
-	RequestID   string            `json:"request_id"`
-	Decision    string            `json:"decision"`
-	RouteKind   string            `json:"route_kind"`
-	LeaseID     string            `json:"lease_id"`
-	AttemptID   string            `json:"attempt_id"`
-	LeaseTTLMS  int               `json:"lease_ttl_ms"`
-	KeyID       string            `json:"key_id"`
-	Realm       string            `json:"realm"`
-	Model       string            `json:"model"`
-	BilledModel string            `json:"billed_model"`
-	EchoModel   string            `json:"echo_model"`
-	Effort      string            `json:"effort"`
-	Stream      bool              `json:"stream"`
-	Plan        map[string]any    `json:"plan"`
-	Upstream    upstreamPlan      `json:"upstream"`
-	Status      int               `json:"status"`
-	Headers     map[string]string `json:"headers"`
-	Body        json.RawMessage   `json:"body"`
+	RequestID    string            `json:"request_id"`
+	Decision     string            `json:"decision"`
+	RouteKind    string            `json:"route_kind"`
+	LeaseID      string            `json:"lease_id"`
+	AttemptID    string            `json:"attempt_id"`
+	LeaseTTLMS   int               `json:"lease_ttl_ms"`
+	KeyID        string            `json:"key_id"`
+	Realm        string            `json:"realm"`
+	Model        string            `json:"model"`
+	LogicalModel string            `json:"logical_model,omitempty"`
+	BilledModel  string            `json:"billed_model"`
+	EchoModel    string            `json:"echo_model"`
+	Effort       string            `json:"effort"`
+	Stream       bool              `json:"stream"`
+	Plan         map[string]any    `json:"plan"`
+	Upstream     upstreamPlan      `json:"upstream"`
+	Status       int               `json:"status"`
+	Headers      map[string]string `json:"headers"`
+	Body         json.RawMessage   `json:"body"`
+	Redact       *redactSession    `json:"-"`
 }
 
 type upstreamPlan struct {
@@ -112,8 +117,64 @@ func (g *gateway) post(ctx context.Context, op string, msg map[string]any, reply
 // may reach the compatibility proxy. Preserve bytes even on parse failure.
 func (g *gateway) tryNative(w streamWriter, r *http.Request, key string) string {
 	if r.Method != "POST" || r.ContentLength <= 0 || r.ContentLength > maxFrame ||
-		len(r.TransferEncoding) > 0 || r.Header.Get("Content-Encoding") != "" || r.URL.RawQuery != "" || r.URL.RawPath != "" {
+		len(r.TransferEncoding) > 0 || r.Header.Get("Content-Encoding") != "" || r.URL.RawPath != "" {
 		return "request_shape"
+	}
+	// Support ?key= / ?api_key= / ?realm= on the native path too so query-key
+	// clients and Authorization: Bearer clients behave identically instead of
+	// one silently falling back to Python classic and bypassing native guards.
+	qkey, qrealm := "", ""
+	if r.URL.RawQuery != "" {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			return "request_shape"
+		}
+		for name, vals := range q {
+			switch strings.ToLower(name) {
+			case "key", "api_key", "api-key":
+				if len(vals) != 1 {
+					return "request_shape"
+				}
+				v := strings.TrimSpace(vals[0])
+				if v == "" {
+					continue
+				}
+				if qkey != "" && qkey != v {
+					return "request_shape"
+				}
+				qkey = v
+			case "realm":
+				if len(vals) != 1 {
+					return "request_shape"
+				}
+				v := strings.TrimSpace(vals[0])
+				if v == "" {
+					continue
+				}
+				if qrealm != "" && qrealm != v {
+					return "request_shape"
+				}
+				qrealm = v
+			default:
+				return "request_shape"
+			}
+		}
+		if qkey != "" {
+			// If any header credential is already present and disagrees with the
+			// query key, keep the legacy delegate path (ambiguous credential).
+			if hdr := r.Header.Get("Authorization"); hdr != "" {
+				parts := strings.Fields(hdr)
+				if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] != qkey {
+					return "request_shape"
+				}
+			}
+			if xk := r.Header.Get("X-Api-Key"); xk != "" && xk != qkey {
+				return "request_shape"
+			}
+			if gk := r.Header.Get("X-Goog-Api-Key"); gk != "" && gk != qkey {
+				return "request_shape"
+			}
+		}
 	}
 	switch strings.TrimPrefix(r.URL.Path, "/v1") {
 	case "/chat/completions", "/responses", "/messages":
@@ -128,6 +189,12 @@ func (g *gateway) tryNative(w streamWriter, r *http.Request, key string) string 
 	}
 	h := r.Header.Clone()
 	cleanHeaders(h)
+	if qkey != "" && h.Get("Authorization") == "" && h.Get("X-Api-Key") == "" && h.Get("X-Goog-Api-Key") == "" {
+		h.Set("Authorization", "Bearer "+qkey)
+	}
+	if qrealm != "" && h.Get("X-Realm") == "" {
+		h.Set("X-Realm", qrealm)
+	}
 	headers := map[string]string{"host": r.Host}
 	for k, v := range h {
 		if len(v) != 1 || !utf8.ValidString(v[0]) {
@@ -342,6 +409,7 @@ func (r idleReader) Read(b []byte) (int, error) {
 
 type attemptResult struct {
 	safeRetry bool
+	errCode   int64
 	nativeResult
 	status       int
 	kind         string
@@ -390,6 +458,54 @@ func upstreamFailureCode(detail []byte) int64 {
 		}
 	}
 	return 0
+}
+
+var upstreamResetPattern = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\s*UTC([+-]\d{1,2})(?::?(\d{2}))?`)
+
+func upstreamCapReset(detail []byte) (time.Time, bool) {
+	match := upstreamResetPattern.FindSubmatch(detail)
+	if len(match) != 4 {
+		return time.Time{}, false
+	}
+	hour, err := strconv.Atoi(string(match[2]))
+	if err != nil {
+		return time.Time{}, false
+	}
+	minute := 0
+	if len(match[3]) > 0 {
+		minute, err = strconv.Atoi(string(match[3]))
+		if err != nil || minute > 59 {
+			return time.Time{}, false
+		}
+	}
+	offset := hour * 3600
+	if hour < 0 {
+		offset -= minute * 60
+	} else {
+		offset += minute * 60
+	}
+	stamp := strings.ReplaceAll(string(match[1]), "T", " ")
+	parsed, err := time.ParseInLocation("2006-01-02 15:04:05", stamp, time.FixedZone("upstream", offset))
+	return parsed.UTC(), err == nil
+}
+
+func persistUpstreamModelCap(store *ledger.Store, account, realm, model, upstreamModel string, at, reset time.Time, bestEffort bool) error {
+	if store == nil || account == "" || model == "" || reset.IsZero() || !reset.After(at) || reset.After(at.Add(7*24*time.Hour)) {
+		return errors.New("invalid upstream model cap")
+	}
+	event := map[string]any{"at": float64(at.UnixMilli()) / 1000, "account": account, "model": model, "realm": realm, "reset": float64(reset.UnixMilli()) / 1000, "sample": 0}
+	if upstreamModel != "" && upstreamModel != model {
+		event["upstream_model"] = upstreamModel
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if bestEffort {
+		return store.AppendAuxiliaryBestEffort("limit-events.jsonl", raw)
+	}
+	return store.AppendAuxiliary("limit-events.jsonl", raw)
 }
 
 func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte) error) (out attemptResult) {
@@ -449,7 +565,10 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			g.deep.pool.ObserveHeaders(u.AccountUID, time.Since(started))
 		case http.StatusTooManyRequests:
 			if delay := upstreamRetryAfter(res.Header.Get("Retry-After"), time.Now()); delay > 0 {
-				logical := p.Model
+				logical := p.LogicalModel
+				if logical == "" {
+					logical = p.Model
+				}
 				if policy := g.deep.policy.Load(); policy != nil && p.EchoModel != "" {
 					requested := p.EchoModel
 					if mapped := policy.Aliases[strings.ToLower(requested)]; mapped != "" {
@@ -484,21 +603,38 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 					var envelope map[string]json.RawMessage
 					if json.Unmarshal(detail, &envelope) == nil && envelope != nil {
 						out.safeRetry = envelope["usage"] == nil && envelope["choices"] == nil && envelope["output"] == nil && envelope["content"] == nil && (envelope["message"] != nil || envelope["error"] != nil)
+					} else if res.StatusCode >= 500 && res.StatusCode <= 599 {
+						// Non-JSON 5xx (e.g. CDN/WAF HTML 502/503/504) with no completion payload
+						// is safe to fail over when nothing has been emitted to the client yet.
+						lower := bytes.ToLower(detail)
+						out.safeRetry = !bytes.Contains(lower, []byte(`"usage"`)) && !bytes.Contains(lower, []byte(`"choices"`)) && !bytes.Contains(lower, []byte(`"output"`))
 					}
 				}
 				stop.Stop()
+			} else if g.deep != nil && res.ContentLength == 0 && res.StatusCode >= 500 && res.StatusCode <= 599 {
+				out.safeRetry = true
 			}
-			if len(detail) <= 16384 {
+			if len(detail) <= 16384 && (strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") || bytes.HasPrefix(bytes.TrimSpace(detail), []byte("{"))) {
 				code = upstreamFailureCode(detail)
 				out.upstreamCode = code
 				if code == 6004 {
 					out.resetAt = parseRateLimitReset(detail)
 				}
 			}
+			if code == 6004 && res.StatusCode == http.StatusTooManyRequests && g.deep != nil {
+				if reset, ok := upstreamCapReset(detail); ok {
+					logicalModel := p.LogicalModel
+					if logicalModel == "" {
+						logicalModel = p.Model
+					}
+					g.deep.recordUpstreamModelCap(u.AccountUID, p.Realm, logicalModel, p.Model, started, reset)
+				}
+			}
 			out.kind = "unexpected_status"
 			if res.StatusCode >= 400 && res.StatusCode <= 599 {
 				out.kind = "http_error"
 				out.status = res.StatusCode
+				out.errCode = code
 			}
 			return out
 		}

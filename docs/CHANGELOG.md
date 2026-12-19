@@ -1,3 +1,27 @@
+## v2.8.1
+
+- **Go 原生内核账本结算轻量化**：新增 `strict_settlement` 开关（默认关闭），轻量模式下上游中途断流/未返回 usage 时不再全局锁死 503，而是记为 `go_usage_review` 供面板核对，仅返回 502；`?key=` 查询参数现在也可走原生路由；鉴权校验先于结算锁返回 401，免费模型不受结算锁阻断（且以实时目录价格为准）。
+- **新增 `GET /codex/models` 接口**：为 Codex 客户端提供独立模型清单。
+- **新增「当日到期积分硬优先」开关**：默认关闭；开启后存在今日到期积分包时按到期时间从早到晚集中消耗，保留冷却/并发/日限额保护。
+- **新增「出站提示词双向脱敏」**：Python 与 Go 双内核同步支持请求/响应脱敏与白名单放行。
+- **模型页新增批量连通性测试**：支持并发测试与中止。
+- **小浣熊（Raccoon）12 月更新对齐**：`hourly_limit` 默认改为 0（关闭）；`200009` 登录态失效与 `1000007` 余额不足业务码识别；每日积分校验跳过 `points <= 0` 并优先 `created_at`；Kimi-K3 采样参数预修正；内容审核业务码归类为 `content_blocked` 返回 400 不冷却账号；控制面认证携带 `X-Client-Device-ID` 且聊天路径严格剥离。
+- **华为云 CodeArts 12 月更新对齐**：移除已下线的福利种子模型（`deepseek-v4-flash-0731`、`deepseek-v4-pro-0813`）；补充参数错误识别并拒绝 `top_p <= 0`；CloudWAF 拦截不冷却/不轮换账号；Go 侧补齐模型名归一、9.5 MiB 图片前置拦截与 `max_tokens` 前置钳制。
+- **合入社区 PR #193/#192 与 Issue #190 改进（轻量兼容版）**：`/v1/messages` 支持顶层 `effort`（兼容 `thinking.type="adaptive"`）、放宽消息级 `cache_control` 与未知子键、支持空 `cch=;` 计费头清洗（大小写无关）；保留仅含 `arguments` 的旧版 `function_call` 续片（Go + Python）；WorkBuddy `429+6004` 模型上限冷却持久化至 SQLite `extra`（轻量模式 best-effort 不锁全局，支持旧 `limit-events.jsonl` 幂等迁移与尾换行补齐）；`403/11140` 整号冷却 12h、`401`/`dial_error`/`header_timeout`/无正文 5xx 支持未输出前切号；`unexpected_status` 不再入 `unresolved`；瞬态 `SQLITE_BUSY` 在 `ledger.writeLocked` 内短退避重试且不毒化 `storageFault`；SSE 顶层 `credit` 严格校验数值并独立判断 token usage 缺失。
+- **控制台与账号导入修复**：支持单账号 snake_case（Cockpit 格式）国内版导入（含 `auth_raw.domain`）；拆出独立「任务」列（14 列布局）、活动改用横排短标签、补齐内容最小列宽与表头居中并修复冻结列/隐藏列宽与排序索引；修复 `#gwReview` 按钮初始文案与纯待核对提示语义；隐藏列偏好键升版为 `wb.accounts.hiddenColumns.v2`。
+- **修复 `_scan_daily_usage` 旧状态字典缺少 `requests/ok_tokens/cached` 键导致的 `KeyError`**，并在 `release/portable.txt` 补齐 `wb_redact.py`。
+
+## v2.8.0
+
+- `#186` / `#187` **修复 Go 内核统一模型对外名被 API Key 模型准入误拒**：API Key 的 `models` 白名单同时匹配客户端请求的统一对外名与解析后的真实模型 ID，并补充请求列表 `unified_name` 标记。
+- `#180` **小浣熊每日积分改为只探测，停用错误的首登奖励签到路径**：保留已有 `daily_grant` 账单主判定（已验证对现有账号准确）；没有当天账单时读取 `setting_info.daily_point_claim`，`claimed` 作为补充确认、`claimable` 显示「待领取 / 需官方客户端人机验证」。不再从每日流程调用桌面/移动一次性 `login/points/grant`，也不伪造或代提交 `daily-claim`。定时日志、账号操作和设置开关改为「探测 / 待领取 / 未到账」，不再声称网关已代签到。
+- `#188` **修复 Go 内核小浣熊与 CodeArts 的 Codex 工具转换**：`/v1/responses` 携带 `namespace` / `custom` 工具时复用公共工具映射与返回事件转换，解决返回 400 的问题。
+- `#189` **Go 内核记录 WorkBuddy 6004 额度耗尽事件**：将有效重置时间（晚于当前且 ≤ 7 天）的 HTTP 429 `6004` 额度事件写入 `limit-events.jsonl`，与 Python 看板 `/usage/remaining` 兼容。
+- `#185` **修复 Go 内核 `[WARN] Go usage/policy update failed` 持续刷屏并补齐诊断信息**：修复 `UsageObserver.observe()` 中误引用未定义变量 `app` 导致 Go 结算事件回放抛 `NameError` 的问题（改为 `self.p.apply_credit_to_account`）；日志打印具体异常信息，`_admin()` 非 200 错误附带 HTTP 状态码与响应片段，Go `/policy` 拒绝时记录具体原因。
+- `#184` **放宽 Go 内核 `/v1/messages` 对 `speed` 与 `context_management.edits` 的校验**：支持 Claude Code CLI 2.1.332 发送的 `speed: "fast"` 及非空 `context_management.edits`（仅校验字段类型并避免透传上游），解决全量 400 问题。
+- `#183` **修复 Go 内核凭证刷新时约 1 秒的 `503 admission denied` 竞态并区分小时限额 429 文案**：当候选账号凭证文件刚被改写导致快照失效时，立即触发一次重载并在首轮 `AcquireLive` 短暂等待新 policy 发布（最长 1.5s）；全部候选账号仅因滚动 1 小时调用预算被拦截时返回 `hourly limit reached (retry after Xs)`。
+- `#179` **补齐小浣熊不可关闭思考模型的边界兜底与 `level_4` 映射**：目录中 `can_disable=false` 的模型（如 `sn-minimax-m4`、`sn-glm-5-4` 等 7 个）在收到 `off` / `none` / `thinking.type=disabled` 时自动回落至目录最低非关闭档（默认 `level_1`），含 `level_4` 与 `level_5` 的模型将 `high` 映射为 `level_4`、`max` 映射为 `level_5`（Python + Go 双内核同步）。
+
 ## v2.7.9
 
 - `#179` **小浣熊思考档位适配**：支持官方 `params.raccoon_thinking` 与通用 `reasoning_effort` → `raccoon_thinking_level`（`off`/`low`/`medium`/`high`），并在模型目录与 Go `/v1/models` 元数据中补充支持档位与默认档位，解决无法关闭或调节小浣熊深度思考的问题。
