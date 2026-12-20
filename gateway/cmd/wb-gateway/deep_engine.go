@@ -82,6 +82,7 @@ type deepEngine struct {
 	videos                deepVideoStore
 	store                 *ledger.Store
 	pool                  *dispatch.Pool
+	rescue                *contentRescueMemory
 	policy                atomic.Pointer[deepPolicy]
 	blocked               atomic.Bool
 	active                atomic.Int64
@@ -99,7 +100,7 @@ func openDeep(file, epoch string) (*deepEngine, error) {
 	if info, statErr := os.Stat(file); statErr == nil && info.IsDir() {
 		legacyDir = file
 	}
-	d := &deepEngine{store: db, pool: dispatch.New(), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl")}
+	d := &deepEngine{store: db, pool: dispatch.New(), rescue: newContentRescueMemory(rescueDefaultTTL, rescueDefaultMaxEntries), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl")}
 	if err := d.migrateLegacyLimitEvents(); err != nil {
 		db.Close()
 		return nil, errors.New("cannot migrate legacy gateway quota events")
@@ -121,6 +122,13 @@ func openDeep(file, epoch string) (*deepEngine, error) {
 	d.lastCooldown = states["pool"]
 	d.persistCooldown()
 	return d, nil
+}
+
+func (d *deepEngine) rescueCache() *contentRescueMemory {
+	if d == nil {
+		return nil
+	}
+	return d.rescue
 }
 
 type upstreamCapEvent struct {
@@ -1191,9 +1199,56 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			return sw.FlushError()
 		}
+		baseUpstreamBody := plan.Upstream.Body
+		rescueAllowed := chat && !provider && !p.ReplacePrompt
+		rescueKeyVal := ""
+		rescueStage := 0
+		rescueFromCache := false
+		ensureRescueKey := func() string {
+			if rescueKeyVal == "" {
+				rescueModel := plan.Model
+				if rescueModel == "" {
+					rescueModel = model
+				}
+				rescueKeyVal = rescueKeyFromBody(a.Realm, rescueModel, "passthrough", baseUpstreamBody)
+			}
+			return rescueKeyVal
+		}
+		if rescueAllowed && !d.rescueCache().isEmpty() {
+			if cached := d.rescueCache().get(ensureRescueKey(), time.Now()); cached > 0 {
+				if staged, stageErr := applyRescueStageJSON(baseUpstreamBody, cached); stageErr == nil {
+					plan.Upstream.Body = staged
+					rescueStage = cached
+					rescueFromCache = true
+				}
+			}
+		}
 		out := g.attempt(r.Context(), plan, emitFrame)
 		attempted = out.kind != "invalid_plan"
 		usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+		for rescueAllowed && out.kind == "http_error" && (status == 400 || status == 403) && out.channelRejected && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
+			if rescueFromCache {
+				d.rescueCache().invalidate(ensureRescueKey())
+				rescueFromCache = false
+				rescueStage = 0
+				plan.Upstream.Body = baseUpstreamBody
+			} else if rescueStage < rescueMaxStage {
+				rescueStage++
+				staged, stageErr := applyRescueStageJSON(baseUpstreamBody, rescueStage)
+				if stageErr != nil {
+					break
+				}
+				plan.Upstream.Body = staged
+			} else {
+				break
+			}
+			out = g.attempt(r.Context(), plan, emitFrame)
+			attempted = out.kind != "invalid_plan"
+			usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+		}
+		if rescueAllowed && out.kind == "" && rescueStage > 0 && !rescueFromCache {
+			d.rescueCache().remember(ensureRescueKey(), rescueStage, time.Now())
+		}
 		if chat && out.kind == "http_error" && status == 400 && out.errCode == 11133 && !paramInvalidRetried && written.status == 0 && len(usage) == 0 {
 			paramInvalidRetried = true
 			if paramInvalidRetryWait > 0 {

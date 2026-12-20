@@ -55,7 +55,12 @@ CONFLICT_RULES = {
     "docker-compose.yml": [],
     "docs/CHANGELOG.md": [],
     "backend/wb_proxy.py": [
-        ('"version": "{ver}",', '"version": "{ver}.0",'),
+        ('"version": "{ver}",',
+         '"version": "{ver}.0",\n'
+         '        # 运行信息里的两行：项目名与更新源。两者原先只存在于前端读取端，\n'
+         '        # 后端从不返回，页面只能画成 "-"。\n'
+         '        "project": "WorkBuddy2API-Hub",\n'
+         '        "update_repository": wb_updates.configured_repository(),'),
         ('server_version = "wb-proxy/{ver}"', 'server_version = "wb-proxy/{ver}.0"'),
     ],
     "backend/wb_updates.py": [
