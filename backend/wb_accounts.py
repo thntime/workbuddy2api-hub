@@ -6005,6 +6005,27 @@ class AccountPool(object):
         rotation = getattr(allowed, "rotation_order", None)
         if rotation is not None:
             by_uid = {a.uid: a for a in snapshot}
+            if getattr(self, "expiring_today_first", False):
+                now_ts = time.time()
+                today = []
+                seen = set()
+                for position, uid in enumerate(rotation):
+                    if uid in exclude or uid in seen:
+                        continue
+                    seen.add(uid)
+                    account = by_uid.get(uid)
+                    if account is None:
+                        continue
+                    exp_ts = account.soonest_today_expiring_ts(now=now_ts)
+                    if exp_ts is None:
+                        continue
+                    if not account.ready(model=model, skip_reserve=True):
+                        continue
+                    # 到期时刻优先；同一秒按轮播列表先后，而不是 uid。
+                    today.append((exp_ts, position, account))
+                if today:
+                    today.sort(key=lambda item: (item[0], item[1]))
+                    return today[0][2]
             for uid in rotation:
                 if uid in exclude:
                     continue

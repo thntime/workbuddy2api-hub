@@ -3,6 +3,7 @@
 
 Run with: python tests/_test_key_account_rotation.py
 """
+import datetime
 import json
 import os
 import sys
@@ -22,6 +23,26 @@ def _account(uid, realm="intl", **extra):
     data = {"uid": uid, "accessToken": "token-" + uid, "realm": realm}
     data.update(extra)
     return wb_accounts.Account(data)
+
+
+_CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
+_ROTATION_NOW = datetime.datetime(2026, 12, 21, 10, 0, tzinfo=_CN_TZ).timestamp()
+
+
+def _credit_blob(expires_at, now=_ROTATION_NOW, remain=10):
+    expiry = datetime.datetime.fromtimestamp(
+        expires_at, tz=_CN_TZ).strftime("%Y-%m-%dT%H:%M:%S+08:00")
+    return {
+        "remain": remain, "used": 0, "size": remain, "updated_at": now,
+        "packages": [{
+            "package_code": "p", "remain": remain, "expire_time": expiry,
+            "no_expiry": False, "is_expired": False, "status": 0,
+        }],
+    }
+
+
+def _empty_credit_blob(now=_ROTATION_NOW):
+    return {"remain": 0, "used": 0, "size": 0, "updated_at": now, "packages": []}
 
 
 class FakeRequest(object):
@@ -241,6 +262,123 @@ class KeyRotationTests(unittest.TestCase):
         row = P.runtime_settings_view()["api_keys"][0]
         self.assertEqual(row["account_mode"], "rotation")
         self.assertEqual(row["rotation_accounts"], ["uid-a", "uid-b"])
+
+
+class RotationTodayFirstTests(unittest.TestCase):
+    MODEL = "deepseek-v4.1-flash"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="rotation-today-")
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _pool(self, accounts, today_first):
+        S.set_expiring_today_first(self.dir, today_first)
+        pool = wb_accounts.AccountPool(self.dir, log=lambda _m: None)
+        for account in accounts:
+            pool.add(account)
+        pool.apply_expiring_window()
+        return pool
+
+    def _scope(self, order):
+        return S.key_allowed_accounts({
+            "account_mode": "rotation", "rotation_accounts": order,
+        })
+
+    @mock.patch("wb_accounts.time.time", return_value=_ROTATION_NOW)
+    def test_today_first_beats_list_order_on_pick_and_pick_for_session(self, _clock):
+        plain = _account("plain")
+        later = _account("later", credits=_credit_blob(_ROTATION_NOW + 8 * 3600))
+        soon = _account("soon", credits=_credit_blob(_ROTATION_NOW + 2 * 3600))
+        outside = _account("outside", credits=_credit_blob(_ROTATION_NOW + 1800))
+        order = ["plain", "later", "soon"]
+        pool = self._pool([plain, later, soon, outside], True)
+        scope = self._scope(order)
+        self.assertTrue(pool.expiring_today_first)
+
+        self.assertEqual(pool.pick(realm="intl", model=self.MODEL,
+                                   allowed=scope).uid, "soon")
+        self.assertEqual(pool.pick_for_session(
+            realm="intl", session_key="sid", model=self.MODEL,
+            allowed=scope).uid, "soon")
+
+    @mock.patch("wb_accounts.time.time", return_value=_ROTATION_NOW)
+    def test_switch_off_keeps_rotation_list_order(self, _clock):
+        plain = _account("plain")
+        today = _account("today", credits=_credit_blob(_ROTATION_NOW + 3600))
+        order = ["plain", "today"]
+        pool = self._pool([plain, today], False)
+        scope = self._scope(order)
+        self.assertFalse(pool.expiring_today_first)
+
+        self.assertEqual(pool.pick(realm="intl", model=self.MODEL,
+                                   allowed=scope).uid, "plain")
+        self.assertEqual(pool.pick_for_session(
+            realm="intl", session_key="sid", model=self.MODEL,
+            allowed=scope).uid, "plain")
+
+    @mock.patch("wb_accounts.time.time", return_value=_ROTATION_NOW)
+    def test_today_first_orders_by_expiry_then_position_and_falls_back_to_list(self, _clock):
+        first = _account("a-first")
+        late = _account("b-late", credits=_credit_blob(_ROTATION_NOW + 8 * 3600))
+        tied_z = _account("z-tied", credits=_credit_blob(_ROTATION_NOW + 3600))
+        tied_m = _account("m-tied", credits=_credit_blob(_ROTATION_NOW + 3600))
+        tomorrow = _account(
+            "e-tomorrow", credits=_credit_blob(_ROTATION_NOW + 14.5 * 3600))
+        order = ["a-first", "b-late", "z-tied", "m-tied", "e-tomorrow"]
+        pool = self._pool([first, late, tied_z, tied_m, tomorrow], True)
+        scope = self._scope(order)
+
+        def pick_session():
+            return pool.pick_for_session(
+                realm="intl", session_key="sticky-rotation", model=self.MODEL,
+                allowed=scope).uid
+
+        # 最早到期优先；同一秒按列表先后（z-tied 在 m-tied 前，不能按 uid 排）。
+        self.assertEqual(pick_session(), "z-tied")
+        tied_z.credits = _empty_credit_blob()
+        self.assertEqual(pick_session(), "m-tied")
+        tied_m.credits = _empty_credit_blob()
+        self.assertEqual(pick_session(), "b-late")
+        late.credits = _empty_credit_blob()
+        # 今日候选耗尽后回到列表第一个可用号，不落进粘滞、权重或临期窗口加权。
+        self.assertEqual(pick_session(), "a-first")
+        self.assertEqual(pool.pick(realm="intl", model=self.MODEL,
+                                   allowed=scope).uid, "a-first")
+
+    @mock.patch("wb_accounts.time.time", return_value=_ROTATION_NOW)
+    def test_today_first_skips_cooling_and_excluded_today_accounts(self, _clock):
+        plain = _account("plain")
+        cooled = _account("cooled", credits=_credit_blob(_ROTATION_NOW + 3600))
+        cooled.model_cooldowns[self.MODEL] = _ROTATION_NOW + 3600
+        excluded = _account("excluded", credits=_credit_blob(_ROTATION_NOW + 7200))
+        healthy = _account("healthy", credits=_credit_blob(_ROTATION_NOW + 5 * 3600))
+        order = ["plain", "cooled", "excluded", "healthy"]
+        pool = self._pool([plain, cooled, excluded, healthy], True)
+        scope = self._scope(order)
+
+        self.assertEqual(pool.pick(
+            realm="intl", model=self.MODEL, allowed=scope,
+            exclude={"excluded"}).uid, "healthy")
+        self.assertEqual(pool.pick(
+            realm="intl", model=self.MODEL, allowed=scope).uid, "excluded")
+
+    @mock.patch("wb_accounts.time.time", return_value=_ROTATION_NOW)
+    def test_today_first_only_bypasses_reserve_for_today_candidate(self, _clock):
+        plain = _account(
+            "plain", credits=_credit_blob(_ROTATION_NOW + 14.5 * 3600))
+        today = _account("today", credits=_credit_blob(_ROTATION_NOW + 3600))
+        order = ["plain", "today"]
+        pool = self._pool([plain, today], True)
+        plain.reserve_credits = 1000
+        today.reserve_credits = 1000
+        scope = self._scope(order)
+
+        self.assertEqual(pool.pick(realm="intl", allowed=scope).uid, "today")
+        today.credits = _empty_credit_blob()
+        self.assertIsNone(pool.pick(realm="intl", allowed=scope))
 
 
 if __name__ == "__main__":

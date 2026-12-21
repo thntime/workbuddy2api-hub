@@ -471,17 +471,23 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		p.sweep = now.Add(time.Minute)
 	}
 	// Ordered key rotation deliberately precedes session affinity, page
-	// rotation, priority and weights. It only skips accounts that are not
-	// ready for this request and never advances a cursor of its own.
+	// rotation, priority and weights. When expiring-today hard priority is on,
+	// eligible TodayFirst accounts in this same ordered scope go first by
+	// expiry (ties keep rotation position); otherwise the first ready account
+	// in the list wins. It only skips accounts that are not ready for this
+	// request and never advances a cursor of its own.
 	if rotation != nil {
 		byUID := make(map[string]*Account, len(accounts))
 		for i := range accounts {
 			byUID[accounts[i].UID] = &accounts[i]
 		}
 		var best *Account
+		var firstReady, bestToday *Account
+		var todayUntil int64
+		var todayPosition int
 		var wake time.Duration
 		eligible := false
-		for _, uid := range rotation {
+		for position, uid := range rotation {
 			a := byUID[uid]
 			if a == nil || a.Expires != 0 && a.Expires <= now.Unix() {
 				continue
@@ -510,9 +516,27 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 				}
 				continue
 			}
-			return a, 0, true
+			if a.Schedule.TodayFirst && a.Schedule.TodayUntil > now.Unix() {
+				if bestToday == nil || a.Schedule.TodayUntil < todayUntil ||
+					a.Schedule.TodayUntil == todayUntil && position < todayPosition {
+					bestToday, todayUntil, todayPosition = a, a.Schedule.TodayUntil, position
+				}
+				continue
+			}
+			if firstReady == nil {
+				firstReady = a
+			}
 		}
-		return best, wake, eligible
+		if !available {
+			return best, wake, eligible
+		}
+		if bestToday != nil {
+			return bestToday, 0, true
+		}
+		if firstReady != nil {
+			return firstReady, 0, true
+		}
+		return nil, wake, eligible
 	}
 	var warm []binding
 	if in.Session != "" {

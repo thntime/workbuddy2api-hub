@@ -3425,7 +3425,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '用量趋势': 'Usage trend',
     '实时积分扣减': 'Realtime credit deduction',
     '当日到期积分硬优先': 'Hard-prioritize credits expiring today',
-    '开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。默认关闭。': 'When enabled, active credit packages expiring before local midnight are drained earliest-expiry first (bypassing sticky affinity and reserve floor while preserving cooldown, concurrency, and daily limits). Falls back to normal routing when exhausted. Default off.',
+    '开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。轮播模式的 API Key 也生效，但只在其轮播名单内优先，今日候选耗尽或不可用时回到名单原顺序。默认关闭。': 'When enabled, active credit packages expiring today are drained earliest-expiry first (bypassing sticky affinity and the reserve floor while preserving cooldown, concurrency, and daily limits). Falls back to normal routing when the expiring-today pool is exhausted or unavailable. Also applies to rotation-mode API keys, prioritizing only accounts in their rotation list and returning to the original list order when no eligible expiring-today candidate remains. Default off.',
     '已开启当日到期积分硬优先': 'Enabled hard priority for credits expiring today',
     '已关闭当日到期积分硬优先': 'Disabled hard priority for credits expiring today',
     '出站提示词双向脱敏': 'Two-way outbound prompt redaction',
@@ -5838,7 +5838,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "用量趋势": "用量趨勢",
     "实时积分扣减": "即時積分扣減",
     "当日到期积分硬优先": "當日到期積分硬優先",
-    "开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。默认关闭。": "開啟後，存在今日到期的有效積分包時，按到期時間從早到晚集中消耗（略過會話黏滯與保留餘額門檻，保留冷卻/並發/日限額保護）；今日臨期池耗盡或不可用時自動回退正常路由。預設關閉。",
+    "开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。轮播模式的 API Key 也生效，但只在其轮播名单内优先，今日候选耗尽或不可用时回到名单原顺序。默认关闭。": "開啟後，存在今日到期的有效積分包時，按到期時間從早到晚集中消耗（略過會話黏滯與保留餘額門檻，保留冷卻/並發/日限額保護）；今日臨期池耗盡或不可用時自動回退正常路由。輪播模式的 API Key 也生效，但只在其輪播名單內優先，今日候選耗盡或不可用時回到名單原順序。預設關閉。",
     "已开启当日到期积分硬优先": "已開啟當日到期積分硬優先",
     "已关闭当日到期积分硬优先": "已關閉當日到期積分硬優先",
     "出站提示词双向脱敏": "出站提示詞雙向脫敏",
@@ -14366,7 +14366,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
                   <span class="tw-inline-note">当日到期积分硬优先</span>
                 </label>
                 <div class="tw-meta tw-mt-0.5">
-                  开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。默认关闭。
+                  开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。轮播模式的 API Key 也生效，但只在其轮播名单内优先，今日候选耗尽或不可用时回到名单原顺序。默认关闭。
                 </div>
                 <div class="tw-form-actions tw-mt-1.5">
                   <span class="tw-inline-note">积分数据刷新间隔（小时）</span>

@@ -1,3 +1,8 @@
+## v2.8.3.1
+
+- **轮播模式接入「当日到期积分硬优先」**：复用现有总开关（默认关）；开启且 API Key 为轮播模式时，只在 `rotation_accounts` 名单内先选今日到期最早的账号，同一秒到期按列表先后；今日候选耗尽或不可用时回到名单原顺序，开关关闭与普通白名单模式行为不变。Python 与 Go 网关同步，设置页说明同步补齐简中、英文与繁中。
+- 回归：Python 全量 395 passed / 0 failed / 0 skipped，轮播套件 14 tests OK、当日到期套件 67 tests OK；Go 四包 ok、顶层 389，新增调度与磁盘设置接线回归。未改生产配置，未动 CodeArts／小浣熊。
+
 ## v2.8.3.0
 
 - **修复总览页 `/?tab=overview` 请求列表 5 秒不自动刷新**：`recentRequestsVisible()` 改为按 `#recentRequestsSection` 实际所在页面容器（`#pageOverview` / `#pageGateway`）判定，同时兼容旧控制台布局，恢复第 1 页每 5 秒增量轮询，同时避免在无请求列表的 `/?tab=gateway` 模型目录页空跑轮询。
