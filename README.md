@@ -208,17 +208,6 @@ python -X utf8 tests/run_all.py
 
 ---
 
-### Unreleased
-
-- 使用 Go 托管面板时，可设置 `WB_GO_DISABLE_ON_11140=1`。WorkBuddy 返回 HTTP 403 且错误码为 11140 时，网关会立即停止本次请求，停用该账号的模型调用和自动任务。重启后仍然生效，确认限制解除后可在面板手动启用。默认关闭，沿用 12 小时冷却。其他 403 不会触发停用。
-- With the Go-managed panel, set `WB_GO_DISABLE_ON_11140=1` to stop the current request and disable both dispatch and scheduled tasks when WorkBuddy returns HTTP 403 with code 11140. The account stays disabled across restarts until you re-enable it in the panel. The default remains a 12-hour cooldown. Other 403 responses do not disable accounts.
-
-- 上游明确吊销会话时，账号页会提示重新登录，即使本地令牌尚未到期。国内版选择 CLI 或将其加入自动切换时会显示相关风险提示。详见 [#199](https://github.com/thntime/workbuddy2api-hub/issues/199)。
-- The dashboard now asks you to sign in again when the upstream explicitly revokes a session, even before local expiry. A notice appears when selecting CLI for a CN account or including it in automatic switching.
-
-- 新导航的外观菜单新增「黑白布局」，调整登录页、总览、账号工具栏和移动端排版。默认关闭，选择仅保存在当前浏览器。再次点击即可恢复原布局，切换时页面会重新加载。
-- The appearance menu in the new navigation now offers a **Monochrome layout** for sign-in, the overview, account tools and mobile screens. It is off by default and saved in this browser only. Toggle it again to restore the original layout. Switching reloads the page.
-
 ## 六、致谢与免责声明
 
 本项目在协议逆向、风控规避与工程化过程中参考并致谢以下开源项目（排名不分先后）：
