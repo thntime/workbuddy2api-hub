@@ -1,4 +1,4 @@
-## v2.8.3
+## v2.8.3.0
 
 - **修复总览页 `/?tab=overview` 请求列表 5 秒不自动刷新**：`recentRequestsVisible()` 改为按 `#recentRequestsSection` 实际所在页面容器（`#pageOverview` / `#pageGateway`）判定，同时兼容旧控制台布局，恢复第 1 页每 5 秒增量轮询，同时避免在无请求列表的 `/?tab=gateway` 模型目录页空跑轮询。
 - **合入 PR #201：区分上游会话吊销与本地登录过期（关联 #199）**：统一 Python 与 Go 对明确吊销证据（`refresh token revoked` / `externalRevocation`，排除 `false`/`0`、HTML、5xx 及单纯 `12153` / `invalid_grant`）的判定与脱敏摘要；修复 Go 刷新吊销后重启误恢复、在途旧成功回包覆盖吊销标记及积分明细切号竞态；账号页与积分明细明确提示「会话已吊销」，并在国内版选择 `CLI` 或加入自动切换时显示风险提示。
