@@ -3272,6 +3272,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '出口绑定': 'Exit binding',
     '出站身份：WB = WorkBuddy 独立桌面客户端（默认），VSC = 官方 VSCode 插件，CLI = 官方 CodeBuddy CLI；三者对应不同的出站指纹与配额通道。': 'Outbound identity: WB = WorkBuddy standalone desktop client (default), VSC = official VSCode extension, CLI = official CodeBuddy CLI; the three use different outbound fingerprints and quota channels.',
     '出站身份：默认 WorkBuddy 桌面端 (WB) / 官方 VSCode 插件 (VSC) / 官方 CodeBuddy CLI (CLI)': 'Outbound identity: default WorkBuddy desktop (WB) / official VSCode extension (VSC) / official CodeBuddy CLI (CLI)',
+    '有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。': 'A user reported that the upstream service revoked a session while they were using CLI with a mainland China account. It is unclear whether CLI was the cause.',
+    '不同身分对应不同的出站指纹、端点和配额通道。': 'Each identity has a different outbound fingerprint, endpoint and quota channel.',
     '出站身份：': 'Outbound identity:',
     '分配代理出口给未绑定账号': 'Assign proxy exits to unbound accounts',
     '一键分配代理': 'Assign proxy exits',
@@ -3323,6 +3325,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）': 'Refetch the model catalog of the current view from the upstream API (bypassing cache; limited to one refresh per version every 30s)',
     '刷新凭证': 'Refresh token',
     '凭证失效': 'Token expired',
+    '会话已吊销': 'Session revoked',
+    '上游已吊销此会话，请重新授权。': 'The provider revoked this session. Sign in again to reauthorize.',
+    '凭证续期失败（invalid_grant），请重新授权。': 'Token refresh failed (invalid_grant). Sign in again to reauthorize.',
+    '不可续期': 'Non-renewable',
     '重新登录': 'Sign in again',
     '重新登录该账号': 'Sign in again for this account',
     '登录凭证已失效': 'Login token expired',
@@ -5988,6 +5994,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "11140 · 账号封禁": "11140 · 帳號封禁",
     "6004 · 额度撞线": "6004 · 額度撞線",
     "401 · 凭证失效": "401 · 憑證失效",
+    "会话已吊销": "工作階段已撤銷",
+    "上游已吊销此会话，请重新授权。": "上游已撤銷此工作階段，請重新授權。",
+    "凭证续期失败（invalid_grant），请重新授权。": "憑證續期失敗（invalid_grant），請重新授權。",
+    "不可续期": "不可續期",
     "429 · 限流": "429 · 限流",
     "全选筛选结果": "全選篩選結果",
     "删除已选": "刪除已選",
@@ -6184,6 +6194,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "出口绑定": "出口繫結",
     "出站身份：WB = WorkBuddy 独立桌面客户端（默认），VSC = 官方 VSCode 插件，CLI = 官方 CodeBuddy CLI；三者对应不同的出站指纹与配额通道。": "出站身份：WB = WorkBuddy 獨立桌面客戶端（預設），VSC = 官方 VSCode 外掛，CLI = 官方 CodeBuddy CLI；三者對應不同的出站指紋與配額通道。",
     "出站身份：默认 WorkBuddy 桌面端 (WB) / 官方 VSCode 插件 (VSC) / 官方 CodeBuddy CLI (CLI)": "出站身份：預設 WorkBuddy 桌面端 (WB) / 官方 VSCode 外掛 (VSC) / 官方 CodeBuddy CLI (CLI)",
+    "有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。": "有使用者反映，國內版帳號使用 CLI 時，上游撤銷了登入授權。尚未確認是否與 CLI 有關。",
     "出站身份：": "出站身份：",
     "分配代理出口给未绑定账号": "分配代理出口給未繫結帳號",
     "一键分配代理": "一鍵分配代理",
@@ -14677,6 +14688,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <div class="tw-warn-help">
               注意：切换后的身份会被保存，重启后继续沿用，不会自动回到 WB。
             </div>
+            <div class="tw-warn-help">有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。</div>
           </div>
           <div class="tw-form-actions">
             <label class="tw-check-row">
@@ -22631,6 +22643,12 @@ function creditGuardBadge(a){
   }
 }
 
+const SESSION_REVOKED_HINT = '上游已吊销此会话，请重新授权。';
+function hasConfirmedRevocation(a){
+  // 旧版 refreshRevoked 也包含未说明原因的 invalid_grant。
+  return !!a && !a.apiKey && a.refreshRevocationConfirmed === true;
+}
+
 function accountRow(a){
   // 移动端卡片视图：档位列与状态列隐藏，版本/档位徽章改在账号名右侧同行显示（见 ≤640px 块），
   // 桌面已在页面顶部切好国际版/国内版，不在每行重复显示区域徽章。
@@ -22645,13 +22663,17 @@ function accountRow(a){
   const nameAttr = esc(String(a.nickname || '').replace(/["'\\<>]/g, ''));
   const usage = USAGE_BY_ACCOUNT[a.uid] || {};
   const todayUsage = (typeof USAGE_TODAY_BY_ACCOUNT === 'object' && USAGE_TODAY_BY_ACCOUNT && USAGE_TODAY_BY_ACCOUNT[a.uid]) || {};
-  const isTokenBad = !!(a.tokenExpired || a.expiresIn === 'expired');
+  const revoked = hasConfirmedRevocation(a);
+  const refreshHint = revoked ? SESSION_REVOKED_HINT
+    : !a.apiKey && a.refreshRevoked ? '凭证续期失败（invalid_grant），请重新授权。' : '';
+  const isTokenBad = revoked || !!(a.tokenExpired || a.expiresIn === 'expired');
   const guardBadge = creditGuardBadge(a);
   const held = Number(a.creditHeld);
   const state = a.accountBanned
               ? '<span class="badge bad" title="上游已封禁该账号（403 / code 11140），已停止派发与自动任务。官方申诉解封后请在面板手动启用；不会自动恢复。">账号封禁</span>'
               : !a.enabled
               ? '<span class="badge off"' + (a.tasksEnabled ? ' title="不接 API 流量，但仍参与签到 / 任务"' : '') + '>已停用</span>'
+              : revoked ? '<span class="badge bad" title="' + SESSION_REVOKED_HINT + '">会话已吊销</span>'
               : isTokenBad ? '<span class="badge bad" title="登录凭证已失效（上游返回 401 或已过期），请重新登录">凭证失效</span>'
               : a.reserveBlocked ? '<span class="badge warn">保留积分</span>'
               : a.dailyLimitBlocked ? '<span class="badge warn" title="今日已用 ' + fmt(a.dailyTokensToday || 0) + ' / ' + fmt(a.dailyTokenLimit || 0) + ' token，暂停接单（本地 0 点恢复）">日限额</span>'
@@ -22681,7 +22703,11 @@ function accountRow(a){
   let err = '';
   // 模型级 429（6004）由 coolRow 画「撞线 / 恢复」；lastError 只是那次的
   // 历史记录，冷却到期后也不能把旧记录再画成账号级错误（#454）。
-  if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)') {
+  // 旧版错误摘要可能把 invalid_grant 直接写成吊销。授权诊断只展示固定文案。
+  if (revoked || (refreshHint && /invalid_grant/i.test((a.lastError || '') + ' ' + errFull))) {
+    err = '<div class="acct-err" data-tip="' + refreshHint + '">'
+        + '<span class="err-label">' + refreshHint + '</span></div>';
+  } else if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)') {
     const httpM = String(a.lastError).match(/HTTP\s+(\d{3})/);
     const codeM = String(errFull).match(/"code"\s*:\s*(\d+)/);
     const label = codeM && codeM[1] === '11140'
@@ -22740,9 +22766,7 @@ function accountRow(a){
   // 所以同一份内容在 .acct-meta 里还留了一个只对窄屏可见的副本（见 acct-exp-meta）。
   let nonRenewableBadge = '';
   if(a.nonRenewable && !a.apiKey){
-    const nrTip = a.refreshRevoked
-      ? 'refresh token 已被吊销 (invalid_grant)，常见原因：多端或官方客户端并发刷新；当前 Access Token 到期或 401 后需重新扫码登录'
-      : '缺少 refresh token，Access Token 到期后无法自动续期，请重新登录';
+    const nrTip = refreshHint || '缺少 refresh token，Access Token 到期后无法自动续期，请重新登录';
     nonRenewableBadge = '<span class="badge mini warn" style="margin-left:4px" title="' + esc(nrTip) + '">不可续期</span>';
   }
   const expBlock = '<div class="acct-exp acct-exp-inline" title="凭证到期：' + esc(expRaw) + (a.domain ? ' · 签发主机：' + esc(a.domain) : '') + '">到期：' + esc(expShort) + nonRenewableBadge + '</div>';
@@ -22979,7 +23003,7 @@ function isAcctActive(a){
 
 // 纯展示筛选：账号池、禁用汇总和批量操作的输入仍使用 accountsInView()。
 function accountIsHealthy(a){
-  return !!isAcctActive(a) && !a.accountBanned && !(a.tokenExpired || a.expiresIn === 'expired')
+  return !!isAcctActive(a) && !a.accountBanned && !hasConfirmedRevocation(a) && !(a.tokenExpired || a.expiresIn === 'expired')
     && !a.inCooldown && !a.breakerFor && !a.degradeFor;
 }
 const ACCOUNT_FILTERS = {query: '', status: '', group: '', errorCode: ''};
@@ -23003,7 +23027,7 @@ function accountMatchesFilters(a){
   if(ACCOUNT_FILTERS.errorCode && accountErrorCode(a) !== ACCOUNT_FILTERS.errorCode) return false;
   if(ACCOUNT_FILTERS.status === 'disabled') return !a.enabled || !!a.accountBanned;
   if(ACCOUNT_FILTERS.status === 'non_renewable'){
-    return !!(a.nonRenewable || a.refreshRevoked || a.tokenExpired || a.expiresIn === 'expired');
+    return !!(a.nonRenewable || a.refreshRevoked || hasConfirmedRevocation(a) || a.tokenExpired || a.expiresIn === 'expired');
   }
   const attention = !accountIsHealthy(a);
   if(ACCOUNT_FILTERS.status === 'healthy') return !attention;
@@ -24169,6 +24193,10 @@ async function editAccountDisabledModels(uid){
   };
   document.body.appendChild(mask);
 }
+function confirmProductChange(message, isCnCli){
+  if(isCnCli) message += '\n\n有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。';
+  return typeof wbConfirm === 'function' ? wbConfirm(message) : confirm(message);
+}
 async function setAccountProduct(uid, prod, btn){
   const names = {
     'workbuddy': 'WorkBuddy 独立桌面客户端 (WB)',
@@ -24176,7 +24204,8 @@ async function setAccountProduct(uid, prod, btn){
     'cli': '官方 CodeBuddy CLI (CLI)'
   };
   const label = names[prod] || prod;
-  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('将该账号的出站身份切换为 ' + label + '？\n\n不同身分对应不同的出站指纹、端点和配额通道。') : confirm('将该账号的出站身份切换为 ' + label + '？\n\n不同身分对应不同的出站指纹、端点和配额通道。')))) return;
+  const isCnCli = prod === 'cli' && (window.ACCOUNTS || []).some(a => a.realm === 'cn' && String(a.uid) === String(uid));
+  if(!(await confirmProductChange('将该账号的出站身份切换为 ' + label + '？\n\n不同身分对应不同的出站指纹、端点和配额通道。', isCnCli))) return;
   if(btn){ btn.disabled = true; }
   try {
     const r = await postJSON('/accounts/product', {uid: uid, product: prod});
@@ -24222,7 +24251,8 @@ async function cycleAllProducts(btn){
   const target = scope.selected
     ? ('勾选的 ' + list.length + ' 个账号')
     : ('当前筛选的 ' + list.length + ' 个账号');
-  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('将把' + target + '的出站身份切换为 ' + label + '？') : confirm('将把' + target + '的出站身份切换为 ' + label + '？')))) return;
+  const isCnCli = next === 'cli' && list.some(a => a.realm === 'cn');
+  if(!(await confirmProductChange('将把' + target + '的出站身份切换为 ' + label + '？', isCnCli))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON('/accounts/product', {product: next, uids: list.map(a => a.uid)});
@@ -24949,6 +24979,7 @@ async function scanDesktop(btn){
 
 /* --------------------------- credits detail modal --------------------------- */
 let CURRENT_CREDIT_DETAIL_UID = null;
+let creditDetailRequest = 0;
 let CURRENT_CREDITS_DATA = null;
 let CURRENT_PKG_FILTER = 'active';
 let CURRENT_PKG_SEARCH = '';
@@ -25007,6 +25038,9 @@ async function openCreditsDetail(uid, forceRefresh = false){
   const cachedPkgs = (acct && acct.credits && Array.isArray(acct.credits.packages)) ? acct.credits.packages : [];
   const hasExpiryData = cachedPkgs.length > 0 && cachedPkgs.some(p => p.cycle_end_time || p.cycleEndTime || p.CycleEndTime || p.expired_time || p.ExpiredTime);
   if(!forceRefresh && hasExpiryData){
+    ++creditDetailRequest;
+    const btn = document.getElementById("btnRefreshCreditsDetail");
+    if(btn){ btn.disabled = false; btn.textContent = "刷新明细"; }
     CURRENT_CREDITS_DATA = acct.credits;
     renderCreditsDetail(acct.credits, acct);
     return;
@@ -25016,7 +25050,11 @@ async function openCreditsDetail(uid, forceRefresh = false){
 }
 
 async function reloadCreditsDetail(btn){
-  if(!CURRENT_CREDIT_DETAIL_UID) return;
+  const uid = CURRENT_CREDIT_DETAIL_UID;
+  if(!uid) return;
+  const request = ++creditDetailRequest;
+  // A late response must never mark a different account as revoked.
+  const isCurrent = () => request === creditDetailRequest && uid === CURRENT_CREDIT_DETAIL_UID;
   const btnEl = btn || document.getElementById("btnRefreshCreditsDetail");
   if(btnEl){ btnEl.disabled = true; btnEl.textContent = "刷新中..."; }
   const loadingEl = document.getElementById("creditsModalLoading");
@@ -25026,11 +25064,12 @@ async function reloadCreditsDetail(btn){
   if(errorEl) errorEl.style.display = "none";
 
   try {
-    const res = await postJSON("/accounts/credits/detail", { uid: CURRENT_CREDIT_DETAIL_UID, refresh: true });
+    const res = await postJSON("/accounts/credits/detail", { uid, refresh: true });
+    if(!isCurrent()) return;
+    const acct = (window.ACCOUNTS || []).find(a => a.uid === uid);
     if(res && res.ok && res.credits){
       CURRENT_CREDITS_DATA = res.credits;
       // 同步更新全局 window.ACCOUNTS 中的 credits
-      const acct = (window.ACCOUNTS || []).find(a => a.uid === CURRENT_CREDIT_DETAIL_UID);
       if(acct){
         acct.credits = res.credits;
         acct.tokenExpired = false;
@@ -25041,30 +25080,32 @@ async function reloadCreditsDetail(btn){
       renderCreditsDetail(res.credits, acct);
     } else {
       const errMsg = (res && res.error) || "请确认后端代理服务已重启以加载新代码";
-      const isAuthErr = errMsg.includes("401") || errMsg.includes("登录") || errMsg.includes("过期")
+      const justRevoked = hasConfirmedRevocation(res);
+      const isAuthErr = justRevoked || errMsg.includes("401") || errMsg.includes("登录") || errMsg.includes("过期")
         || errMsg.includes("Unauthorized") || errMsg.includes("Authorization")
         || errMsg.toLowerCase().includes("token") || !!(res && res.need_relogin);
+      const revoked = justRevoked || (isAuthErr && hasConfirmedRevocation(acct));
+      const detail = revoked ? SESSION_REVOKED_HINT : errMsg;
       if(contentEl) contentEl.style.display = "none";
       if(errorEl){
         errorEl.style.display = "block";
         const titleEl = document.getElementById("creditsModalErrorTitle");
         const msgEl = document.getElementById("creditsModalErrorMsg");
         const btnRelogin = document.getElementById("btnCreditsRelogin");
-        if(titleEl) titleEl.textContent = isAuthErr ? "登录凭证已失效" : "拉取积分明细失败";
-        if(msgEl) msgEl.textContent = errMsg;
+        if(titleEl) titleEl.textContent = revoked ? "会话已吊销" : isAuthErr ? "登录凭证已失效" : "拉取积分明细失败";
+        if(msgEl) msgEl.textContent = detail;
         if(btnRelogin) btnRelogin.style.display = isAuthErr ? "inline-block" : "none";
       }
-      if(isAuthErr){
-        const acct = (window.ACCOUNTS || []).find(a => a.uid === CURRENT_CREDIT_DETAIL_UID);
-        if(acct){
-          acct.tokenExpired = true;
-          acct.lastError = errMsg;
-          renderAccounts();
-        }
+      if(isAuthErr && acct){
+        if (justRevoked) acct.refreshRevocationConfirmed = true;
+        acct.tokenExpired = true;
+        acct.lastError = detail;
+        renderAccounts();
       }
-      toast(isAuthErr ? "登录已过期，请重新登录" : ("拉取积分明细失败: " + errMsg), "bad");
+      toast(revoked ? SESSION_REVOKED_HINT : isAuthErr ? "登录已过期，请重新登录" : ("拉取积分明细失败: " + errMsg), "bad");
     }
   } catch(e) {
+    if(!isCurrent()) return;
     if(contentEl) contentEl.style.display = "none";
     if(errorEl){
       errorEl.style.display = "block";
@@ -25077,8 +25118,10 @@ async function reloadCreditsDetail(btn){
     }
     toast("网络异常: " + e.message, "bad");
   } finally {
-    if(loadingEl) loadingEl.style.display = "none";
-    if(btnEl){ btnEl.disabled = false; btnEl.textContent = "刷新明细"; }
+    if(isCurrent()){
+      if(loadingEl) loadingEl.style.display = "none";
+      if(btnEl){ btnEl.disabled = false; btnEl.textContent = "刷新明细"; }
+    }
   }
 }
 
@@ -25825,9 +25868,13 @@ function refreshAllCostViews(){
 }
 function recentRequestsVisible(){
   if(document.documentElement.getAttribute('data-console-layout') === 'on'){
-    return currentMainTab === 'gateway' && CONSOLE_VIEW === 'requests';
+    return currentMainTab === 'overview' || (currentMainTab === 'gateway' && CONSOLE_VIEW === 'requests');
   }
-  return currentMainTab === 'gateway';
+  const section = document.getElementById('recentRequestsSection');
+  const host = section && typeof section.closest === 'function' ? section.closest('.main-page') : null;
+  if(host && host.id === 'pageOverview') return currentMainTab === 'overview';
+  if(host && host.id === 'pageGateway') return currentMainTab === 'gateway';
+  return currentMainTab === 'overview' || currentMainTab === 'gateway';
 }
 async function refreshInner(gen, polled){
   let usage, recent, perf;
@@ -30180,7 +30227,7 @@ async function loadWebGatewayAccounts(selected){
       cb.checked = allow ? allow.indexOf(a.uid) >= 0 : true;
       cb.style.cssText = 'width:14px;height:14px';
       const realm = a.realm === 'cn' ? '国内' : '国际';
-      const state = a.tokenExpired ? ' · token 过期' : (a.enabled ? '' : ' · 已停用');
+      const state = hasConfirmedRevocation(a) ? ' · 会话已吊销' : a.tokenExpired ? ' · token 过期' : (a.enabled ? '' : ' · 已停用');
       const text = document.createElement('span');
       text.textContent = (a.nickname || a.uid || '?') + ' · ' + realm + state;
       label.appendChild(cb);
@@ -41066,6 +41113,7 @@ function groupLogAlerts(entries){
           <button type="button" class="a2-seg-btn" data-a2-edit-prod="vscode" onclick="a2EditSetProduct('vscode')">VSC 插件</button>
           <button type="button" class="a2-seg-btn" data-a2-edit-prod="cli" onclick="a2EditSetProduct('cli')">CLI</button>
         </div>
+        <div id="a2EditCliWarning" style="color:var(--warn)" hidden>有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。</div>
       </div>
       <div class="a2-edit-field is-full" id="a2EditTasksRow">
         <label class="a2-edit-check">
@@ -41938,6 +41986,8 @@ function quickMatches(items, query){
       slotSel.value = curSlot;
     }
     a2EditSetProduct(acct.product || 'workbuddy');
+    var cliWarning = document.getElementById('a2EditCliWarning');
+    if(cliWarning) cliWarning.hidden = acct.realm !== 'cn';
     var tasksRow = document.getElementById('a2EditTasksRow');
     var tasksBox = document.getElementById('a2EditTasksEnabled');
     if(tasksRow) tasksRow.hidden = !!acct.apiKey;

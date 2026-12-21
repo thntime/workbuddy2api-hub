@@ -652,9 +652,8 @@ class Scheduler:
             if run_keepalive and not getattr(acc, "is_api_key", False):
                 no_rt = hasattr(acc, "refresh_token") and not getattr(acc, "refresh_token", "")
                 if getattr(acc, "refresh_revoked", False) or no_rt:
-                    why_nr = ("refresh token 已吊销"
-                              if getattr(acc, "refresh_revoked", False)
-                              else "缺少 refresh token")
+                    why_nr = ("上游已吊销会话" if getattr(acc, "refresh_revocation_confirmed", False)
+                              else "缺少 refresh token" if no_rt else "刷新凭据失效")
                     self.log(f"跳过账号 [{uid8}] 保活：不可续期（{why_nr}），请重新登录")
                 else:
                     exp = acc.expires_at or 0
