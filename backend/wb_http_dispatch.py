@@ -133,6 +133,8 @@ class GatewayDispatch:
             return self._get_raccoon_accounts_export(query)
         if path == "/raccoon/desktop/scan":
             return self._get_raccoon_desktop_scan()
+        if path in ("/quwork/overview", "/quwork/accounts"):
+            return self._handle_quwork(path, {})
         if path == "/v1/balance-summary":
             return self._get_v1_balance_summary()
         if path in ("/v1/models", "/models"):
@@ -530,6 +532,7 @@ class GatewayDispatch:
             or path.startswith("/logs")
             or path.startswith("/codearts")
             or path.startswith("/raccoon")
+            or path.startswith("/quwork")
         )
         # 媒体路由（生图 / 改图 / 生视频）与 chat 并列：同一个 API Key 门，但不占
         # chat 的并发槽，也不进 chat 的模型别名与 body 改写。不在这行放行，它们

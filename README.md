@@ -41,10 +41,10 @@ ProxyLane：原生静态 ISP 和动态住宅代理，支持 HTTP 和 SOCKS5，�
 
 ## 核心特性
 
-- **四出口统一接口**：聚合 WorkBuddy（国际版 / 国内版）、CodeArts 与小浣熊（Raccoon），提供标准 OpenAI Chat / Responses（及可选 Anthropic Messages）接口，适配 Codex、Claude Code、NextChat 等客户端。
+- **五出口统一接口**：聚合 WorkBuddy（国际版 / 国内版）、CodeArts、小浣熊（Raccoon）与 QuWork（网页版登录态，默认关闭），提供标准 OpenAI Chat / Responses（及可选 Anthropic Messages）接口，适配 Codex、Claude Code、NextChat 等客户端。
 - **开箱即用与多端部署**：提供 Windows 便携版、Docker / NAS（群晖 / 飞牛 / 绿联）一键部署与源码运行，内置 Python / Go 双内核可随时切换。
 - **多账号池与出口隔离**：支持浏览器 OAuth 导入、每账号独立 HTTP/SOCKS5 代理槽、设备指纹隔离、配额轮转与自动故障转移。
-- **自动化福利与签到**：内置国内版成长任务与运营福利、国际版每日签到、CodeArts 自动签到；需真人操作的手机端/关注/公益任务只提示、不伪造。
+- **自动化福利与签到**：内置国内版成长任务与运营福利、国际版每日签到、CodeArts 自动签到与 QuWork 每日签到；需真人操作的手机端/关注/公益任务只提示、不伪造。
 - **可视化看板与 Key 分发**：实时请求与积分透视、多 API Key 权限分发（出口/模型/账号白名单）与额度护栏。
 - **一键工作台启动**：Windows 下 `start-workbuddy-all.bat` 会先通过 `--probe-only` 探测已有健康实例，未运行时再拉起网关并打开工作台，避免重复启动。
 
@@ -148,6 +148,8 @@ docker compose logs --tail=50 wb-proxy
 - **WorkBuddy（国际版 / 国内版）**：看板点「+ 添加账号 (OAuth)」浏览器登录入库，支持按账号绑定独立代理槽（HTTP / SOCKS5）。
 - **CodeArts / 小浣熊（Raccoon）**：在「设置 → 接入」开启开关后切到对应顶部视图导入；CodeArts 按 `/v1/models?realm=codearts` 返回的精确 ID 调用；小浣熊支持浏览器 OAuth、`auth.json` 扫描导入、Chat/Responses/Messages 对话及 `raccoon-image-gen` 生图/改图。
 - **多 API Key 权限**：在「设置 → API Key」可限制单个 Key 允许访问的出口、模型通配符（如 `deepseek*`）、指定账号及日/累计/并发上限。
+- **QuWork（第五出口，`realm=quwork`，默认关闭）**：在「设置 → QuWork 接入」打开「启用 QuWork 出口」并保存，然后切到顶部 QuWork 视图。用浏览器登录 [quwork.cn/chat](https://quwork.cn/chat)，把 localStorage 里 `quwork-chat-auth` 的整段 JSON 粘进「QuWork 账号」下方的输入框，点「导入账号」即可（不要用桌面客户端）。出口用网页登录态换取/自动续期模型 key，目录固定为 12 个模型（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5.3-flash`、`glm-5.2`、`kimi-k2.7-code`、`kimi-k3`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`MiniMax-M2.5`、`Doubao-Seed-2.0-Code`），支持 Chat / Responses / Messages 与思考档位。积分取 `points_entitlement.total_points`，每次请求的积分由余额差回填，每日签到按 `next_refresh_at` 自动领取。仅文本/视觉对话，不含生图、视频、TTS、embedding。
+  - 验证：`curl -H "Authorization: Bearer <你的Key>" "http://127.0.0.1:8788/v1/models?realm=quwork"` 应返回 12 个模型；再向 `/v1/chat/completions` 用 `model: deepseek-flash` 发一条短消息，流式与非流式各试一次；余额和签到可在 QuWork 视图里点「刷新积分」「签到」核对。
 
 ### 2. 客户端连接
 
@@ -203,7 +205,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 395 个套件：299 个 Python + 96 个 JS（`node` 须在 `PATH` 上）。
+- 399 个套件：302 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---

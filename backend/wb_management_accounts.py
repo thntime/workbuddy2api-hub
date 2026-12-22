@@ -26,6 +26,8 @@ def accounts(app, handler, path, payload):
         return handler._handle_codearts(path, payload)
     if path.startswith("/raccoon"):
         return handler._handle_raccoon(path, payload)
+    if path.startswith("/quwork"):
+        return handler._handle_quwork(path, payload)
     if path == "/realm":
         # 默认出口切换不依赖账号池：池子不可用时仍然要能把出口改回来。
         return handler._route_realm(payload)
@@ -191,8 +193,8 @@ def realm(app, handler, payload):
                                 "panel session, not an API key",
                            "invalid_request_error")
     new_realm = payload.get("realm")
-    if new_realm not in ("intl", "cn", "codearts", "raccoon"):
-        return handler._error(400, "realm must be intl, cn, codearts or raccoon",
+    if new_realm not in ("intl", "cn", "codearts", "raccoon", "quwork"):
+        return handler._error(400, "realm must be intl, cn, codearts, raccoon or quwork",
                            "invalid_request_error")
     if new_realm == "codearts" and not app._realm_selectable("codearts"):
         return handler._error(
@@ -201,6 +203,10 @@ def realm(app, handler, payload):
     if new_realm == "raccoon" and not app._realm_selectable("raccoon"):
         return handler._error(
             400, "raccoon realm is not configured; enable it in settings first",
+            "invalid_request_error")
+    if new_realm == "quwork" and not app._realm_selectable("quwork"):
+        return handler._error(
+            400, "quwork realm is not configured; enable it in settings first",
             "invalid_request_error")
     app.save_persisted_realm(new_realm)
     return handler._json(200, {"ok": True, "current": app.CURRENT_REALM, "persisted": True})

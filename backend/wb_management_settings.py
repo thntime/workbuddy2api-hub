@@ -14,6 +14,7 @@ import wb_identity
 import wb_ledger
 import wb_pool_scope
 import wb_raccoon
+import wb_quwork
 import wb_settings
 import wb_update_request
 import wb_upstream_pool
@@ -81,6 +82,7 @@ def panel_options(app):
         "identity_version_defaults": wb_identity.default_versions(),
         "codearts": wb_codearts.masked_config(app.ACCOUNTS_DIR),
         "raccoon": wb_raccoon.masked_config(app.ACCOUNTS_DIR),
+        "quwork": wb_quwork.masked_config(app.ACCOUNTS_DIR),
         "daily_activity": wb_settings.daily_activity_enabled(app.ACCOUNTS_DIR),
         "intl_checkin": wb_settings.intl_checkin_enabled(app.ACCOUNTS_DIR),
         "daily_chat_web": wb_settings.daily_chat_web(app.ACCOUNTS_DIR),
@@ -1232,6 +1234,19 @@ def _upstreams_and_media(app, handler, payload, reply):
         if app.reconcile_raccoon_realm():
             reply["warning"] = ("小浣熊出口已停用，默认出口已切回国际版；"
                                 "绑定小浣熊的 Key 需要改绑后才能继续使用。")
+    if "quwork" in payload:
+        raw = payload.get("quwork")
+        if not isinstance(raw, dict):
+            return handler._error(400, "quwork must be an object",
+                                  "invalid_request_error")
+        try:
+            wb_quwork.save_config(app.ACCOUNTS_DIR, raw)
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
+        reply["quwork"] = wb_quwork.masked_config(app.ACCOUNTS_DIR)
+        if app.reconcile_quwork_realm():
+            reply["warning"] = ("QuWork 出口已停用，默认出口已切回国际版；"
+                                "绑定 QuWork 的 Key 需要改绑后才能继续使用。")
     if "model_fallback" in payload:
         raw = payload.get("model_fallback")
         try:

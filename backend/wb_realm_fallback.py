@@ -17,7 +17,7 @@ from wb_gateway_runtime import gateway_module, resolve_accounts_dir as _accounts
 
 MAX_CHAIN_ENTRIES = 12
 MAX_CHAIN_LEN = 200
-_REALMS = ("intl", "cn", "codearts", "raccoon")
+_REALMS = ("intl", "cn", "codearts", "raccoon", "quwork")
 _SUFFIX_RE = re.compile(r"-\d{3,5}$")
 _lock = threading.Lock()
 _cache = {"key": None, "value": {}, "at": 0.0}
@@ -162,6 +162,22 @@ def serves(realm, model, allowed=None, allow_unknown=False):
                 (allowed is None or account.uid in allowed)
                 and account.healthy()
                 and (allow_unknown or account.models)
+                and account.has_model(model) and account.model_usable(model)
+                for account in accounts)
+        except Exception:
+            return False
+    if realm == "quwork":
+        quwork = proxy.wb_quwork
+        try:
+            config = quwork.load_config(proxy.ACCOUNTS_DIR)
+            if not quwork.configured_config(config):
+                return False
+            pool = quwork.pool_for(config["accounts_dir"], trigger_auto=False)
+            with pool._lock:
+                accounts = list(pool.accounts)
+            return any(
+                (allowed is None or account.uid in allowed)
+                and account.healthy()
                 and account.has_model(model) and account.model_usable(model)
                 for account in accounts)
         except Exception:
@@ -337,6 +353,12 @@ def retryable(exc):
     if isinstance(exc, (codearts.CodeArtsUpstreamError, raccoon.RaccoonUpstreamError)):
         status = int(getattr(exc, "status", 0) or 0)
         return status == 429 or str(getattr(exc, "code", "") or "") == "CREDIT_EXHAUSTED"
+    quwork = getattr(proxy, "wb_quwork", None)
+    if quwork is not None:
+        if isinstance(exc, (quwork.QuWorkBusy, quwork.QuWorkUnavailable)):
+            return True
+        if isinstance(exc, quwork.QuWorkUpstreamError):
+            return int(getattr(exc, "status", 0) or 0) == 429
     return isinstance(exc, RuntimeError) and str(exc).startswith("no usable account")
 
 
@@ -367,6 +389,19 @@ def _open_raccoon(payload, session_key, allowed):
     return stream, account, ""
 
 
+def _open_quwork(payload, session_key, allowed):
+    proxy = _proxy()
+    quwork = proxy.wb_quwork
+    config = quwork.load_config(proxy.ACCOUNTS_DIR)
+    if not quwork.configured_config(config):
+        raise quwork.QuWorkBadRequest(
+            "QuWork 出口未启用：请到设置页打开「启用 QuWork 出口」。")
+    body = quwork.build_chat_body(payload, config)
+    stream, account, _used = quwork.open_chat(
+        config, body, session_key, allowed_accounts=allowed)
+    return stream, account, ""
+
+
 def open_cross_upstream(payload, session_key=None, target_realm=None,
                         allow_realm_fallback=True, allowed_accounts=None,
                         primary_opener=None, **kwargs):
@@ -392,6 +427,12 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                 return stream, account, effort, "raccoon"
             stream, account, effort = _open_raccoon(payload, session_key, allowed_accounts)
             return stream, account, effort, "raccoon"
+        if realm == "quwork":
+            if primary_opener is not None:
+                stream, account, _billed, effort = primary_opener()
+                return stream, account, effort, "quwork"
+            stream, account, effort = _open_quwork(payload, session_key, allowed_accounts)
+            return stream, account, effort, "quwork"
         fallback_kwargs = dict(kwargs)
         if allowed_accounts is not None:
             fallback_kwargs["allowed_accounts"] = allowed_accounts
@@ -418,12 +459,14 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
             continue
         body = payload if model == requested else dict(payload, model=model)
         try:
-            if target in ("codearts", "raccoon") and index == 0 and primary_opener is not None:
+            if target in ("codearts", "raccoon", "quwork") and index == 0 and primary_opener is not None:
                 stream, account, _billed, effort = primary_opener()
             elif target == "codearts":
                 stream, account, effort = _open_codearts(body, session_key, allowed_accounts)
             elif target == "raccoon":
                 stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)
+            elif target == "quwork":
+                stream, account, effort = _open_quwork(body, session_key, allowed_accounts)
             else:
                 attempt_kwargs = dict(kwargs)
                 if allowed_accounts is not None:
@@ -435,7 +478,7 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                     body, session_key=session_key, target_realm=target,
                     allow_realm_fallback=(legacy_first if index == 0 else False),
                     **attempt_kwargs)
-            served = (target if target in ("codearts", "raccoon")
+            served = (target if target in ("codearts", "raccoon", "quwork")
                       else str(getattr(account, "realm", "") or target))
             if index:
                 log("[realm-fallback] %s 限流，已改走 %s（%s → %s）"

@@ -129,6 +129,7 @@ class Scheduler:
         self.travel_hours = [9, 21]
         self.codearts_checkin_hours = self.checkin_hours
         self.raccoon_checkin_hours = self.checkin_hours
+        self.quwork_checkin_hours = self.checkin_hours
         self.cn_rewards_tasks = ()
         self.cn_rewards_state = {}
         self.keepalive_hours = [22]      # 每日 22:00 集中 Token 保活检查
@@ -282,6 +283,11 @@ class Scheduler:
                     self._run_raccoon_keepalive(True)
                 except Exception as exc:
                     self.log(f"小浣熊定时保活异常: {exc}")
+            if self.enabled:
+                try:
+                    self._run_quwork_due()
+                except Exception as exc:
+                    self.log(f"QuWork 到点签到异常: {exc}")
             # 每 30 秒检查一次当前整点
             now = time.localtime()
             cur_hour = now.tm_hour
@@ -454,8 +460,9 @@ class Scheduler:
         travel = [] if "travel" in random_tasks else hours["travel"]
         changed = (checkin != self.checkin_hours or travel != self.travel_hours
                    or intl_checkin != getattr(self, "intl_checkin_hours", [])
-                   or hours["checkin"] != self.codearts_checkin_hours
-                   or hours["keepalive"] != self.keepalive_hours
+                or hours["checkin"] != self.codearts_checkin_hours
+                or hours["checkin"] != self.quwork_checkin_hours
+                or hours["keepalive"] != self.keepalive_hours
                    or hours["cat"] != self.cat_hours
                    or times != self.daily_chat_times
                    or random_tasks != self.cn_rewards_tasks
@@ -465,6 +472,7 @@ class Scheduler:
         self.travel_hours = travel
         self.codearts_checkin_hours = hours["checkin"]
         self.raccoon_checkin_hours = hours["checkin"]
+        self.quwork_checkin_hours = hours["checkin"]
         self.keepalive_hours = hours["keepalive"]
         self.cat_hours = hours["cat"]
         self.daily_chat_times = times
@@ -579,6 +587,7 @@ class Scheduler:
         run_claim = "claim" in cn_rewards
         codearts_checkin = regular and (force or cycle_hour in self.codearts_checkin_hours)
         raccoon_checkin = regular and (force or cycle_hour in self.raccoon_checkin_hours)
+        quwork_checkin = regular and (force or cycle_hour in self.quwork_checkin_hours)
         run_keepalive = not self._managed and regular and (force or cycle_hour in self.keepalive_hours)
         run_cat = regular and (force or cycle_hour in self.cat_hours)
         if not self.pool:
@@ -596,7 +605,9 @@ class Scheduler:
                 self._codearts_checkin_pending(codearts_checkin)
                 or self._codearts_keepalive_pending(run_keepalive)
                 or self._raccoon_checkin_pending(raccoon_checkin)
-                or self._raccoon_keepalive_pending(run_keepalive)):
+                or self._raccoon_keepalive_pending(run_keepalive)
+                or self._quwork_checkin_pending(quwork_checkin)
+                or self._quwork_keepalive_pending(run_keepalive)):
             self.log("暂无可用的活跃账号，跳过本次巡检")
             return
         # 国际版每日活跃奖励已由官方停发，调度器不再自动触发 daily_chat。
@@ -790,7 +801,9 @@ class Scheduler:
         codearts_keepalive_count = self._run_codearts_keepalive(run_keepalive)
         raccoon_checkin_count = self._run_raccoon_checkin(raccoon_checkin)
         raccoon_keepalive_count = self._run_raccoon_keepalive(run_keepalive)
-        self.log(f"巡检完成：Token保活 {refreshed_count} 个，每日签到 {checkin_count} 个，CodeArts 签到 {codearts_checkin_count} 个，CodeArts 保活 {codearts_keepalive_count} 个，小浣熊签到 {raccoon_checkin_count} 个，小浣熊保活 {raccoon_keepalive_count} 个，活跃上报 {report_count} 个，猫猫日常 {travel_count} 个，国际活跃 {daily_chat_count} 个")
+        quwork_checkin_count = self._run_quwork_checkin(quwork_checkin)
+        quwork_keepalive_count = self._run_quwork_keepalive(run_keepalive)
+        self.log(f"巡检完成：Token保活 {refreshed_count} 个，每日签到 {checkin_count} 个，CodeArts 签到 {codearts_checkin_count} 个，CodeArts 保活 {codearts_keepalive_count} 个，小浣熊签到 {raccoon_checkin_count} 个，小浣熊保活 {raccoon_keepalive_count} 个，QuWork 签到 {quwork_checkin_count} 个，QuWork 保活 {quwork_keepalive_count} 个，活跃上报 {report_count} 个，猫猫日常 {travel_count} 个，国际活跃 {daily_chat_count} 个")
         return True
 
     def _codearts_keepalive_pending(self, run_keepalive):
@@ -1037,6 +1050,101 @@ class Scheduler:
                 self.log(f"! 小浣熊账号 [{uid8}] 每日积分探测: "
                          f"{res.get('message') or ''}")
         return checked
+
+    def _quwork_checkin_pending(self, run_checkin):
+        if not run_checkin:
+            return False
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return False
+        try:
+            import wb_quwork
+            cfg = wb_quwork.load_config(directory)
+            if not cfg.get("enabled") or not cfg.get("credits_auto_claim", True):
+                return False
+            pool = wb_quwork.pool_for(directory, trigger_auto=False)
+        except Exception:
+            return False
+        return any(not acct.disabled and getattr(acct, "tasks_enabled", True)
+                   for acct in pool.accounts)
+
+    def _run_quwork_checkin(self, run_checkin):
+        if not run_checkin:
+            return 0
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return 0
+        try:
+            import wb_quwork
+            cfg = wb_quwork.load_config(directory)
+            if not cfg.get("enabled") or not cfg.get("credits_auto_claim", True):
+                return 0
+            pool = wb_quwork.pool_for(directory, trigger_auto=False)
+        except Exception as exc:
+            self.log(f"QuWork 自动签到读取配置失败: {exc}")
+            return 0
+        checked = 0
+        for acct in list(pool.accounts):
+            uid8 = (acct.uid or "?")[:8]
+            if acct.disabled or not getattr(acct, "tasks_enabled", True):
+                continue
+            if acct.checked_in_today():
+                continue
+            try:
+                res = wb_quwork.checkin_account(acct, cfg)
+            except Exception as exc:
+                self.log(f"! QuWork 账号 [{uid8}] 自动签到失败: {exc}")
+                continue
+            if res.get("ok"):
+                checked += 1
+                self.log(f"✓ QuWork 账号 [{uid8}] 自动签到: {res.get('message') or ''}")
+            else:
+                self.log(f"! QuWork 账号 [{uid8}] 自动签到未成功: "
+                         f"{res.get('message') or res.get('status') or ''}")
+        return checked
+
+    def _quwork_keepalive_pending(self, run_keepalive):
+        if not run_keepalive:
+            return False
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return False
+        try:
+            import wb_quwork
+            cfg = wb_quwork.load_config(directory)
+            if not cfg.get("enabled"):
+                return False
+            pool = wb_quwork.pool_for(directory, trigger_auto=False)
+        except Exception:
+            return False
+        return any(not acct.disabled and acct.expiring_soon() for acct in pool.accounts)
+
+    def _run_quwork_keepalive(self, run_keepalive):
+        if not run_keepalive:
+            return 0
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return 0
+        try:
+            import wb_quwork
+            cfg = wb_quwork.load_config(directory)
+            if not cfg.get("enabled"):
+                return 0
+            res = wb_quwork.keepalive(cfg)
+        except Exception as exc:
+            self.log(f"QuWork 自动保活失败: {exc}")
+            return 0
+        refreshed = int(res.get("refreshed") or 0)
+        if refreshed:
+            self.log(f"✓ QuWork 自动保活续期 {refreshed} 个账号")
+        return refreshed
+
+    def _run_quwork_due(self):
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return 0
+        import wb_quwork
+        return wb_quwork.run_due_checkins(directory)
 
     def _daily_activity_on(self):
         """Retired: international daily activity no longer runs automatically."""

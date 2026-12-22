@@ -6,6 +6,7 @@ import re
 import wb_codearts
 import wb_modelsdev
 import wb_raccoon
+import wb_quwork
 import wb_settings
 import wb_tiers
 
@@ -195,6 +196,12 @@ def _all_models_payload(key_entry=None):
             add(wb_raccoon.model_entries(cfg), "raccoon")
     except Exception:
         pass
+    try:
+        cfg = wb_quwork.load_config(app.ACCOUNTS_DIR)
+        if wb_quwork.configured_config(cfg):
+            add(wb_quwork.model_entries(cfg), "quwork")
+    except Exception:
+        pass
     return {
         "object": "list",
         "data": merged,
@@ -258,6 +265,26 @@ def _collect_v1_models_payload(handler):
             "data": data,
             "realm": "raccoon",
             "catalog": wb_raccoon.models_meta(cfg),
+        }, None
+    if req_realm == "quwork":
+        cfg = wb_quwork.load_config(app.ACCOUNTS_DIR)
+        if not wb_quwork.configured_config(cfg):
+            return 503, None, "QuWork 出口未启用：请到设置页打开「启用 QuWork 出口」。"
+        data = wb_quwork.model_entries(cfg)
+        try:
+            unified = wb_settings.effective_unified_models(app.ACCOUNTS_DIR)
+        except Exception:
+            unified = {}
+        if unified:
+            data = app.advertise_unified_models(data, unified, "quwork")
+        if wb_settings.filter_models_by_key(app.ACCOUNTS_DIR) and handler.key_entry:
+            data = [m for m in data
+                    if wb_settings.key_allows_model(handler.key_entry, m.get("id"))]
+        return 200, {
+            "object": "list",
+            "data": data,
+            "realm": "quwork",
+            "catalog": wb_quwork.models_meta(cfg),
         }, None
     try:
         entries = app.fetch_models(realm=req_realm)

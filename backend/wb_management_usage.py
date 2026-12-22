@@ -62,7 +62,7 @@ def get_model_credit_trend(app, handler, query):
     realm = (query.get("realm") or [app.CURRENT_REALM])[0]
     period, since, until = app.range_query(query)
     try:
-        if realm not in ("intl", "cn", "codearts", "raccoon", "all"):
+        if realm not in ("intl", "cn", "codearts", "raccoon", "quwork", "all"):
             raise ValueError
         if period is None:
             days = int((query.get("days") or ["14"])[0])
@@ -103,7 +103,7 @@ def get_usage_board(app, handler, query):
             return handler._error(400, "Invalid usage range", "invalid_request_error")
     closed = period == "custom" and until is not None and until <= time.time()
     req_realm = (query.get("realm") or [None])[0] or handler.headers.get("X-Realm") or "all"
-    if req_realm not in ("intl", "cn", "codearts", "raccoon", "all"):
+    if req_realm not in ("intl", "cn", "codearts", "raccoon", "quwork", "all"):
         req_realm = "all"
     return handler._json_panel(200, app.USAGE_BOARD.request(
         (period, since, until, req_realm, app._pricing_stats_key(app._pricing_inputs())),

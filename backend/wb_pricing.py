@@ -2646,12 +2646,14 @@ def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None)
     timeline = None if tables is None else tables[2]
     policies = None if tables is None else tables[1]
     policy, backfilled = None, False
-    if pid in ("codearts:unpriced", "raccoon:unpriced"):
+    if pid in ("codearts:unpriced", "raccoon:unpriced", "quwork:unpriced"):
         unpriced_id = pid
         if pid == "codearts:unpriced":
             enabled = codearts_estimate_enabled() if estimate is None else estimate
-        else:
+        elif pid == "raccoon:unpriced":
             enabled = raccoon_estimate_enabled() if estimate is None else estimate
+        else:
+            enabled = False
         if enabled:
             name = str(model or "").strip()
             candidates = [name] if name else []

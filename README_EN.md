@@ -41,10 +41,10 @@ Sign up: https://proxylane.dev/go/wb2api-gh
 
 ## Key Features
 
-- **4 Native Exits & Multi-Protocol API**: Unifies WorkBuddy (International & China), Huawei Cloud CodeArts, and SenseTime Raccoon behind standard OpenAI Chat / Responses (plus optional Anthropic Messages) endpoints for Codex, Claude Code, NextChat, and more.
+- **5 Native Exits & Multi-Protocol API**: Unifies WorkBuddy (International & China), Huawei Cloud CodeArts, SenseTime Raccoon and QuWork (web login session, disabled by default) behind standard OpenAI Chat / Responses (plus optional Anthropic Messages) endpoints for Codex, Claude Code, NextChat, and more.
 - **Ready-to-Run & Multi-Platform**: Supports Windows portable builds, one-line Docker / NAS (Synology / fnOS / UGREEN) installs, and source runs, with switchable Python and Go engines built in.
 - **Multi-Account Pool & Egress Isolation**: Browser OAuth import, per-account HTTP/SOCKS5 proxy slots, device fingerprint isolation, quota rotation, and automatic failover.
-- **Automated Perks & Check-ins**: Built-in CN growth tasks and campaigns, Intl daily check-in, and CodeArts auto check-in; tasks requiring real human action are reminded rather than faked.
+- **Automated Perks & Check-ins**: Built-in CN growth tasks and campaigns, Intl daily check-in, CodeArts auto check-in and the QuWork daily check-in; tasks requiring real human action are reminded rather than faked.
 - **Web Dashboard & Key Guardrails**: Live request/usage analytics, scoped API keys (exit/model/account allowlists), and quota/concurrency limits.
 - **One-Click Workspace Launch**: On Windows, `start-workbuddy-all.bat` probes with `--probe-only` first and starts the gateway only when no healthy instance is listening.
 
@@ -144,6 +144,8 @@ docker compose logs --tail=50 wb-proxy
 ## 3. Accounts, Clients & Main Endpoints
 
 - **Onboarding**: Import WorkBuddy (Intl/CN), CodeArts, or Raccoon accounts via the dashboard (`+ Add Account`), bind optional HTTP/SOCKS5 proxy slots per account, and issue scoped API keys (realm, wildcard model allowlist, account allowlist, quotas).
+- **QuWork (fifth exit, `realm=quwork`, disabled by default)**: Enable it under Settings → QuWork, save, then switch to the QuWork view in the header. Sign in at [quwork.cn/chat](https://quwork.cn/chat) in a browser, copy the whole `quwork-chat-auth` JSON from localStorage into the QuWork accounts box and press Import. The exit exchanges and automatically renews the web session model key. Its catalog is the fixed set of 12 models from the desktop plugin (`deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash`, `glm-5.3-flash`, `glm-5.2`, `kimi-k2.7-code`, `kimi-k3`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-plus`, `MiniMax-M2.5`, `Doubao-Seed-2.0-Code`) and supports Chat / Responses / Messages plus reasoning effort. Credits come from `points_entitlement.total_points`, per-request credit use is backfilled from balance deltas, and the daily check-in follows `next_refresh_at`. Text/vision chat only — no image generation, video, TTS or embeddings.
+  - Check: `curl -H "Authorization: Bearer <your key>" "http://127.0.0.1:8788/v1/models?realm=quwork"` should list 12 models; then send a short `deepseek-flash` chat both streaming and non-streaming and use Refresh credits / Check in in the QuWork view to verify balance and check-in.
 - **Codex CLI**: Set `OPENAI_BASE_URL="http://127.0.0.1:8788/v1"` and `OPENAI_API_KEY`.
 - **Claude Code**: Start gateway with `WB_ENABLE_ANTHROPIC_MESSAGES=1`, then set `ANTHROPIC_BASE_URL="http://127.0.0.1:8788"` and `ANTHROPIC_API_KEY`.
 - **Claude Prefix Mapping & Reasoning Effort**: See **[docs/CLAUDE-DIRECT-AND-EFFORT.md](docs/CLAUDE-DIRECT-AND-EFFORT.md)**.
@@ -192,7 +194,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- **395 test suites**: 299 Python + 96 JS (`node` required on `PATH`).
+- **399 test suites**: 302 Python + 97 JS (`node` required on `PATH`).
 - Full release history: [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md).
 
 ---

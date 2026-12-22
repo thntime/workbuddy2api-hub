@@ -20,6 +20,7 @@ import wb_pool_media
 import wb_pool_scope
 import wb_pool_text
 import wb_raccoon
+import wb_quwork
 import wb_settings
 import wb_time
 import wb_upstream_pool
@@ -289,6 +290,11 @@ def _realm_selectable(realm):
             return wb_settings.raccoon_configured(app.ACCOUNTS_DIR)
         except Exception:
             return False
+    if realm == "quwork":
+        try:
+            return wb_quwork.configured(app.ACCOUNTS_DIR)
+        except Exception:
+            return False
     return False
 
 
@@ -299,6 +305,8 @@ def realm_options():
         options.append("codearts")
     if app._realm_selectable("raccoon"):
         options.append("raccoon")
+    if app._realm_selectable("quwork"):
+        options.append("quwork")
     return options
 
 
@@ -323,6 +331,15 @@ def reconcile_raccoon_realm():
     return False
 
 
+def reconcile_quwork_realm():
+    """QuWork 被关闭后，把默认出口从 quwork 收敛回 intl。"""
+    if app.CURRENT_REALM == "quwork" and not app._realm_selectable("quwork"):
+        app.save_persisted_realm("intl")
+        app.log("quwork realm disabled; default exit reset to intl")
+        return True
+    return False
+
+
 def load_persisted_realm():
     path = app.realm_state_file()
     if os.path.isfile(path):
@@ -330,8 +347,8 @@ def load_persisted_realm():
             with open(path, "r", encoding="utf-8") as fh:
                 d = json.load(fh)
                 r = d.get("realm")
-                if r in ("intl", "cn", "codearts", "raccoon"):
-                    if r in ("codearts", "raccoon") and not app._realm_selectable(r):
+                if r in ("intl", "cn", "codearts", "raccoon", "quwork"):
+                    if r in ("codearts", "raccoon", "quwork") and not app._realm_selectable(r):
                         app.log("persisted realm '%s' is not configured; "
                             "falling back to intl" % r)
                         return app.CURRENT_REALM
@@ -343,8 +360,8 @@ def load_persisted_realm():
 
 
 def save_persisted_realm(realm):
-    if realm in ("intl", "cn", "codearts", "raccoon"):
-        if realm in ("codearts", "raccoon") and not app._realm_selectable(realm):
+    if realm in ("intl", "cn", "codearts", "raccoon", "quwork"):
+        if realm in ("codearts", "raccoon", "quwork") and not app._realm_selectable(realm):
             return app.CURRENT_REALM
         app.CURRENT_REALM = realm
         try:
@@ -434,6 +451,11 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
         if wb_raccoon.configured(app.ACCOUNTS_DIR):
             pool = wb_raccoon.pool_for(app.ACCOUNTS_DIR, trigger_auto=False)
             accounts = [account for account in pool.accounts if not account.disabled]
+    elif realm == "quwork":
+        accounts = []
+        if wb_quwork.configured(app.ACCOUNTS_DIR):
+            pool = wb_quwork.pool_for(app.ACCOUNTS_DIR, trigger_auto=False)
+            accounts = [account for account in pool.accounts if not account.disabled]
     else:
         accounts = [
             account for account in (app.POOL.accounts if app.POOL else [])
@@ -451,10 +473,11 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
             info = account.info or {}
             credits = ((info.get("credits") or {}).get("total") or {})
             updated_at = info.get("fetched_at")
-        elif realm == "raccoon":
+        elif realm in ("raccoon", "quwork"):
             raw_c = account.auth.get("credit")
             credits = {"remain": raw_c} if raw_c is not None else {}
-            updated_at = account.auth.get("updated_at")
+            updated_at = (account.auth.get("credit_at")
+                          or account.auth.get("updated_at"))
         else:
             credits = account.credits if isinstance(account.credits, dict) else {}
             updated_at = credits.get("updated_at")

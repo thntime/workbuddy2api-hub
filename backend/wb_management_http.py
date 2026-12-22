@@ -23,6 +23,7 @@ import wb_management_settings
 import wb_management_tasks
 import wb_management_usage
 import wb_raccoon
+import wb_quwork
 import wb_settings
 import wb_time
 import wb_upstream_pool
@@ -69,6 +70,9 @@ def _rotation_init_accounts(app, realm):
                 app.ACCOUNTS_DIR, trigger_auto=False).accounts)
         elif realm == "raccoon":
             accounts = list(wb_raccoon.pool_for(
+                app.ACCOUNTS_DIR, trigger_auto=False).accounts)
+        elif realm == "quwork":
+            accounts = list(wb_quwork.pool_for(
                 app.ACCOUNTS_DIR, trigger_auto=False).accounts)
     except Exception:
         accounts = []
@@ -956,7 +960,8 @@ class ManagementRoutes:
         # Snapshot the persisted exit for the first paint and for the ETag.
         # The view selector follows its own state, including ?view= overrides.
         realm = app.CURRENT_REALM
-        realm_label = {"codearts": "CodeArts", "cn": "国内版", "raccoon": "小浣熊"}.get(realm)
+        realm_label = {"codearts": "CodeArts", "cn": "国内版", "raccoon": "小浣熊",
+                       "quwork": "QuWork"}.get(realm)
         etag = None
         try:
             import wb_panel_assets
@@ -1162,7 +1167,7 @@ class ManagementRoutes:
                 else:
                     realm = str(stored.get("realm") or "").strip().lower()
                 if realm not in wb_settings.REALMS:
-                    return self._error(400, "realm must be intl, cn, codearts, raccoon or empty",
+                    return self._error(400, "realm must be intl, cn, codearts, raccoon, quwork or empty",
                                        "invalid_request_error")
                 if realm == "codearts" and not app._realm_selectable("codearts"):
                     return self._error(
@@ -1171,6 +1176,10 @@ class ManagementRoutes:
                 if realm == "raccoon" and not app._realm_selectable("raccoon"):
                     return self._error(
                         400, "raccoon realm is not configured; enable it in settings first",
+                        "invalid_request_error")
+                if realm == "quwork" and not app._realm_selectable("quwork"):
+                    return self._error(
+                        400, "quwork realm is not configured; enable it in settings first",
                         "invalid_request_error")
                 # An older cached panel does not know this field at all, so a
                 # row that omits it keeps whatever is stored instead of
@@ -1337,6 +1346,10 @@ class ManagementRoutes:
     def _handle_raccoon(self, path, payload):
         return wb_management_providers.raccoon(app, self, path, payload)
 
+    def _handle_quwork(self, path, payload):
+        import wb_quwork
+        return wb_quwork.handle_admin(app, self, path, payload)
+
     def _handle_accounts(self, path, payload):
         return wb_management_accounts.accounts(app, self, path, payload)
 
@@ -1434,6 +1447,7 @@ class ManagementRoutes:
         from concurrent.futures import ThreadPoolExecutor
         import wb_codearts
         import wb_raccoon
+        import wb_quwork
         import wb_tiers
 
         raw_models = payload.get("models")
@@ -1455,7 +1469,7 @@ class ManagementRoutes:
                 continue
             if not mid:
                 continue
-            if realm not in ("intl", "cn", "codearts", "raccoon"):
+            if realm not in ("intl", "cn", "codearts", "raccoon", "quwork"):
                 realm = default_realm
             key = (realm, mid)
             if key in seen:
@@ -1497,6 +1511,25 @@ class ManagementRoutes:
                     req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
                            "max_tokens": 1, "stream": False}
                     upstream, acct = wb_raccoon.open_chat(cfg, req)
+                    with upstream:
+                        chat_obj = app.aggregate_stream(upstream, mid, None)
+                    base["elapsed_ms"] = int((_time.time() - t0) * 1000)
+                    choices = (chat_obj or {}).get("choices") or []
+                    msg = (choices[0].get("message") or {}) if choices else {}
+                    reply = str(msg.get("content") or msg.get("reasoning_content") or "OK").strip()
+                    base.update(ok=True, status=200,
+                                reply=reply[:60] + ("..." if len(reply) > 60 else ""),
+                                account=str(getattr(acct, "nickname", "") or getattr(acct, "uid", "")[:8] or ""))
+                    return base
+                if realm == "quwork":
+                    cfg = wb_quwork.load_config(app.ACCOUNTS_DIR)
+                    if not wb_quwork.configured_config(cfg):
+                        base.update(status=503, error="QuWork 出口未启用")
+                        return base
+                    req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
+                           "max_tokens": 1, "stream": False}
+                    body = wb_quwork.build_chat_body(req, cfg)
+                    upstream, acct, _used = wb_quwork.open_chat(cfg, body)
                     with upstream:
                         chat_obj = app.aggregate_stream(upstream, mid, None)
                     base["elapsed_ms"] = int((_time.time() - t0) * 1000)

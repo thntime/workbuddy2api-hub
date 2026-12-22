@@ -637,7 +637,23 @@ def ensure_launcher_key(accounts_dir):
 # Each key can be bound to one upstream realm, so several clients can hit
 # different exits at the same time instead of sharing the global switch.
 
-REALMS = ("", "intl", "cn", "codearts", "raccoon")
+REALMS = ("", "intl", "cn", "codearts", "raccoon", "quwork")
+
+
+def quwork_config(accounts_dir):
+    """QuWork 配置的薄包装，避免 wb_settings ↔ wb_quwork 的模块级循环。"""
+    import wb_quwork
+    return wb_quwork.load_config(accounts_dir)
+
+
+def set_quwork_config(accounts_dir, patch):
+    import wb_quwork
+    return wb_quwork.save_config(accounts_dir, patch)
+
+
+def quwork_configured(accounts_dir):
+    import wb_quwork
+    return wb_quwork.configured(accounts_dir)
 
 
 def raccoon_config(accounts_dir):
@@ -2053,7 +2069,7 @@ UNIFIED_MODELS_ENABLED_KEY = "unified_models_enabled"
 MAX_UNIFIED_MODELS = 200
 MAX_UNIFIED_MODEL_LEN = 200
 #: 允许出现在 unified_models.<name> 下的出口键；未知出口会被清理掉。
-_UNIFIED_REALMS = frozenset(("cn", "intl", "codearts", "raccoon"))
+_UNIFIED_REALMS = frozenset(("cn", "intl", "codearts", "raccoon", "quwork"))
 
 
 def _clean_unified_models(raw):

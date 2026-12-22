@@ -165,7 +165,7 @@ class McpRoutes:
                     "properties": {
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "raccoon", "all"],
+                            "enum": ["cn", "intl", "codearts", "raccoon", "quwork", "all"],
                             "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
@@ -184,7 +184,7 @@ class McpRoutes:
                         },
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "raccoon", "all"],
+                            "enum": ["cn", "intl", "codearts", "raccoon", "quwork", "all"],
                             "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
@@ -252,7 +252,7 @@ class McpRoutes:
 
     def _mcp_resolve_preflight_realm(self, arguments):
         """Resolve realm for read-only MCP preflight tools while enforcing Key binding."""
-        valid = ("cn", "intl", "codearts", "raccoon", "all")
+        valid = ("cn", "intl", "codearts", "raccoon", "quwork", "all")
         raw_realm = arguments.get("realm")
         bound = ""
         try:

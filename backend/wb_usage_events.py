@@ -383,7 +383,8 @@ def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_m
     else:
         row["cost_policy"] = ("codearts:unpriced" if realm == "codearts"
                               else ("raccoon:unpriced" if realm == "raccoon"
-                                    else wb_pricing.current_policy_id(model)))
+                                    else ("quwork:unpriced" if realm == "quwork"
+                                          else wb_pricing.current_policy_id(model))))
     # Only when the request had one: the panel shows a chip for rows that carry
     # the field, and a model without reasoning controls has nothing to report.
     if effort:
@@ -649,7 +650,8 @@ def record_error(model, status, message, elapsed_ms=None, account=None,
         row["cost_policy"] = (
             "codearts:unpriced" if realm == "codearts"
             else ("raccoon:unpriced" if realm == "raccoon"
-                  else wb_pricing.current_policy_id(model)))
+                  else ("quwork:unpriced" if realm == "quwork"
+                        else wb_pricing.current_policy_id(model))))
     app._persist_usage(row, "error persist failed")
     dur = f" {elapsed_ms:.0f}ms" if elapsed_ms is not None else ""
     # 账号与终态也带上看板日志。上面那段本来就把 account 写进了 JSONL，但日志
