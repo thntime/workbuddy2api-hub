@@ -1,8 +1,8 @@
-## Unreleased
+## v2.8.4.1
 
 - **新增第五出口 `quwork`（QuWork 网页版登录态，默认关闭）**：新增 `backend/wb_quwork.py`，用 quwork.cn/chat 的登录态（`quwork-chat-auth`）走 platform 账号接口换取并自动续期 llmToken；固定 12 个插件模型，支持 Chat / Responses / Messages 与思考档位（off/low/high/max，不向不支持的模型发 `reasoning_effort`）。积分取 `points_entitlement.total_points`，每请求消耗沿用余额差回填；每日签到按 `next_refresh_at + 90s` 排程自动领取。设置默认关闭，新增 `realm=quwork` 的模型目录、Key/出口绑定与回退链；看板新增 QuWork 视图、设置开关与账号导入/启停/刷新积分/签到，补齐英文与繁体词典。仅文本/视觉对话，不含生图、视频、TTS 或 embedding。
 - 回归：新增 `_test_quwork_native.py`、`_test_quwork_routing.py`、`_test_quwork_credits.py`、`_test_quwork_ui.js` 四个套件（假上游离线验证）；Python 全量 395 passed 的基线不变，新增后为 399 passed / 0 failed / 0 skipped。
-- 真账号验收：登录 quwork.cn/chat 后导入真实登录态，`/v1/models?realm=quwork` 返回 12 个模型；chat 流式/非流式各一次均为 200 且 content=OK；余额 200→199.96 与网页 `/api/user/self` 的 199.96 一致；`daily-reward/status` 返回 `wechat_required`（未绑微信，未 claim），`next_refresh_at+90s` 排程已写入；`WB_CREDIT_AUTO_SYNC=1` 时余额差 0.01 已回填到 ledger extra。
+- 真账号验收：登录 quwork.cn/chat 后导入真实登录态，`/v1/models?realm=quwork` 返回 12 个模型；chat 流式/非流式各一次均为 200 且 content=OK；余额 200→199.96 与网页 `/api/user/self` 的 199.96 一致；`daily-reward/status` 初始返回 `wechat_required`；随后用微信 OAuth「已有账号，登录绑定微信」绑定成功（`wechat_bound=true`），手动 claim 成功 +100 积分（`consecutive_days=1`），`next_refresh_at+90s` 排程已写入；`WB_CREDIT_AUTO_SYNC=1` 时余额差 0.01 已回填到 ledger extra。
 - 修复：QuWork 的 istio 网关对无浏览器 User-Agent 的请求直接回 405 HTML；`_web_headers` 统一带浏览器 UA 后 200。
 - 说明：本轮只做 Python 内核/看板/文档，Go 内核（`gateway/**`、`wb_deep_providers.py`）留待下一本任务书。
 
