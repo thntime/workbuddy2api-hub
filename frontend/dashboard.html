@@ -40883,6 +40883,7 @@ function groupLogAlerts(entries){
   <h3 id="wbModalTitle" class="wbm-title">提示</h3>
   <p id="wbModalDesc" class="wbm-desc"></p>
   <input id="wbModalInput" class="wbm-input" type="text" hidden>
+  <textarea id="wbModalTextarea" class="wbm-input" rows="6" style="resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;" hidden></textarea>
   <div id="wbModalChecks" class="wbm-checks" hidden></div>
   <div class="wbm-actions">
     <button type="button" class="sec" id="wbModalCancel">取消</button>
@@ -40912,19 +40913,27 @@ function groupLogAlerts(entries){
         var titleEl = document.getElementById('wbModalTitle');
         var descEl = document.getElementById('wbModalDesc');
         var inputEl = document.getElementById('wbModalInput');
+        var textareaEl = document.getElementById('wbModalTextarea');
         var checksEl = document.getElementById('wbModalChecks');
         var cancelBtn = document.getElementById('wbModalCancel');
         var okBtn = document.getElementById('wbModalOk');
-        var tr = (window.WB_I18N && window.WB_I18N.current && window.WB_I18N.current() !== 'zh-CN' && window.WB_I18N.translate)
-          ? (window.WB_I18N.current() === 'zh-Hant' ? window.WB_I18N.translateHant : window.WB_I18N.translate)
-          : function(s){ return s; };
+        var curLang = (window.WB_I18N && window.WB_I18N.current) ? window.WB_I18N.current() : 'zh';
+        var tr = (curLang === 'zh-Hant' && window.WB_I18N.translateHant)
+          ? window.WB_I18N.translateHant
+          : (curLang === 'en' && window.WB_I18N.translate)
+            ? window.WB_I18N.translate
+            : function(s){ return s; };
         var danger = opts.danger !== undefined ? !!opts.danger : isDangerMsg(opts.message);
+        var defaultVal = opts.defaultValue == null ? '' : String(opts.defaultValue);
+        var useTextarea = opts.kind === 'prompt' && (opts.multiline || defaultVal.indexOf('\n') !== -1);
+        var fieldEl = useTextarea ? textareaEl : inputEl;
         titleEl.textContent = tr(opts.title || (opts.kind === 'prompt' ? '输入' : opts.kind === 'alert' ? '提示' : danger ? '确认操作' : '确认'));
         descEl.textContent = String(opts.message || '');
         descEl.hidden = !opts.message;
-        inputEl.hidden = opts.kind !== 'prompt';
-        if(opts.kind === 'prompt'){
-          inputEl.value = opts.defaultValue == null ? '' : String(opts.defaultValue);
+        inputEl.hidden = opts.kind !== 'prompt' || useTextarea;
+        if(textareaEl) textareaEl.hidden = !useTextarea;
+        if(opts.kind === 'prompt' && fieldEl){
+          fieldEl.value = defaultVal;
         }
         checksEl.hidden = opts.kind !== 'tasks';
         checksEl.innerHTML = '';
@@ -40966,9 +40975,14 @@ function groupLogAlerts(entries){
           resolve(val);
         }
         function onCancel(e){ e.preventDefault(); finish(opts.cancelValue); }
-        function onBackdrop(e){ if(e.target === dlg) finish(opts.cancelValue); }
+        function onBackdrop(e){
+          if(e.target !== dlg) return;
+          var r = dlg.getBoundingClientRect();
+          if(e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+          finish(opts.cancelValue);
+        }
         function submit(){
-          if(opts.kind === 'prompt') finish(inputEl.value);
+          if(opts.kind === 'prompt') finish(fieldEl ? fieldEl.value : '');
           else if(opts.kind === 'tasks'){
             var out = {};
             checkInputs.forEach(function(c){ out[c.key] = !!c.el.checked; });
@@ -40983,7 +40997,7 @@ function groupLogAlerts(entries){
           if(e.key === 'Enter'){ e.preventDefault(); submit(); }
         };
         dlg.showModal();
-        if(opts.kind === 'prompt'){ inputEl.focus(); inputEl.select(); }
+        if(opts.kind === 'prompt' && fieldEl){ fieldEl.focus(); fieldEl.select(); }
         else okBtn.focus();
       });
     });
