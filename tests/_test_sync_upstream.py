@@ -50,9 +50,31 @@ class ConflictResolutionTests(unittest.TestCase):
             ">>>>>>> v2.7.1\n"
         )
         out = S.resolve_conflict_text("docs/CHANGELOG.md", text, "2.7.1")
+        self.assertIn("## v2.7.1.0", out)
         self.assertIn("## v2.6.1.1", out)
-        self.assertIn("## v2.7.1", out)
         self.assertLess(out.index("## v2.7.1"), out.index("## v2.6.1.1"))
+        self.assertIn("- local fix", out)
+        self.assertIn("- upstream release", out)
+
+    def test_changelog_conflict_uses_four_part_top_and_keeps_common_tail(self):
+        text = (
+            "<<<<<<< HEAD\n"
+            "## v2.8.3.2\n\n"
+            "- local fix\n\n"
+            "## v2.8.3.0\n"
+            "=======\n"
+            "## v2.8.4\n\n"
+            "- upstream release\n\n"
+            "## v2.8.3\n"
+            ">>>>>>> upstream/main\n\n"
+            "- shared release notes\n"
+        )
+        out = S.resolve_conflict_text("docs/CHANGELOG.md", text, "2.8.4")
+        self.assertIn("## v2.8.4.0\n", out)
+        self.assertNotRegex(out, r"(?m)^## v2\.8\.3$")
+        self.assertLess(out.index("## v2.8.4.0"), out.index("## v2.8.3.2"))
+        self.assertLess(out.index("## v2.8.3.2"), out.index("## v2.8.3.0"))
+        self.assertIn("## v2.8.3.0\n\n- shared release notes", out)
         self.assertIn("- local fix", out)
         self.assertIn("- upstream release", out)
 

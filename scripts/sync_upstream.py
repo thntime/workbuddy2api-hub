@@ -162,6 +162,25 @@ def resolve_conflict_text(path, text, version):
         ours = match.group(1)
         theirs = match.group(2)
         if keep_both:
+            # 上游新段仍写成三段版本号，发布门禁按四段 vX.Y.Z.0 取说明；
+            # 冲突块里只改最上面的新段标题，不能动历史段的标题。
+            theirs = re.sub(
+                r"^## v%s\s*$" % re.escape(version),
+                "## v%s.0" % version,
+                theirs,
+                count=1,
+                flags=re.M,
+            )
+            # 双方都在冲突块末尾带上了同一旧版的标题：本地是四段版本，上游是
+            # 原三段版本。两者下面的公共正文只有一个，合并时只留本地的四段标题。
+            lines = theirs.rstrip("\n").split("\n")
+            if lines and re.match(r"^## v\d+\.\d+\.\d+$", lines[-1]):
+                base_version = lines[-1][len("## v"):]
+                if ("## v%s.0" % base_version) in ours:
+                    lines.pop()
+                    while lines and not lines[-1].strip():
+                        lines.pop()
+            theirs = "\n".join(lines)
             return theirs.rstrip("\n") + "\n\n" + ours.lstrip("\n").rstrip("\n") + "\n"
         for old, new in applied:
             theirs = replace_exact(theirs, old, new)
@@ -302,6 +321,23 @@ def ensure_four_part(version):
             io.open(path, "w", encoding="utf-8", newline="\n").write(text)
             touched.append(path)
             print("  版本号兜底改写：%s" % path)
+    changelog = "docs/CHANGELOG.md"
+    try:
+        text = io.open(changelog, encoding="utf-8").read()
+    except FileNotFoundError:
+        text = None
+    if text is not None:
+        new_text = re.sub(
+            r"^## v%s\s*$" % re.escape(version),
+            "## v%s" % expected,
+            text,
+            count=1,
+            flags=re.M,
+        )
+        if new_text != text:
+            io.open(changelog, "w", encoding="utf-8", newline="\n").write(new_text)
+            touched.append(changelog)
+            print("  版本号兜底改写：%s" % changelog)
     return touched
 
 
