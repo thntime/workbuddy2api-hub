@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -177,6 +178,154 @@ class QuWorkNativeTests(unittest.TestCase):
             self.assertEqual(acct.llm_token(), "sk-desktop-key")
         finally:
             shutil.rmtree(holder, ignore_errors=True)
+
+
+class QuWorkLoginTests(unittest.TestCase):
+    """网页直接登录：手机号+短信验证码 / 微信扫码的长轮询状态机。"""
+
+    def setUp(self):
+        _clear_accounts()
+        Q.save_config(ACCOUNTS, {"enabled": True})
+        state.update({
+            "uid": 456, "credit": "66.5", "sms_code": "2468", "sms_calls": 0,
+            "phone_login_calls": 0, "wechat_authorize_calls": 0,
+            "wechat_exchange_calls": 0, "wechat_poll_queries": [],
+            "wechat_poll_sequence": [], "wechat_ticket": "ticket-123",
+            "wechat_state": "", "wechat_need_bind": False,
+            "wechat_bind_token": "wechat-bind-token",
+        })
+        state.pop("wechat_bind_required", None)
+        state.pop("wechat_exchange_fail", None)
+        state.pop("wechat_relay_error", None)
+        with Q._WECHAT_LOGINS_LOCK:
+            Q._WECHAT_LOGINS.clear()
+
+    def tearDown(self):
+        with Q._WECHAT_LOGINS_LOCK:
+            Q._WECHAT_LOGINS.clear()
+        # 旧的 QuWorkNativeTests 假定 requests[0] 是它自己触发的首次上游请求。
+        state["requests"].clear()
+
+    def test_phone_code_login_creates_account(self):
+        sent = Q.send_login_code({"phone": "13800000000"})
+        self.assertTrue(sent["ok"])
+        self.assertEqual(state["sms_calls"], 1)
+        self.assertEqual(state["last_sms_body"],
+                         {"phone": "13800000000", "type": "login"})
+
+        result = Q.phone_login(Q.load_config(ACCOUNTS), {
+            "phone": "13800000000", "verification_code": "2468"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["account"]["uid"], "456")
+        body = state["last_phone_login_body"]
+        self.assertEqual(body["platform"], "qurvis")
+        self.assertEqual(body["channelId"], "quwork_chat")
+        self.assertEqual(body["verification_code"], "2468")
+        self.assertRegex(body["device_identifier"], r"^[0-9a-f]{64}$")
+        self.assertNotIn("wechat_token", body)
+        acct = Q.pool_for(ACCOUNTS, trigger_auto=False).get("456")
+        self.assertIsNotNone(acct)
+        self.assertEqual(acct.llm_token(), "sk-login-llm")
+        self.assertEqual(acct.nickname, "QuWork Tester")
+        self.assertEqual(acct.auth.get("login_method"), "phone")
+
+    def test_phone_bad_code_reports_business_error_without_account(self):
+        Q.send_login_code({"phone": "13800000000"})
+        with self.assertRaises(Q.QuWorkBadRequest) as caught:
+            Q.phone_login(Q.load_config(ACCOUNTS), {
+                "phone": "13800000000", "verification_code": "0000"})
+        self.assertIn("验证码错误", str(caught.exception))
+        self.assertEqual(len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts), 0)
+
+    def test_phone_validate_before_calling_upstream(self):
+        with self.assertRaises(Q.QuWorkBadRequest):
+            Q.send_login_code({"phone": "123"})
+        self.assertEqual(state["sms_calls"], 0)
+        with self.assertRaises(Q.QuWorkBadRequest):
+            Q.phone_login(Q.load_config(ACCOUNTS), {
+                "phone": "13800000000", "verification_code": "x"})
+        self.assertEqual(state["phone_login_calls"], 0)
+
+    def test_wechat_qr_poll_then_login_and_import(self):
+        state["wechat_poll_sequence"] = [
+            {"errcode": 408}, {"errcode": 404},
+            {"errcode": 405, "code": "wx-code-1"},
+        ]
+        cfg = Q.load_config(ACCOUNTS)
+        started = Q.wechat_login_start(cfg)
+        sid = started["session_id"]
+        self.assertEqual(started["status"], "pending")
+        self.assertTrue(started["qr_image_url"].endswith("wb-fake-wechat-uuid"))
+        self.assertEqual(state["wechat_authorize_calls"], 1)
+        self.assertEqual(len(state["wechat_state"]), 32)
+        self.assertEqual(state["wechat_authorize_params"]["appid"],
+                         Q.LOGIN_WECHAT_APP_ID)
+        self.assertTrue(state["wechat_authorize_params"]["redirect_uri"]
+                        .startswith(base))
+
+        first = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(first["status"], "pending")
+        second = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(second["status"], "scanned")
+        done = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(done["status"], "success")
+        self.assertEqual(done["account"]["uid"], "456")
+        self.assertEqual(state["wechat_exchange_calls"], 1)
+        self.assertEqual(state["wechat_relay_params"]["code"], "wx-code-1")
+        self.assertEqual(state["last_wechat_exchange_body"]["ticket"], "ticket-123")
+        self.assertEqual(state["last_wechat_exchange_body"]["channelId"], "quwork_chat")
+        self.assertEqual(state["last_wechat_exchange_body"]["state"],
+                         state["wechat_state"])
+        public = json.dumps(done, ensure_ascii=False)
+        self.assertNotIn("access-login-wechat", public)
+        self.assertNotIn("wechat-token", public)
+        self.assertEqual(len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts), 1)
+        # 成功后的重复 poll 不再打微信/换票接口。
+        again = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(again["status"], "success")
+        self.assertEqual(state["wechat_exchange_calls"], 1)
+
+    def test_wechat_need_bind_then_phone_binds_wechat(self):
+        state["wechat_need_bind"] = True
+        state["wechat_bind_required"] = "wechat-bind-token"
+        state["wechat_poll_sequence"] = [{"errcode": 405, "code": "wx-code-bind"}]
+        cfg = Q.load_config(ACCOUNTS)
+        sid = Q.wechat_login_start(cfg)["session_id"]
+        pending = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(pending["status"], "need_bind")
+        self.assertNotIn("wechat_token", json.dumps(pending))
+        self.assertEqual(len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts), 0)
+        Q.send_login_code({"phone": "13800000000"})
+        done = Q.phone_login(cfg, {
+            "phone": "13800000000", "verification_code": "2468",
+            "wechat_session_id": sid})
+        self.assertTrue(done["ok"])
+        self.assertEqual(state["last_phone_login_body"]["wechat_token"],
+                         "wechat-bind-token")
+        self.assertEqual(len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts), 1)
+        self.assertEqual(Q.wechat_login_poll(cfg, {"session_id": sid})["status"],
+                         "success")
+
+    def test_wechat_bad_code_and_missing_session(self):
+        state["wechat_poll_sequence"] = [{"errcode": 405, "code": "wx-code-bad"}]
+        state["wechat_exchange_fail"] = True
+        cfg = Q.load_config(ACCOUNTS)
+        sid = Q.wechat_login_start(cfg)["session_id"]
+        result = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(result["status"], "error")
+        self.assertIn("fake exchange fail", result["message"])
+        self.assertEqual(len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts), 0)
+        with self.assertRaises(Q.QuWorkNotFound):
+            Q.wechat_login_poll(cfg, {"session_id": "no-such-session"})
+
+    def test_wechat_expires_when_not_scanned(self):
+        state["wechat_poll_sequence"] = []
+        cfg = Q.load_config(ACCOUNTS)
+        sid = Q.wechat_login_start(cfg)["session_id"]
+        with Q._WECHAT_LOGINS_LOCK:
+            Q._WECHAT_LOGINS[sid]["expires_at"] = time.time() - 1
+        result = Q.wechat_login_poll(cfg, {"session_id": sid})
+        self.assertEqual(result["status"], "expired")
 
 
 if __name__ == "__main__":

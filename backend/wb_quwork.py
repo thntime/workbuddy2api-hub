@@ -52,6 +52,23 @@ REFRESH_PATH = "/api/user/refresh"
 REWARD_STATUS_PATH = "/api/user/daily-reward/status"
 REWARD_CLAIM_PATH = "/api/user/daily-reward/claim"
 
+# 网页版登录（手机号 / 微信扫码）。这两个接口与 Chat 前端 runtimeConfig 里的
+# account.paths 一致；验证码登录走 client/login，二维码登录走微信 qrconnect
+# 的公开 long-poll 流程，最终再换 QuWork 的 share ticket。
+LOGIN_SEND_CODE_PATH = "/api/sendVerifyCode"
+LOGIN_PHONE_PATH = "/api/user/client/login"
+LOGIN_WECHAT_EXCHANGE_PATH = "/api/oauth/wechat/share/exchange"
+LOGIN_PHONE_PLATFORM = "qurvis"
+LOGIN_CHANNEL_ID = "quwork_chat"
+LOGIN_WECHAT_APP_ID = "wxac3315fe86ebb901"
+LOGIN_WECHAT_AUTH_URL = "https://open.weixin.qq.com/connect/qrconnect"
+LOGIN_WECHAT_QRCODE_URL = "https://open.weixin.qq.com/connect/qrcode/"
+LOGIN_WECHAT_LONGPOLL_URL = "https://long.open.weixin.qq.com/connect/l/qrconnect"
+LOGIN_WECHAT_REDIRECT_URI = (
+    "https://llm.rrzu.com/api/oauth/wechat/share/callback/quwork-chat-prod")
+LOGIN_WECHAT_TTL_SECONDS = 300.0
+LOGIN_POLL_TIMEOUT_SECONDS = 30.0
+
 WEB_VERSION = "1.0"
 WEB_ENV = "prod"
 # quwork 的 istio 网关对没有浏览器 UA 的请求直接回 405 HTML；这不是鉴权失败，
@@ -122,6 +139,8 @@ DEFAULTS = {
 _LOCK = threading.RLock()
 _POOLS = {}
 _POOLS_LOCK = threading.RLock()
+_WECHAT_LOGINS = {}
+_WECHAT_LOGINS_LOCK = threading.RLock()
 
 
 # ---------------------------------------------------------------------------
@@ -1995,6 +2014,486 @@ def import_credentials(config, payload):
             "errors": errors}
 
 
+# ---------------------------------------------------------------------------
+# 网页版直接登录：手机号 + 短信验证码 / 微信扫码
+# ---------------------------------------------------------------------------
+
+class _WeChatNoRedirect(urllib.request.HTTPRedirectHandler):
+    """停止在微信回跳的 302 上：Location 的 #ticket 才是要用的登录票据。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _login_request_json(url, method="GET", body=None, form=None, timeout=20.0):
+    """调 QuWork 登录接口并解析 JSON；不打印、不保存响应里的 token。"""
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": WEB_USER_AGENT,
+        "X-QuWork-Chat-Env": WEB_ENV,
+        "X-QuWork-Chat-Version": WEB_VERSION,
+        "X-Request-Id": secrets.token_hex(16),
+        "Accept-Language": "zh-CN",
+        "Origin": "https://quwork.cn",
+        "Referer": "https://quwork.cn/chat/",
+    }
+    payload = None
+    if form is not None:
+        payload = urllib.parse.urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    elif body is not None:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=payload, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        message = _http_error_text(exc)
+        raise QuWorkUpstreamError(
+            "QuWork 登录接口 HTTP %d: %s" % (exc.code, message), status=exc.code)
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
+            OSError) as exc:
+        raise QuWorkUnavailable("连不上 QuWork 登录接口：%s" % (exc,))
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        raise QuWorkUpstreamError("QuWork 登录接口返回了非 JSON")
+    if not isinstance(parsed, dict):
+        raise QuWorkUpstreamError("QuWork 登录接口返回结构不是对象")
+    return parsed
+
+
+def _login_data(parsed, fallback="QuWork 登录失败"):
+    """把 `{success:true,data:...}` 解成 data；业务失败用 400 返回给面板。"""
+    if parsed.get("success") is not True:
+        raise QuWorkBadRequest(str(parsed.get("message") or fallback)[:300])
+    return parsed.get("data")
+
+
+def _login_api_post(path, body=None, form=False, timeout=20.0):
+    return _login_request_json(
+        ACCOUNT_BASE.rstrip("/") + path, "POST", body=body, form=body if form else None,
+        timeout=timeout)
+
+
+def _login_phone(raw):
+    phone = re.sub(r"\D", "", str(raw or ""))
+    if phone.startswith("86") and len(phone) == 13:
+        phone = phone[2:]
+    if not re.fullmatch(r"1[3-9]\d{9}", phone):
+        raise QuWorkBadRequest("请输入正确的 11 位手机号")
+    return phone
+
+
+def _login_code(raw):
+    code = str(raw or "").strip()
+    if not re.fullmatch(r"\d{4,8}", code):
+        raise QuWorkBadRequest("请输入正确的短信验证码")
+    return code
+
+
+def send_login_code(payload):
+    """POST /quwork/accounts/login/sms/send：向 QuWork 请求登录短信验证码。"""
+    payload = payload if isinstance(payload, dict) else {}
+    phone = _login_phone(payload.get("phone"))
+    captcha = str(payload.get("aliyun_captcha") or payload.get("captcha") or "").strip()
+    path = LOGIN_SEND_CODE_PATH
+    if captcha:
+        path += "?" + urllib.parse.urlencode({"aliyun_captcha": captcha[:4096]})
+    parsed = _login_api_post(path, {"phone": phone, "type": "login"}, form=True)
+    _login_data(parsed, "验证码发送失败")
+    return {"ok": True, "message": str(parsed.get("message") or "验证码已发送")[:120],
+            "cooldown": 60}
+
+
+def _login_auth_doc(data):
+    """把手机号/微信登录返回的一组 {token, expire, llm_token, user} 归一成导入文档。"""
+    if not isinstance(data, dict):
+        raise QuWorkError("QuWork 登录响应结构不是对象")
+    token = _strip_bearer(_first_text(data, ("token", "accessToken", "access_token")))
+    if not token:
+        raise QuWorkError("QuWork 登录响应没有 token")
+    user = data.get("user") if isinstance(data.get("user"), dict) else {}
+    user = dict(user)
+    # 手机号登录返回的 user 是 snake_case；_sanitize_auth_doc 只认 displayName/avatarUrl。
+    if not user.get("displayName"):
+        user["displayName"] = (_first_text(user, ("display_name", "nickname", "name"))
+                               or _first_text(user, ("username", "phone")))
+    if not user.get("avatarUrl"):
+        user["avatarUrl"] = _first_text(user, ("avatar", "avatar_url"))
+    sess = {
+        "access_token": token,
+        "llm_token": _first_text(data, ("llm_token", "llmToken")),
+        "expires_at": _expiry_ms(data.get("expire") or data.get("expiresAt"), token),
+        "user": user,
+    }
+    doc = _sanitize_auth_doc(sess)
+    if doc is None:
+        raise QuWorkError("QuWork 登录响应不是有效的登录态")
+    return doc
+
+
+def _complete_login_account(config, data, method):
+    """登录成功后取 user/self 与 model key，走和导入完全相同的 pool.add 路径。"""
+    directory = config.get("accounts_dir") if isinstance(config, dict) else config
+    doc = _login_auth_doc(data)
+    token = doc["access_token"]
+    me = fetch_self(token)
+    uid = (_first_text(me, ("id", "uid", "user_id", "userId"))
+           or _first_text(doc, ("uid",)) or doc.get("uid"))
+    if uid:
+        doc["uid"] = str(uid)
+    if not doc.get("phone"):
+        doc["phone"] = _first_text(me, ("phone",))
+    if (not doc.get("nickname") or doc.get("nickname") == doc.get("uid")):
+        doc["nickname"] = (_first_text(me, ("displayName", "display_name", "nickname",
+                                             "username"))
+                           or doc.get("nickname") or str(uid or ""))
+    if not doc.get("llm_token"):
+        doc["llm_token"] = fetch_latest_token(token)
+    total, detail = parse_credit(me)
+    if total is not None:
+        doc["credit"] = total
+    doc["credit_detail"] = detail
+    doc["credit_at"] = time.time()
+    doc["login_method"] = method
+    doc["created_at"] = doc.get("created_at") or time.time()
+    doc["updated_at"] = time.time()
+    acct = pool_for(directory, trigger_auto=False).add(doc)
+    return acct.view()
+
+
+def _wechat_login_public(session):
+    """只暴露给面板的字段；微信 wechat_token、uuid 与 state 永不回显。"""
+    out = {
+        "ok": True,
+        "session_id": session["id"],
+        "status": session["status"],
+        "message": session.get("message") or "",
+        "expires_in": max(0, int(session["expires_at"] - time.time())),
+    }
+    if session.get("account"):
+        out["account"] = session["account"]
+    return out
+
+
+def _purge_wechat_logins(now=None):
+    now = time.time() if now is None else float(now)
+    with _WECHAT_LOGINS_LOCK:
+        for sid, session in list(_WECHAT_LOGINS.items()):
+            if session.get("busy"):
+                continue
+            if now - float(session.get("created_at") or 0) > max(600.0, LOGIN_WECHAT_TTL_SECONDS + 60):
+                _WECHAT_LOGINS.pop(sid, None)
+
+
+def _wechat_authorize_uuid(state, timeout=20.0):
+    """打开微信 qrconnect 页面并从 HTML 里取下本次扫码的 uuid。
+
+    WeChat 官方页面的二维码由 uuid 生成，之后用 long.open.weixin.qq.com 的
+    /connect/l/qrconnect 返回 window.wx_errcode（404 已扫码，405 已确认+wx_code）。
+    这两步都不需要浏览器 cookie；扫码确认只需用户用手机微信完成。
+    """
+    query = urllib.parse.urlencode({
+        "appid": LOGIN_WECHAT_APP_ID,
+        "redirect_uri": LOGIN_WECHAT_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "snsapi_login",
+        "state": state,
+    })
+    req = urllib.request.Request(
+        LOGIN_WECHAT_AUTH_URL + "?" + query,
+        headers={"User-Agent": WEB_USER_AGENT, "Accept": "text/html,application/xhtml+xml"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            html = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raise QuWorkUpstreamError("微信登录授权页 HTTP %d" % exc.code, status=exc.code)
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
+            OSError) as exc:
+        raise QuWorkUnavailable("连不上微信登录授权页：%s" % (exc,))
+    match = re.search(r"qrconnect\?uuid=([A-Za-z0-9_-]{8,64})", html)
+    if not match:
+        raise QuWorkUpstreamError("微信登录页没有返回二维码 uuid")
+    return match.group(1)
+
+
+def _wechat_long_poll(uuid, last=None, timeout=None):
+    """一次微信 qrconnect long-poll：返回 (errcode, wx_code)。"""
+    params = {"uuid": uuid}
+    if last:
+        params["last"] = str(last)
+    params["_"] = str(int(time.time() * 1000))
+    url = LOGIN_WECHAT_LONGPOLL_URL + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": WEB_USER_AGENT,
+        "Accept": "*/*",
+        "Referer": "https://open.weixin.qq.com/",
+    })
+    try:
+        with urllib.request.urlopen(
+                req, timeout=timeout or LOGIN_POLL_TIMEOUT_SECONDS) as resp:
+            text = resp.read(1024 * 64).decode("utf-8", "replace")
+    except (socket.timeout, TimeoutError):
+        # 微信的 long-poll 超时等价于 408：这次没变化，调用方稍后再问。
+        return 408, ""
+    except urllib.error.HTTPError as exc:
+        raise QuWorkUpstreamError("微信扫码状态接口 HTTP %d" % exc.code, status=exc.code)
+    except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        raise QuWorkUnavailable("连不上微信扫码状态接口：%s" % (exc,))
+    code_match = re.search(r"wx_errcode\s*=\s*['\"]?(-?\d+)", text)
+    if not code_match:
+        raise QuWorkUpstreamError("微信扫码状态接口返回无法解析")
+    code_value = int(code_match.group(1))
+    wx_match = re.search(r"wx_code\s*=\s*['\"]([^'\"]*)['\"]", text)
+    return code_value, (wx_match.group(1) if wx_match else "")
+
+
+def _wechat_relay_location(code, state, timeout=20.0):
+    """回调 relay 只返回 302；#ticket=... 才是 QuWork 的微信登录票据。"""
+    url = LOGIN_WECHAT_REDIRECT_URI + "?" + urllib.parse.urlencode(
+        {"code": code, "state": state})
+    opener = urllib.request.build_opener(_WeChatNoRedirect)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": WEB_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    })
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            location = resp.headers.get("Location", "")
+            resp.read(1024)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (301, 302, 303, 307, 308):
+            raise QuWorkUpstreamError("微信登录回跳 HTTP %d: %s" % (
+                exc.code, _http_error_text(exc)), status=exc.code)
+        status = exc.code
+        location = exc.headers.get("Location", "")
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
+            OSError) as exc:
+        raise QuWorkUnavailable("微信登录回跳失败：%s" % (exc,))
+    if status not in (301, 302, 303, 307, 308) or not location:
+        raise QuWorkUpstreamError("微信登录回跳没有返回登录票据")
+    return location
+
+
+def _wechat_callback_values(location):
+    parsed = urllib.parse.urlsplit(location)
+    values = {}
+    if parsed.fragment:
+        values.update(dict(urllib.parse.parse_qsl(parsed.fragment, keep_blank_values=True)))
+    if parsed.query:
+        for key, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True):
+            values.setdefault(key, value)
+    return values
+
+
+_WECHAT_ERROR_TEXT = {
+    "invalid_state": "微信授权信息已失效，请重新扫码",
+    "missing_code": "微信授权信息已失效，请重新扫码",
+    "user_disabled": "该微信账号已被禁止登录",
+    "system_busy": "微信登录服务繁忙，请稍后重试",
+    "wechat_exchange_failed": "微信登录票据交换失败，请重新扫码",
+}
+
+
+def _wechat_exchange_code(code, state):
+    """code -> 回跳 302 的 #ticket -> 换 QuWork Chat 登录态（不打印 token）。"""
+    if not code:
+        raise QuWorkBadRequest("微信扫码登录没有返回授权码，请重新扫码")
+    location = _wechat_relay_location(code, state)
+    values = _wechat_callback_values(location)
+    if values.get("error"):
+        raise QuWorkBadRequest(_WECHAT_ERROR_TEXT.get(
+            str(values.get("error")), "微信登录失败，请重新扫码"))
+    if values.get("state") and values.get("state") != state:
+        raise QuWorkBadRequest("微信登录状态不匹配，请重新扫码")
+    ticket = str(values.get("ticket") or "").strip()
+    if not ticket:
+        raise QuWorkBadRequest("微信登录没有返回登录票据，请重新扫码")
+    parsed = _login_api_post(
+        LOGIN_WECHAT_EXCHANGE_PATH,
+        {"ticket": ticket, "state": state, "channelId": LOGIN_CHANNEL_ID})
+    data = _login_data(parsed, "微信登录失败，请重新扫码")
+    if not isinstance(data, dict):
+        raise QuWorkError("微信登录响应结构不是对象")
+    return data
+
+
+def wechat_login_start(config=None):
+    """开始一次微信扫码登录：取 uuid，返回官方二维码图片地址与会话号。"""
+    _purge_wechat_logins()
+    state = secrets.token_hex(16)
+    uuid = _wechat_authorize_uuid(state)
+    sid = secrets.token_urlsafe(18)
+    now = time.time()
+    session = {
+        "id": sid,
+        "state": state,
+        "uuid": uuid,
+        "created_at": now,
+        "expires_at": now + LOGIN_WECHAT_TTL_SECONDS,
+        "status": "pending",
+        "message": "请用微信扫码，并在手机上确认登录",
+        "qr_image_url": LOGIN_WECHAT_QRCODE_URL + uuid,
+        "last": None,
+        "busy": False,
+        "wechat_token": "",
+        "account": None,
+    }
+    with _WECHAT_LOGINS_LOCK:
+        _WECHAT_LOGINS[sid] = session
+        out = _wechat_login_public(session)
+    out["qr_image_url"] = session["qr_image_url"]
+    return out
+
+
+def _wechat_session(session_id):
+    sid = str(session_id or "").strip()
+    if not sid:
+        raise QuWorkBadRequest("缺少微信登录会话号")
+    with _WECHAT_LOGINS_LOCK:
+        session = _WECHAT_LOGINS.get(sid)
+    if session is None:
+        raise QuWorkNotFound("微信登录会话不存在或已过期，请重新生成二维码")
+    return session
+
+
+def wechat_login_poll(config, payload):
+    """长轮询微信扫码状态；405 后自动换 ticket + QuWork 登录态并入库。"""
+    payload = payload if isinstance(payload, dict) else {}
+    session = _wechat_session(payload.get("session_id"))
+    sid = session["id"]
+    with _WECHAT_LOGINS_LOCK:
+        if session["status"] in ("success", "need_bind", "error", "expired"):
+            return _wechat_login_public(session)
+        if time.time() >= session["expires_at"]:
+            session["status"] = "expired"
+            session["message"] = "二维码已过期，请刷新二维码"
+            return _wechat_login_public(session)
+        if session.get("busy"):
+            return _wechat_login_public(session)
+        session["busy"] = True
+        uuid = session["uuid"]
+        state = session["state"]
+        last = session.get("last")
+    try:
+        errcode, wx_code = _wechat_long_poll(uuid, last=last)
+        with _WECHAT_LOGINS_LOCK:
+            live = _WECHAT_LOGINS.get(sid)
+            if live is not session:
+                raise QuWorkNotFound("微信登录会话已失效，请重新生成二维码")
+            if errcode == 405:
+                if not wx_code:
+                    session["status"] = "error"
+                    session["message"] = "微信确认登录但没有返回授权码，请重新扫码"
+                else:
+                    try:
+                        data = _wechat_exchange_code(wx_code, state)
+                    except QuWorkError as exc:
+                        session["status"] = "error"
+                        session["message"] = str(exc)[:300]
+                    else:
+                        if data.get("bind_type") == "need_bind" and data.get("wechat_token"):
+                            session["status"] = "need_bind"
+                            session["wechat_token"] = str(data["wechat_token"])
+                            session["message"] = (
+                                "该微信尚未绑定 QuWork 账号，请用手机号验证码登录完成绑定")
+                        else:
+                            try:
+                                session["account"] = _complete_login_account(
+                                    config, data, "wechat")
+                            except QuWorkError as exc:
+                                session["status"] = "error"
+                                session["message"] = str(exc)[:300]
+                            else:
+                                session["status"] = "success"
+                                session["message"] = "微信登录成功，已加入账号池"
+            elif errcode == 404:
+                session["status"] = "scanned"
+                session["message"] = "已扫码，请在手机上确认登录"
+                session["last"] = 404
+            elif errcode == 408:
+                session["last"] = None
+                if session["status"] != "scanned":
+                    session["message"] = "请用微信扫码，并在手机上确认登录"
+            elif errcode == 403:
+                session["status"] = "scanned"
+                session["message"] = "已取消授权；可重新扫码，或刷新二维码"
+                session["last"] = 403
+            elif errcode == 402:
+                session["status"] = "expired"
+                session["message"] = "二维码已失效，请刷新二维码"
+            else:
+                session["status"] = "error"
+                session["message"] = "微信扫码状态异常（%d），请刷新二维码" % errcode
+            session["busy"] = False
+            return _wechat_login_public(session)
+    except QuWorkError as exc:
+        with _WECHAT_LOGINS_LOCK:
+            session["status"] = "error"
+            session["message"] = str(exc)[:300]
+            session["busy"] = False
+        return _wechat_login_public(session)
+    except Exception as exc:  # noqa: BLE001 - 面板要拿到可读错误并停止轮询
+        with _WECHAT_LOGINS_LOCK:
+            session["status"] = "error"
+            session["message"] = "微信登录状态查询失败：%s" % str(exc)[:200]
+            session["busy"] = False
+        return _wechat_login_public(session)
+    finally:
+        with _WECHAT_LOGINS_LOCK:
+            if _WECHAT_LOGINS.get(sid) is session:
+                session["busy"] = False
+
+
+def phone_login(config, payload):
+    """手机号 + 短信验证码直接登录并入库；可带 need_bind 的微信会话完成绑定。"""
+    payload = payload if isinstance(payload, dict) else {}
+    phone = _login_phone(payload.get("phone"))
+    code = _login_code(payload.get("verification_code") or payload.get("code"))
+    wechat_sid = str(payload.get("wechat_session_id") or "").strip()
+    wechat_token = ""
+    wechat_session = None
+    if wechat_sid:
+        wechat_session = _wechat_session(wechat_sid)
+        # 只有刚才扫码确认为 need_bind 的会话才能提供绑定 token。
+        if wechat_session.get("status") == "need_bind":
+            wechat_token = str(wechat_session.get("wechat_token") or "")
+    body = {
+        "phone": phone,
+        "verification_code": code,
+        "platform": LOGIN_PHONE_PLATFORM,
+        "device_identifier": secrets.token_hex(32),
+        "device_uuid": "",
+        "channelId": LOGIN_CHANNEL_ID,
+    }
+    if wechat_token:
+        body["wechat_token"] = wechat_token
+    parsed = _login_api_post(LOGIN_PHONE_PATH, body)
+    data = _login_data(parsed, "手机号登录失败")
+    account = _complete_login_account(config, data, "phone")
+    if wechat_session is not None:
+        with _WECHAT_LOGINS_LOCK:
+            if wechat_sid in _WECHAT_LOGINS:
+                wechat_session = _WECHAT_LOGINS[wechat_sid]
+                if wechat_token:
+                    wechat_session["status"] = "success"
+                    wechat_session["message"] = "微信绑定并登录成功，已加入账号池"
+                    wechat_session["wechat_token"] = ""
+                    wechat_session["account"] = account
+    return {"ok": True, "message": "登录成功，已加入账号池", "account": account}
+
+
+def wechat_login_cancel(payload):
+    payload = payload if isinstance(payload, dict) else {}
+    sid = str(payload.get("session_id") or "").strip()
+    with _WECHAT_LOGINS_LOCK:
+        _WECHAT_LOGINS.pop(sid, None)
+    return {"ok": True}
+
+
 def desktop_scan(config):
     """只读扫描桌面版 QuWork 的落盘凭据（保留给旧插件路径）。"""
     result = {"found": False, "paths": []}
@@ -2197,6 +2696,16 @@ def handle_admin(app, handler, path, payload):
             return handler._json(200, overview(cfg, force=True))
         if path == "/quwork/accounts/import":
             return handler._json(200, import_credentials(cfg, payload))
+        if path == "/quwork/accounts/login/sms/send":
+            return handler._json(200, send_login_code(payload))
+        if path == "/quwork/accounts/login/sms":
+            return handler._json(200, phone_login(cfg, payload))
+        if path == "/quwork/accounts/login/wechat/start":
+            return handler._json(200, wechat_login_start(cfg))
+        if path == "/quwork/accounts/login/wechat/poll":
+            return handler._json(200, wechat_login_poll(cfg, payload))
+        if path == "/quwork/accounts/login/wechat/cancel":
+            return handler._json(200, wechat_login_cancel(payload))
         if path == "/quwork/desktop/scan":
             return handler._json(200, desktop_scan(cfg))
         if path == "/quwork/desktop/import":

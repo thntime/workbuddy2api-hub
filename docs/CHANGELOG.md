@@ -1,3 +1,13 @@
+## v2.8.4.2
+
+- **QuWork 看板内直接登录（两套）**：在「QuWork 账号」下新增「手机号登录」和「微信扫码登录」；成功后自动加入或更新账号池，沿用原有 `_sanitize_auth_doc` / `fetch_self` / `fetch_latest_token` / `pool.add` 路径，兼容既有登录态 JSON 导入与 token 自动续期。
+  - 手机号 + 短信验证码：新增 `POST /quwork/accounts/login/sms/send`（发码）与 `POST /quwork/accounts/login/sms`（校验并登录）；发送时表单携带 `phone` / `type=login`，登录时按官网 Chat 前端格式携带 `platform=qurvis`、`channelId=quwork_chat`、随机 64 位 hex `device_identifier`，并透传可选 `aliyun_captcha`。当前官网实测不带 captcha token 也可发码。
+  - 微信扫码：新增 `POST /quwork/accounts/login/wechat/start` 与 `POST /quwork/accounts/login/wechat/poll`。服务端请求官方 qrconnect 页面返回的二维码图片与 uuid，再长轮询 `/connect/l/qrconnect` 的 `wx_errcode`（404 已扫码 / 405 已确认）；用 `wx_code` 读取 relay 302 的 `#ticket` 并调 QuWork share exchange 换取登录态，登录响应不回显 access token、state 或 `wechat_token`。登录会话只在内存保留 300 秒，不落盘。
+  - 微信未绑定手机号时（`bind_type=need_bind`）自动切到手机号验证码面板，登录请求携带该会话的 `wechat_token` 完成绑定；手机号与微信登录共享同一状态机，`/quwork/accounts/login/wechat/cancel` 可取消会话。
+  - 面板新增登录按钮、手机号 + 短信验证码表单、微信二维码与状态提示；中英繁三语词典同步补条目。原有粘贴 localStorage JSON 的导入入口保留。
+  - 回归：`_test_quwork_native.py`、`_test_quwork_routing.py` 与 `_test_quwork_ui.js` 增补登录状态机/路由/UI 断言；假上游新增手机号、微信授权、long-poll、relay、exchange 路由。Python 全量 399 passed / 0 failed / 0 skipped；真实接口联调手机号登录与微信扫码均成功入池（使用隔离临时账号目录）。
+- **修复 QuWork 在 next 看板里的入口与页签显示**：模型目录、账号的「版本视图」补齐 QuWork（未启用时仍隐藏），同步菜单、标签、高亮与总览第五张 QuWork 视图卡；设置里的「顶部页签显示」按 next 的 10 个主 tab 生成并包含「总览」，隐藏 overview 后刷新会退到可见页；账号页描述补齐 QuWork。新增对应前端回归断言。
+
 ## v2.8.4.1
 
 - **新增第五出口 `quwork`（QuWork 网页版登录态，默认关闭）**：新增 `backend/wb_quwork.py`，用 quwork.cn/chat 的登录态（`quwork-chat-auth`）走 platform 账号接口换取并自动续期 llmToken；固定 12 个插件模型，支持 Chat / Responses / Messages 与思考档位（off/low/high/max，不向不支持的模型发 `reasoning_effort`）。积分取 `points_entitlement.total_points`，每请求消耗沿用余额差回填；每日签到按 `next_refresh_at + 90s` 排程自动领取。设置默认关闭，新增 `realm=quwork` 的模型目录、Key/出口绑定与回退链；看板新增 QuWork 视图、设置开关与账号导入/启停/刷新积分/签到，补齐英文与繁体词典。仅文本/视觉对话，不含生图、视频、TTS 或 embedding。

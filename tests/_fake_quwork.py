@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl, quote
 
 DEFAULT_POINTS = "100.5"
 
@@ -27,6 +28,52 @@ class _Handler(BaseHTTPRequestHandler):
         st = self.server.state
         st["requests"].append({"method": "GET", "path": self.path,
                                "auth": self.headers.get("Authorization", "")})
+        path_only, _, query = self.path.partition("?")
+        if path_only == "/wechat/authorize":
+            params = dict(parse_qsl(query))
+            st["wechat_authorize_calls"] = st.get("wechat_authorize_calls", 0) + 1
+            st["wechat_state"] = params.get("state", "")
+            st["wechat_authorize_params"] = params
+            uuid = st.get("wechat_uuid", "wb-fake-wechat-uuid")
+            page = ("<html><script>// long.open.weixin.qq.com/connect/l/qrconnect"
+                    "?uuid=" + uuid + "\n</script></html>").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
+        if path_only == "/wechat/longpoll":
+            params = dict(parse_qsl(query))
+            st.setdefault("wechat_poll_queries", []).append(params)
+            sequence = st.setdefault("wechat_poll_sequence", [])
+            item = sequence.pop(0) if sequence else {"errcode": 408}
+            code = int(item.get("errcode", 408))
+            wx_code = str(item.get("code", ""))
+            text = ("window.wx_errcode=%d;window.wx_code='%s';" % (
+                code, wx_code.replace("'", "\\'"))).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+            return
+        if path_only == "/wechat/relay":
+            params = dict(parse_qsl(query))
+            st["wechat_relay_calls"] = st.get("wechat_relay_calls", 0) + 1
+            st["wechat_relay_params"] = params
+            ticket = st.get("wechat_ticket", "ticket-123")
+            loc = ("https://quwork.cn/chat/auth/wechat/callback#ticket="
+                   + quote(ticket, safe="") + "&state=" + quote(params.get("state", ""), safe=""))
+            if st.get("wechat_relay_error"):
+                loc = ("https://quwork.cn/chat/auth/wechat/callback#error="
+                       + quote(str(st["wechat_relay_error"]), safe="")
+                       + "&state=" + quote(params.get("state", ""), safe=""))
+            self.send_response(302)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/api/user/self":
             if st.get("fail_self"):
                 return self._send_json({"success": False, "message": "fake self fail"}, 500)
@@ -73,13 +120,77 @@ class _Handler(BaseHTTPRequestHandler):
         st = self.server.state
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
-        try:
-            body = json.loads(raw.decode("utf-8")) if raw else {}
-        except Exception:
-            body = {}
+        content_type = self.headers.get("Content-Type", "")
+        if "application/x-www-form-urlencoded" in content_type:
+            body = dict(parse_qsl(raw.decode("utf-8", "replace")))
+        else:
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception:
+                body = {}
         st["requests"].append({"method": "POST", "path": self.path,
                                "auth": self.headers.get("Authorization", ""),
                                "body": body})
+        path_only = self.path.partition("?")[0]
+        if path_only == "/api/sendVerifyCode":
+            st["sms_calls"] = st.get("sms_calls", 0) + 1
+            st["last_sms_body"] = body
+            if st.get("send_code_fail"):
+                self._send_json({"success": False, "message": "fake send code fail"}, 200)
+                return
+            self._send_json({"success": True, "message": "验证码发送成功", "data": None})
+            return
+        if path_only == "/api/user/client/login":
+            st["phone_login_calls"] = st.get("phone_login_calls", 0) + 1
+            st["last_phone_login_body"] = body
+            if st.get("phone_login_fail"):
+                self._send_json({"success": False, "message": "fake phone login fail"}, 200)
+                return
+            if body.get("verification_code") != st.get("sms_code", "2468"):
+                self._send_json({"success": False, "message": "验证码错误或已过期"}, 200)
+                return
+            if str(st.get("wechat_bind_required", "")) and (
+                    body.get("wechat_token") != st["wechat_bind_required"]):
+                self._send_json({"success": False, "message": "微信绑定校验失败"}, 200)
+                return
+            user = {
+                "id": st.get("uid", 123), "username": "quwork-tester",
+                "phone": st.get("login_phone", "13800000000"),
+                "display_name": "QuWork Tester", "wechat_id": st.get("wechat_id", ""),
+            }
+            self._send_json({"success": True, "message": "", "data": {
+                "expire": int(time.time()) + 7200, "is_new": False,
+                "llm_token": st.get("login_llm_token", "sk-login-llm"),
+                "token": st.get("login_access_token", "access-login-phone"),
+                "user": user,
+            }})
+            return
+        if path_only == "/api/oauth/wechat/share/exchange":
+            st["wechat_exchange_calls"] = st.get("wechat_exchange_calls", 0) + 1
+            st["last_wechat_exchange_body"] = body
+            if st.get("wechat_exchange_fail"):
+                self._send_json({"success": False, "message": "fake exchange fail"}, 200)
+                return
+            if body.get("ticket") != st.get("wechat_ticket", "ticket-123"):
+                self._send_json({"success": False, "message": "微信登录票据无效"}, 200)
+                return
+            if body.get("state") != st.get("wechat_state", body.get("state")):
+                self._send_json({"success": False, "message": "state 不匹配"}, 200)
+                return
+            if st.get("wechat_need_bind"):
+                self._send_json({"success": True, "message": "", "data": {
+                    "bind_type": "need_bind",
+                    "wechat_token": st.get("wechat_bind_token", "wechat-bind-token"),
+                }})
+                return
+            user = {"id": st.get("uid", 123), "username": "quwork-tester",
+                    "phone": st.get("login_phone", "13800000000"),
+                    "display_name": "QuWork Tester"}
+            self._send_json({"success": True, "message": "", "data": {
+                "expire": int(time.time()) + 7200, "llm_token": "sk-login-wechat",
+                "token": "access-login-wechat", "user": user,
+            }})
+            return
         if self.path == "/api/user/daily-reward/claim":
             st["claim_calls"] += 1
             if st.get("claim_fails"):
@@ -158,6 +269,9 @@ def start_server():
         "chat_mode": "text", "fail_chat_status": 0, "claim_fails": False,
         "can_claim": True, "claimed": False, "consecutive_days": 2,
         "last_chat_body": None,
+        "sms_code": "2468", "sms_calls": 0, "phone_login_calls": 0,
+        "wechat_state": "", "wechat_exchange_calls": 0, "wechat_authorize_calls": 0,
+        "wechat_ticket": "ticket-123", "wechat_poll_sequence": [],
     }
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     srv.state = state
@@ -174,14 +288,22 @@ def stop_server(srv):
 
 
 def patch_quwork_module(mod, base):
-    """把 wb_quwork 的三个上游基址指到假服务；返回恢复函数。"""
-    old = (mod.ACCOUNT_BASE, mod.LLM_BASE, mod.DAILY_BASE, mod.DAILY_FALLBACK_BASE)
+    """把 wb_quwork 的账号 / LLM / 签到 / 微信登录上游基址指到假服务；返回恢复函数。"""
+    old = (mod.ACCOUNT_BASE, mod.LLM_BASE, mod.DAILY_BASE, mod.DAILY_FALLBACK_BASE,
+           mod.LOGIN_WECHAT_AUTH_URL, mod.LOGIN_WECHAT_QRCODE_URL,
+           mod.LOGIN_WECHAT_LONGPOLL_URL, mod.LOGIN_WECHAT_REDIRECT_URI)
     mod.ACCOUNT_BASE = base
     mod.LLM_BASE = base
     mod.DAILY_BASE = base
     mod.DAILY_FALLBACK_BASE = base
+    mod.LOGIN_WECHAT_AUTH_URL = base + "/wechat/authorize"
+    mod.LOGIN_WECHAT_QRCODE_URL = base + "/wechat/qrcode/"
+    mod.LOGIN_WECHAT_LONGPOLL_URL = base + "/wechat/longpoll"
+    mod.LOGIN_WECHAT_REDIRECT_URI = base + "/wechat/relay"
 
     def restore():
         (mod.ACCOUNT_BASE, mod.LLM_BASE, mod.DAILY_BASE,
-         mod.DAILY_FALLBACK_BASE) = old
+         mod.DAILY_FALLBACK_BASE, mod.LOGIN_WECHAT_AUTH_URL,
+         mod.LOGIN_WECHAT_QRCODE_URL, mod.LOGIN_WECHAT_LONGPOLL_URL,
+         mod.LOGIN_WECHAT_REDIRECT_URI) = old
     return restore

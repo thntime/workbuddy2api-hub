@@ -154,6 +154,44 @@ try:
           st == 200 and len((Q.pool_for(ACCOUNTS, trigger_auto=False)).accounts) == 1,
           (st, acct_imp))
 
+    print("== direct login: phone SMS + WeChat QR ==")
+    state["sms_code"] = "2468"
+    st, unauth_sms = call_json("POST", "/quwork/accounts/login/sms/send",
+                               {"phone": "13800000000"})
+    check("login endpoints require the panel session", st == 401, (st, unauth_sms))
+    st, sms_sent = call_json("POST", "/quwork/accounts/login/sms/send",
+                             {"phone": "13800000000"}, token=PANEL_TOK)
+    check("POST /quwork/accounts/login/sms/send ok",
+          st == 200 and sms_sent.get("ok") and state["sms_calls"] == 1,
+          (st, sms_sent))
+    st, bad_sms = call_json("POST", "/quwork/accounts/login/sms", {
+        "phone": "13800000000", "verification_code": "0000"}, token=PANEL_TOK)
+    check("wrong SMS code returns 400 with the upstream message",
+          st == 400 and "验证码错误" in json.dumps(bad_sms, ensure_ascii=False),
+          (st, bad_sms))
+    st, phone_ok = call_json("POST", "/quwork/accounts/login/sms", {
+        "phone": "13800000000", "verification_code": "2468"}, token=PANEL_TOK)
+    check("phone login succeeds and joins the existing account",
+          st == 200 and phone_ok.get("ok") and
+          len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts) == 1,
+          (st, phone_ok))
+    state["wechat_poll_sequence"] = [{"errcode": 405, "code": "wx-code-route"}]
+    st, wx_start = call_json("POST", "/quwork/accounts/login/wechat/start", {},
+                              token=PANEL_TOK)
+    check("wechat start returns session + official QR url",
+          st == 200 and wx_start.get("status") == "pending" and
+          wx_start.get("session_id") and "wb-fake-wechat-uuid" in
+          (wx_start.get("qr_image_url") or ""), (st, wx_start))
+    st, wx_poll = call_json("POST", "/quwork/accounts/login/wechat/poll", {
+        "session_id": wx_start.get("session_id")}, token=PANEL_TOK)
+    check("wechat poll reaches success and stores one account",
+          st == 200 and wx_poll.get("status") == "success" and
+          len(Q.pool_for(ACCOUNTS, trigger_auto=False).accounts) == 1,
+          (st, wx_poll))
+    check("wechat tokens are never echoed in poll response",
+          "access-login-wechat" not in json.dumps(wx_poll, ensure_ascii=False) and
+          "wechat_token" not in json.dumps(wx_poll, ensure_ascii=False), wx_poll)
+
     print("== models ==")
     st, mlist = call_json("GET", "/v1/models?realm=quwork", key=KEY)
     ids = {m["id"] for m in (mlist.get("data") or [])}
