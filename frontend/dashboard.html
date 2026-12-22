@@ -3207,6 +3207,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '显示 ': 'Showing ',
     '选择错误码会自动勾选全部命中账号；选中分组后，刷新、测试、补积分和启停仍只作用于该分组': 'Picking an error code selects every matching account; with a group selected, refresh, test, credits and enable/disable still apply to that group only',
     '临期': 'Expiring',
+    '接近临期': 'Approaching expiry',
     '为每个 Key 绑定专属出口。客户端使用该 Key 请求将固定走对应区域，实现双出口并发。': 'Bind a dedicated exit to each key. Requests made with that key always take the matching region, so both exits run concurrently.',
     '人工映射表 OVERRIDES': 'Manual mapping table OVERRIDES',
     '今日': 'Today',
@@ -18099,9 +18100,10 @@ function raccoonAccountRowHtml(a){
       const hrsLeft = Math.max(0, Math.round(daysLeft * 24));
       const expPtsText = cred.expiring ? (" (" + fmtCredits(cred.expiring) + " 分)") : "";
       if(daysLeft >= 0 && daysLeft <= 3){
-        expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近到期积分约剩 ' + hrsLeft + ' 小时到期' + esc(expPtsText) + '">临期</span>';
+        const urgentPrefix = daysLeft <= 1 ? 'ⓘ ' : '';
+        expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近到期积分约剩 ' + hrsLeft + ' 小时到期' + esc(expPtsText) + '">' + urgentPrefix + '临期</span>';
       }else if(daysLeft > 3 && daysLeft <= 7){
-        expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近到期积分将于 ' + Math.ceil(daysLeft) + ' 天内到期' + esc(expPtsText) + '">7天内到期</span>';
+        expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近到期积分约剩 ' + Math.ceil(daysLeft) + ' 天到期' + esc(expPtsText) + '">接近临期</span>';
       }
     }
     const subParts = [];
@@ -22721,25 +22723,28 @@ function accountRow(a){
   }
   const cred = a.credits;
   let expBadge = '';
-  // 与分派同口径：优先用后端按「当前时刻 + expire_time」算出的 expiringSeconds，
-  // 缺失（旧后端）才回退快照里 0.1 天取整的 earliest_expiring.days_left。
+  // 徽章只表达积分到期提醒，固定口径：≤3 天「临期」、>3 且 ≤7 天「接近临期」、
+  // >7 天不显示；不随 expiring_window_days 或实际分派窗口变化。
+  // 优先用后端按「当前时刻 + expire_time」算出的 expiringSeconds，缺失（旧后端）
+  // 才回退快照里 0.1 天取整的 earliest_expiring.days_left。
   const liveSec = (typeof a.expiringSeconds === 'number') ? a.expiringSeconds : null;
-  const winDays = (typeof a.expiringWindowDays === 'number') ? a.expiringWindowDays : 0;
-  if(liveSec !== null && winDays > 0){
+  if(liveSec !== null){
     const hrs = Math.max(0, Math.round(liveSec / 3600));
-    if(liveSec <= winDays * 86400){
-      expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（在 ' + winDays + ' 天窗口内）">临期</span>';
-    } else if(liveSec <= winDays * 86400 * 2){
-      expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（窗口 ' + winDays + ' 天，处于缓冲带附近）">接近临期</span>';
+    if(liveSec <= 3 * 86400){
+      const urgentPrefix = liveSec <= 86400 ? 'ⓘ ' : '';
+      expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（3 天内临期）">' + urgentPrefix + '临期</span>';
+    } else if(liveSec <= 7 * 86400){
+      expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（3～7 天内到期）">接近临期</span>';
     }
   } else if(cred && cred.earliest_expiring && cred.earliest_expiring.days_left !== undefined && cred.earliest_expiring.days_left !== null){
     const d = Number(cred.earliest_expiring.days_left);
     if(d <= 3 && d >= 0){
       const expEnd = String(cred.earliest_expiring.cycle_end_time || '');
-      expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近套餐包将于 ' + esc(expEnd.slice(5,10)) + ' 到期 (剩' + d.toFixed(1) + '天)">临期</span>';
+      const urgentPrefix = d <= 1 ? 'ⓘ ' : '';
+      expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近套餐包将于 ' + esc(expEnd.slice(5,10)) + ' 到期 (剩' + d.toFixed(1) + '天)">' + urgentPrefix + '临期</span>';
     } else if(d <= 7 && d >= 0){
       const expEnd = String(cred.earliest_expiring.cycle_end_time || '');
-      expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近套餐包将于 ' + esc(expEnd.slice(5,10)) + ' 到期 (剩' + Math.ceil(d) + '天)">7天内到期</span>';
+      expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近套餐包将于 ' + esc(expEnd.slice(5,10)) + ' 到期 (剩' + Math.ceil(d) + '天)">接近临期</span>';
     }
   }
   // 账号档位（#505）读自上游计费摘要，包名原样显示（国际版 Free、国内版体验版），

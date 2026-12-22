@@ -44,7 +44,7 @@ assert.ok(html.includes('class="credit-stack"'), '积分应使用分层容器');
 assert.ok(html.includes('class="credit-main"'), '积分主值应单独一行');
 assert.ok(html.includes('class="credit-meta"'), '到期/明细应位于积分下一层');
 assert.ok(script.indexOf('credit-main') < script.indexOf('credit-meta'), '积分主值应先于明细层渲染');
-assert.ok(script.includes('7天内到期'), '保留七天到期徽章');
+assert.ok(script.includes('接近临期'), '保留 3～7 天到期徽章');
 assert.ok(script.includes('openCreditsDetail(&quot;'), '保留积分明细入口');
 
 assert.ok(script.includes("const DIM_LAYOUT_KEY = 'wb-analytics-dim-layout-v1'"), '列配置应使用版本化本地存储 key');
@@ -100,7 +100,7 @@ dom.installDom({
 const api = new Function(script + `
   window.updateUI = updateUI;
   window.toast = toast;
-  return { cellSortValue, renderAvailableModels, setFilter: v => { MODEL_CATALOG_FILTER = v; } };`)();
+  return { cellSortValue, renderAvailableModels, accountRow, setFilter: v => { MODEL_CATALOG_FILTER = v; } };`)();
 
 const render = models => {
   global.MODELS_DATA = models;
@@ -181,5 +181,48 @@ for (const [lang, expected] of [['en', 'English'], ['zh', '中文']]) {
 }
 cell = noteCell(render([{id: 'escaped', description_en: '<b>"A&B"</b>'}]));
 check('note text and title are escaped', !cell.includes('<b>') && cell.includes('&lt;b&gt;&quot;A&amp;B&quot;&lt;/b&gt;'), cell);
+
+// 3. 账号积分到期徽章固定按 3/7 天分档，不随临期分派窗口变化。
+const expiringRow = (seconds, windowDays) => api.accountRow({
+  uid: 'exp-badge', nickname: 'exp', realm: 'cn', enabled: true,
+  source: 'oauth', product: 'workbuddy',
+  credits: {remain: 10, size: 20},
+  expiringSeconds: seconds, expiringWindowDays: windowDays,
+});
+for (const windowDays of [7, 0]) {
+  const oneDay = expiringRow(86400, windowDays);
+  check('≤1 day prefixes the red badge with ⓘ (window=' + windowDays + ')',
+    />ⓘ 临期<\/span>/.test(oneDay), oneDay);
+  const overOneDay = expiringRow(86400 + 1, windowDays);
+  check('just over 1 day has no ⓘ (window=' + windowDays + ')',
+    !/ⓘ/.test(overOneDay) && />临期<\/span>/.test(overOneDay));
+  check('≤3 days is red expiring (window=' + windowDays + ')',
+    />临期<\/span>/.test(expiringRow(3 * 86400, windowDays)), expiringRow(3 * 86400, windowDays));
+  check('just over 3 days is approaching expiry (window=' + windowDays + ')',
+    />接近临期<\/span>/.test(expiringRow(3 * 86400 + 1, windowDays)));
+  check('≤7 days is approaching expiry (window=' + windowDays + ')',
+    />接近临期<\/span>/.test(expiringRow(7 * 86400, windowDays)));
+  const over = expiringRow(7 * 86400 + 1, windowDays);
+  check('over 7 days has no expiry badge (window=' + windowDays + ')',
+    !/>临期<\/span>|>接近临期<\/span>/.test(over));
+}
+const legacyExpiryRow = daysLeft => api.accountRow({
+  uid: 'exp-badge-legacy', nickname: 'exp', realm: 'cn', enabled: true,
+  source: 'oauth', product: 'workbuddy',
+  credits: {remain: 10, size: 20, earliest_expiring: {
+    days_left: daysLeft, cycle_end_time: '2026-12-24 12:00:00',
+  }},
+});
+check('legacy fallback uses the same 3-day line',
+  />临期<\/span>/.test(legacyExpiryRow(3)));
+check('legacy fallback prefixes ≤1 day with ⓘ',
+  />ⓘ 临期<\/span>/.test(legacyExpiryRow(1)));
+check('legacy fallback has no ⓘ after 1 day',
+  !/ⓘ/.test(legacyExpiryRow(1.1)) && />临期<\/span>/.test(legacyExpiryRow(1.1)));
+check('legacy fallback labels 3–7 days approaching expiry',
+  />接近临期<\/span>/.test(legacyExpiryRow(3.1)) &&
+  />接近临期<\/span>/.test(legacyExpiryRow(7)));
+check('legacy fallback hides the badge after 7 days',
+  !/>临期<\/span>|>接近临期<\/span>/.test(legacyExpiryRow(7.1)));
 
 console.log('_test_ui_layout_refinements.js: all assertions passed');

@@ -165,6 +165,7 @@ try {
       keyRealmBadge: keyRealmBadge,
       loadKeyModelCatalog: loadKeyModelCatalog,
       saveUsageModelSettings: saveUsageModelSettings,
+      raccoonAccountRowHtml: raccoonAccountRowHtml,
       renderRaccoonAccounts: renderRaccoonAccounts,
       renderRaccoonDisabled: renderRaccoonDisabled,
       toggleRaccoonSelection: toggleRaccoonSelection,
@@ -188,6 +189,20 @@ try {
 }
 
 const byId = id => document.getElementById(id);
+
+const raccoonExpiryRow = seconds => api.raccoonAccountRowHtml({
+  uid: 'rc-expiry', nickname: '到期测试', disabled: false,
+  credits: {remain: 10, expire_at: Math.floor(Date.now() / 1000) + seconds},
+});
+assert.ok(/>接近临期<\/span>/.test(raccoonExpiryRow(5 * 86400)),
+  '小浣熊账号 3～7 天应显示「接近临期」');
+assert.ok(!/>临期<\/span>|>接近临期<\/span>/.test(raccoonExpiryRow(8 * 86400)),
+  '小浣熊账号超过 7 天不应显示到期徽章');
+assert.ok(/>ⓘ 临期<\/span>/.test(raccoonExpiryRow(0.5 * 86400)),
+  '小浣熊账号 1 天内临期徽章前应显示 ⓘ');
+const raccoonOverOneDay = raccoonExpiryRow(1.5 * 86400);
+assert.ok(!/ⓘ/.test(raccoonOverOneDay) && />临期<\/span>/.test(raccoonOverOneDay),
+  '小浣熊账号超过 1 天但仍在 3 天内不应带 ⓘ');
 
 api.setViewRealm('raccoon');
 api.updateUI();
