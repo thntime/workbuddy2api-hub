@@ -1,3 +1,11 @@
+## v2.8.5.7 · Go 内核 Phanthy 推理出口
+
+- Go `engine=go` 现在接受 `realm=phanthy` 的 API Key、默认出口/优先级/互备链和 `unified_models` 映射；修复该 Key 造成 `--check-config` 返回 `auth` 并让整个 Go policy 不可用的问题。同一 `api_keys` + `phanthy.enabled=true` 的隔离 fixture，旧 v2.8.5.6 镜像返回 `{"ok":false,"reason":"auth"}`，新二进制返回 `{"ok":true}`。
+- 新增 Go 原生 Phanthy provider：读取账号文件的三把 Ed25519 密钥与 `accounts/phanthy/catalog.json` 的 20 条目录，按 `desktop-device-v1` / `v1` / `desktop-inference-v2` canonical 签名，执行 access token 刷新、设备注册、`activities/summary`、`task_quality` 预检；请求体转换对齐 Python 的 system/messages cache_control、`max_tokens`、工具、tool_choice 和 thinking 档位。Chat / Responses / Messages 的流式、非流式、工具与思考均经统一翻译层输出，usage 结算不变。
+- `401` / `403` / `429` 可换号重试；Phanthy 403 `request_not_authorized` 会先强刷 inference token 再重签一次；缺凭据返回语义化错误，不把上游/签名异常变成 500，也不把 token 写入日志或错误文本。刷新/注册结果原子写回账号文件；新增同步 `diskWatcher` reload hook，使刚发生 token 刷新后的下一请求立即使用新 policy，不再等一秒轮询或被 `current=false` 误拒。
+- `wb_deep_providers.accounts()` 为 managed policy 快照新增安全的 Phanthy `signing` 投影（仅所需密钥/时钟字段）和完整 20 条 live catalog，不改变 OAuth、签到、余额等 Python 管理面；`tests/_test_phanthy_go_export.py` 覆盖该投影。
+- 新增 Phanthy 专属 Go 测试（磁盘 policy/目录/元数据、真实 Ed25519 假上游、三协议流式非流式、思考/工具、token 刷新/注册持久化、同步 reload、401/403/429 换号、缺凭据/错误语义）与 Python 快照测试。全量 `go test -count=1 ./...` 四个包全绿；全量 Python `tests/run_all.py --jobs 4` 406 passed / 0 failed / 0 skipped。
+
 ## v2.8.5.6 · Phanthy 主面板入口与安全清理
 
 ### Phanthy 主面板入口（仅 Python 内核）

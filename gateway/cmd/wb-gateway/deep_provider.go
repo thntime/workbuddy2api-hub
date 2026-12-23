@@ -178,6 +178,9 @@ func parseProviderError(raw []byte) (code, msg string) {
 // pre-header errors. After the first byte, errors must not start another reply.
 func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string) (usage map[string]any, status int, err error) {
 	realm := strings.ToLower(account.Realm)
+	if realm == "phanthy" {
+		return g.deepPhanthyProvider(w, r, account, route, body, model)
+	}
 	if route == "embeddings" && model == "embeddings" && body["model"] == nil {
 		model = "bge-m3"
 	}

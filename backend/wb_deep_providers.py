@@ -137,6 +137,71 @@ def _quwork_chat(mod, pool, a, now):
     return row
 
 
+def _phanthy_signing(auth):
+    """Project only the signing state Go needs; never publish the whole auth doc."""
+    required = ("identity_seed", "device_seed", "inference_seed",
+                "identity_public", "device_public", "inference_public",
+                "installation_id", "account_scope")
+    values = {key: str(auth.get(key) or "").strip() for key in required}
+    if not all(_safe(value) for value in values.values()):
+        return None
+
+    def number(key):
+        try:
+            return str(int(float(auth.get(key) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return "0"
+
+    out = dict(values)
+    out.update({
+        "registered_at": number("registered_at"),
+        "inference_token": str(auth.get("inference_token") or "").strip(),
+        "inference_expires_at": number("inference_expires_at"),
+        "access_expires_at": number("expires_at"),
+        "refresh_token": str(auth.get("refresh_token") or "").strip(),
+    })
+    return out
+
+
+class _PhanthyRowView:
+    """PhanthyAccount 没有 proxy 字段；只给 _row 提供它读取的发布属性。"""
+    proxy = ""
+    proxy_slot = ""
+
+    def __init__(self, uid):
+        self.uid = uid
+        self.priority = 0
+
+
+def _phanthy_chat(mod, pool, a, now):
+    """Publish Phanthy 推理凭据给 Go；登录、签到、积分仍留 Python。"""
+    if (not a.healthy(now) or a.manual_disabled or
+            a.active_concurrent >= a.max_concurrent):
+        return
+    token = a.access_token()
+    signing = _phanthy_signing(a.auth)
+    if not token or not _safe(token) or len(token) > 8192 or not signing:
+        return
+    # Python's /v1/models?realm=phanthy lists the complete live catalog
+    # (wb_phanthy.model_entries); auth["models"] defaults to the old 14-entry
+    # MODEL_IDS and must not shrink the Go catalog back to that stale set.
+    models = [spec["id"] for spec in mod._catalog_specs(pool.accounts_dir)
+              if _model(spec.get("id"))]
+    if not models:
+        return
+    headers = {"Authorization": "Bearer " + token}
+    # Phanthy 没有 Python proxy/proxy_slot 字段；_row 只读取这两个发布属性。
+    view = _PhanthyRowView(a.uid)
+    view.priority = int(getattr(a, "priority", 0) or 0)
+    row = _row(view, "phanthy", mod.BASE.rstrip("/") + mod.CHAT_PATH,
+               headers, models, 0, now)
+    if row:
+        row["max_concurrent"] = max(1, min(50, int(a.max_concurrent or 2)))
+        row["weight"] = max(1, min(100, int(getattr(a, "weight", 1) or 1)))
+        row["signing"] = signing
+    return row
+
+
 def _embedding(p, a, model, scope, pinned, now):
     if pinned is not None and a.uid != pinned.uid:
         return
@@ -186,6 +251,18 @@ def accounts(p):
             for a in list(pool.accounts):
                 try:
                     row = _quwork_chat(quwork, pool, a, now)
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    continue
+                if row:
+                    rows.append(row)
+
+    phanthy = getattr(p, "wb_phanthy", None)
+    if phanthy is not None and phanthy.configured(p.ACCOUNTS_DIR):
+        pool = phanthy.pool_for(p.ACCOUNTS_DIR, trigger_auto=False)
+        if pool.config.get("enabled"):
+            for a in list(pool.accounts):
+                try:
+                    row = _phanthy_chat(phanthy, pool, a, now)
                 except (ValueError, TypeError, KeyError, OverflowError):
                     continue
                 if row:

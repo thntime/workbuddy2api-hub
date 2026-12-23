@@ -64,7 +64,7 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 		// Duplicate IDs prefer the active default, then the stable realm order.
 		byID := make(map[string]map[string]any)
 		seen := map[string]bool{"": true}
-		for _, exit := range []string{p.Default, "intl", "cn", "codearts", "raccoon", "quwork"} {
+		for _, exit := range []string{p.Default, "intl", "cn", "codearts", "raccoon", "quwork", "phanthy"} {
 			if seen[exit] {
 				continue
 			}

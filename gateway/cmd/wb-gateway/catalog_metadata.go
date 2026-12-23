@@ -22,6 +22,9 @@ func readCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, 
 	if realm == "quwork" {
 		return quworkCatalogMetadata()
 	}
+	if realm == "phanthy" {
+		return phanthyCatalogMetadata(accountsDir)
+	}
 	if realm != "cn" && realm != "intl" {
 		return nil, nil
 	}
@@ -126,19 +129,28 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 	// The cached product-config is written by the Python management worker
 	// after startup; keep the protocol defaults available so the model
 	// catalogue does not lose reasoning controls during that window.
-	spec := protocolModelDefaults(strings.ToLower(id))
+	phanthy := strings.EqualFold(chatString(meta["provider"]), "phanthy")
+	spec := protocolDefaults{}
+	if !phanthy {
+		spec = protocolModelDefaults(strings.ToLower(id))
+	}
 	ctx := catalogInt(meta["maxInputTokens"])
 	if ctx <= 0 {
 		ctx = catalogInt(chatMap(meta["contextWindow"])["defaultLength"])
 	}
-	if ctx <= 0 {
+	if ctx <= 0 && !phanthy {
 		ctx = knownContextWindows[strings.ToLower(id)]
 	}
-	if ctx == 0 {
+	if ctx == 0 && !phanthy {
 		ctx = defaultContextWindow
 	}
 	item["context_length"] = ctx
 	item["max_input_tokens"] = ctx
+	if phanthy {
+		item["provider"] = "phanthy"
+		item["context_window"] = ctx
+		item["visible"] = true
+	}
 	if spec.maxOutput > 0 {
 		item["max_output_tokens"] = spec.maxOutput
 		item["max_completion_tokens"] = spec.maxOutput
@@ -226,9 +238,13 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 		"modality":          strings.Join(inputs, "+") + "->text",
 	}
 
-	if out := catalogInt(meta["maxOutputTokens"]); out > 0 {
+	if out := catalogInt(meta["maxOutputTokens"]); out > 0 || phanthy {
 		item["max_output_tokens"] = out
 		item["max_completion_tokens"] = out
+		if phanthy {
+			item["max_tokens"] = out
+			item["max_output"] = out
+		}
 	}
 	if windows := catalogInts(chatList(chatMap(meta["contextWindow"])["supportedLengths"])); len(windows) > 0 {
 		item["context_windows"] = windows
@@ -259,6 +275,9 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 		if s, isString := credits.(string); !isString || strings.TrimSpace(s) != "" {
 			item["credits"] = credits
 		}
+	}
+	if rate, ok := meta["rate"]; ok && rate != nil {
+		item["rate"] = rate
 	}
 	if vendor := strings.TrimSpace(chatString(meta["vendor"])); vendor != "" {
 		item["vendor"] = vendor

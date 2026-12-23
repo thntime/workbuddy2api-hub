@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -64,6 +65,16 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 			base = "https://llm.quwork.cn"
 		}
 		c.endpoint = strings.TrimRight(base, "/") + "/v1/chat/completions"
+	case "phanthy":
+		c.maxConcurrent = 2
+		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 1 || c.maxConcurrent > 50 {
+			return c, errDiskPolicy
+		}
+		base := os.Getenv("WB_PHANTHY_BASE")
+		if base == "" {
+			base = "https://code.phanthy.com"
+		}
+		c.endpoint = strings.TrimRight(base, "/") + "/v1/messages"
 	case "raccoon":
 		c.maxConcurrent = 2
 		// The vendor's account-level rolling-window ceiling was observed at
@@ -165,6 +176,15 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 			"X-QuWork-Chat-Version": "1.0",
 		}
 		a.MaxConcurrent = c.maxConcurrent
+	case "phanthy":
+		token := strings.TrimSpace(d.AccessToken)
+		signing, ok := phanthySigningFromDisk(d)
+		if token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") || !ok {
+			return a, false
+		}
+		a.Signing = signing
+		a.Headers = map[string]string{"Authorization": "Bearer " + token}
+		a.MaxConcurrent = c.maxConcurrent
 	case "raccoon":
 		token := strings.TrimPrefix(d.RaccoonToken, "Bearer ")
 		if !diskProviderText(token) || len(token) > 8192 || strings.Contains(token, " ") {
@@ -250,7 +270,13 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			stamp.denied[mid] = true
 		}
 		discovered := catalog[id]
-		if realm == "quwork" {
+		if realm == "phanthy" {
+			for _, mid := range phanthyModelIDs(filepath.Dir(dir)) {
+				if !stamp.denied[strings.ToLower(mid)] {
+					a.Models = append(a.Models, mid)
+				}
+			}
+		} else if realm == "quwork" {
 			for _, mid := range quworkModelIDs() {
 				if !stamp.denied[strings.ToLower(mid)] {
 					a.Models = append(a.Models, mid)
