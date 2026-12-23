@@ -6,6 +6,19 @@
   - 签到结果（手动/调度/探测）写入现有 `/activity/history`（realm=quwork，任务标签「QuWork 签到」）；弹窗与任务页的账号下拉可筛 QuWork。API Key 出口绑定、徽章、账号/模型白名单与模型目录、互备模型表、健康、模型刷新来源均补 QuWork；设置页单账号并发上限与后端 1–50 对齐。
   - 回归：`_test_quwork_credits.py`、`_test_quwork_routing.py`、`_test_quwork_ui.js` 扩充（probe 不领取、活动记录、SOCKS5 假代理、权重/保留积分、逐项反馈、payload 与 API Key/互备）；全量 399 passed / 0 failed / 0 skipped。
 
+## v2.8.5.0
+- **账号表新增「入库时间」列（默认隐藏）**：位于「今日用量」与「操作」之间（第 14 列，`acct-col-added`），使用新偏好键 `wb.accounts.hiddenColumns.v3`（兼容迁移旧 `v2` 并追加隐藏该列）；点击「显示列」可开启，展示 `MM-DD HH:MM`，悬停查看完整秒级时间，按 `addedAt` 原始 Unix 秒级时间戳排序，补齐英/繁词条。
+- **修复 Go 托管模式下华为云 CodeArts / 小浣熊缺少定时 token 保活（关闭 #208）**：`wb_scheduler.py` 允许 30 分钟 CodeArts 保活与 60 分钟小浣熊保活在 `WB_GO_PARENT=1` 托管模式下继续运行（Go 仅接管 WorkBuddy OAuth 续期，不覆盖第三方临时凭证）。
+- **修复 Go 内核 CodeArts `/v1/models` 缺失模型元数据（关闭 #206）**：`wb_codearts.py` 的 `fetch_models()` 在调用 `wb_provider_catalog.save_models()` 时补齐 `metadata`（含 `maxInputTokens` / `maxOutputTokens` / `supportsImages` / `descriptionZh` / `credits`，缺失时回落 `_wb_catalog_limits`），与小浣熊及 Go `readProviderCatalogMetadata()` 对齐。
+- **合入社区 PR #207 / #209 / #210 / #211 / #212 / #213 / #214（感谢 @CHEN-JINJIN 与 @chy007-fun）**：
+  - `#207`（@CHEN-JINJIN）修复模型目录单/批量连通性测试缺面板 Token 报 `401`；
+  - `#209`（@chy007-fun）在线 `/v3/config` 目录不再混入 `models[]` 已下架或无有效 `credits` 的模型；
+  - `#210`（@chy007-fun）「网关模型清单」勾选约束 `/v1/models`、`/codex/models` 发现（有效 `X-Panel-Token` 旁路过滤）；
+  - `#211`（@chy007-fun）`PriceRefresher` 启动补抓过期价格、首次失败 15 分钟内重试、未定价候选上限放宽至 8；
+  - `#212`（@chy007-fun）Windows `pythonw` 无控制台父进程拉起的子进程增加 `CREATE_NO_WINDOW`，Go stderr 转发至 `proxy.log`；
+  - `#213`（@chy007-fun）SQLite 账本 `Reader.readinto()` 容忍历史 JSONL 迁移留下的字节空洞，避免 `missing ledger event` 导致反复全表重扫；
+  - `#214`（@chy007-fun）总览国际版/国内版积分卡片恢复「7天内到期 XX 积分」副行（无临期自动隐藏）。
+
 ## v2.8.4.2
 
 - **QuWork 看板内直接登录（两套）**：在「QuWork 账号」下新增「手机号登录」和「微信扫码登录」；成功后自动加入或更新账号池，沿用原有 `_sanitize_auth_doc` / `fetch_self` / `fetch_latest_token` / `pool.add` 路径，兼容既有登录态 JSON 导入与 token 自动续期。
