@@ -36,6 +36,8 @@ type diskCredential struct {
 	Expiration     string
 	RaccoonToken   string          `json:"access_token"`
 	RaccoonExpires json.RawMessage `json:"expires_at"`
+	LLMToken       string          `json:"llm_token"`
+	SnakeProxySlot string          `json:"proxy_slot"`
 	ClientDeviceID string          `json:"client_device_id"`
 	Capped         bool            `json:"session_capped"`
 }
@@ -74,6 +76,18 @@ func readCredentials(dir, provider string) map[string]diskCredential {
 		case "raccoon":
 			if d.RaccoonToken == "" {
 				d.RaccoonToken = d.AccessToken
+			}
+		case "quwork":
+			// QuWork 的 access_token 只用于账号接口/续期；聊天 Bearer 是
+			// llm_token。两者在账号文件里是不同字段，不能混用。
+			if d.AccessToken == "" {
+				d.AccessToken = strings.TrimPrefix(d.RaccoonToken, "Bearer ")
+			}
+			if len(d.ExpiresAt) == 0 {
+				d.ExpiresAt = d.RaccoonExpires
+			}
+			if d.ProxySlot == "" {
+				d.ProxySlot = d.SnakeProxySlot
 			}
 		default:
 			if d.UID == "" {
@@ -173,6 +187,14 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 		if len(d.RaccoonExpires) > 0 {
 			expires = localEpoch(d.RaccoonExpires)
 		}
+	case "quwork":
+		token = strings.TrimSpace(d.LLMToken)
+		if token == "" || !matchCredential(a.Headers, "Authorization", "Bearer "+token) {
+			return empty, false
+		}
+		// Python 的 chat 路径只要 llm_token 存在就直接使用，不因 access_token
+		// 到期而停聊；因此这里也不把 access_token 的 expires_at 作为租约期限。
+		expires = 0
 	default:
 		if d.explicitlyRevoked() || d.Realm != "" && d.Realm != id.realm || staticKey(token) && id.realm != "cn" {
 			return empty, false
@@ -191,7 +213,7 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 			expires = exp
 		}
 	}
-	if expires < 0 || a.Expires < 0 || expires == 0 && !staticKey(token) {
+	if expires < 0 || a.Expires < 0 || expires == 0 && !staticKey(token) && id.realm != "quwork" {
 		return empty, false
 	}
 	if a.Expires > 0 && (expires == 0 || a.Expires < expires) {
@@ -237,16 +259,39 @@ func readProviderState(dir string) providerState {
 		return state
 	}
 	raw, ok := localRead(path)
+	if !ok || !utf8.Valid(raw) || !unambiguousJSON(raw) {
+		return providerState{}
+	}
 	var rows []providerEntry
-	if !ok || !utf8.Valid(raw) || !unambiguousJSON(raw) || json.Unmarshal(raw, &rows) != nil || rows == nil {
+	if json.Unmarshal(raw, &rows) == nil && rows != nil {
+		state.file.sum = sha256.Sum256(raw)
+		for _, row := range rows {
+			if _, dup := state.entries[row.Name]; dup || row.Name == "" {
+				return providerState{}
+			}
+			state.entries[row.Name] = row
+		}
+		return state
+	}
+	// QuWork 的 state.json 是 {"accounts": {uid: {...}}}；CodeArts/Raccoon
+	// 是顶层数组。对象形状里 map key 就是账号 uid，补进 Name 复用同一套
+	// 禁用/冷却/权重/模型限制判断。
+	var doc struct {
+		Accounts map[string]providerEntry `json:"accounts"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Accounts == nil {
 		return providerState{}
 	}
 	state.file.sum = sha256.Sum256(raw)
-	for _, row := range rows {
-		if _, dup := state.entries[row.Name]; dup || row.Name == "" {
+	for name, row := range doc.Accounts {
+		if name == "" {
 			return providerState{}
 		}
-		state.entries[row.Name] = row
+		if _, dup := state.entries[name]; dup {
+			return providerState{}
+		}
+		row.Name = name
+		state.entries[name] = row
 	}
 	return state
 }

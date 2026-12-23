@@ -20,6 +20,10 @@ var diskCodeArtsSeeds = []string{
 
 const defaultRaccoonUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RaccoonDesktop/1.3.2 Chrome/146.0.7680.72 Electron/41.0.1 Safari/537.36"
 
+// QuWork 的 istio 网关会拒绝没有浏览器 UA 的请求（405 HTML）。UA 必须与
+// backend/wb_quwork/transport.py 的 WEB_USER_AGENT 保持一致。
+const defaultQuWorkUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+
 func raccoonUserAgent() string {
 	if v := strings.TrimSpace(os.Getenv("WB_RACCOON_USER_AGENT")); v != "" {
 		return v
@@ -37,7 +41,8 @@ type diskThirdPartyConfig struct {
 
 func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig, error) {
 	c := diskThirdPartyConfig{hidden: true, ttl: 1800}
-	if realm == "codearts" {
+	switch realm {
+	case "codearts":
 		base := os.Getenv("WB_CODEARTS_SNAP_HOST")
 		if base == "" {
 			base = "https://snap-access.cn-north-4.myhuaweicloud.com"
@@ -49,7 +54,17 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 0 || c.maxConcurrent > 20 {
 			return c, errDiskPolicy
 		}
-	} else {
+	case "quwork":
+		c.maxConcurrent = 2
+		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 1 || c.maxConcurrent > 50 {
+			return c, errDiskPolicy
+		}
+		base := os.Getenv("WB_QUWORK_LLM_BASE")
+		if base == "" {
+			base = "https://llm.quwork.cn"
+		}
+		c.endpoint = strings.TrimRight(base, "/") + "/v1/chat/completions"
+	case "raccoon":
 		c.maxConcurrent = 2
 		// The vendor's account-level rolling-window ceiling was observed at
 		// ~50+ calls/hour in production; default 0 disables the local guard so
@@ -87,6 +102,8 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		if !diskProviderText(c.version) {
 			return c, errDiskPolicy
 		}
+	default:
+		return c, errDiskPolicy
 	}
 	if !diskProviderURL(c.endpoint, false) {
 		return c, errDiskPolicy
@@ -127,7 +144,8 @@ func diskProviderDenials(state providerState, ttl float64, now int64) (map[strin
 
 func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (dispatch.Account, bool) {
 	a := dispatch.Account{UID: d.UID, Realm: realm, Enabled: true, URL: c.endpoint, Proxy: proxy}
-	if realm == "codearts" {
+	switch realm {
+	case "codearts":
 		if !diskProviderText(d.CloudToken) || !diskProviderText(d.AccessKey) || !diskProviderText(d.SecretKey) {
 			return a, false
 		}
@@ -135,7 +153,19 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 		a.Signing = map[string]string{"access_key_id": d.AccessKey, "secret_access_key": d.SecretKey, "security_token": d.CloudToken}
 		a.Headers = map[string]string{"Content-Type": "application/json", "Accept": "text/event-stream",
 			"x-auth-token": d.CloudToken, "X-Language": "zh-cn", "app-id": "CodeAgent3.0", "is_confidential": "false"}
-	} else {
+	case "quwork":
+		token := strings.TrimSpace(d.LLMToken)
+		if token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") {
+			return a, false
+		}
+		a.Headers = map[string]string{
+			"Authorization":         "Bearer " + token,
+			"User-Agent":            defaultQuWorkUserAgent,
+			"X-QuWork-Chat-Env":     "prod",
+			"X-QuWork-Chat-Version": "1.0",
+		}
+		a.MaxConcurrent = c.maxConcurrent
+	case "raccoon":
 		token := strings.TrimPrefix(d.RaccoonToken, "Bearer ")
 		if !diskProviderText(token) || len(token) > 8192 || strings.Contains(token, " ") {
 			return a, false
@@ -148,6 +178,8 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 		// raccoonRequestHeaders) and drops the control-plane device id.
 		a.Headers["User-Agent"] = raccoonUserAgent()
 		a.HourlyLimit = c.hourlyLimit
+	default:
+		return a, false
 	}
 	return a, true
 }
@@ -164,9 +196,13 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 	if state.entries == nil {
 		return nil, nil
 	}
-	unavailable, ok := diskProviderDenials(state, c.ttl, now)
-	if !ok {
-		return nil, nil
+	unavailable := map[string]map[string]bool{}
+	if realm != "quwork" {
+		var ok bool
+		unavailable, ok = diskProviderDenials(state, c.ttl, now)
+		if !ok {
+			return nil, nil
+		}
 	}
 	docs := readCredentials(dir, realm)
 	catalog := readProviderCatalogModels(dir)
@@ -200,7 +236,7 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			continue
 		}
 		stamp, ok := d.bind(localSource(p, a), a, p, now)
-		if !ok || stamp.until <= now+10 || !state.apply(&stamp, id, now) {
+		if !ok || stamp.until > 0 && stamp.until <= now+10 || !state.apply(&stamp, id, now) {
 			continue
 		}
 		a.Weight = max(1, min(100, stamp.weight))
@@ -214,7 +250,13 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			stamp.denied[mid] = true
 		}
 		discovered := catalog[id]
-		if len(discovered) > 0 {
+		if realm == "quwork" {
+			for _, mid := range quworkModelIDs() {
+				if !stamp.denied[strings.ToLower(mid)] {
+					a.Models = append(a.Models, mid)
+				}
+			}
+		} else if len(discovered) > 0 {
 			for _, mid := range discovered {
 				if !stamp.denied[strings.ToLower(mid)] {
 					a.Models = append(a.Models, mid)
@@ -226,7 +268,7 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 					a.Models = append(a.Models, mid)
 				}
 			}
-		} else {
+		} else if realm == "raccoon" {
 			if !stamp.denied["raccoon-8c4485"] {
 				a.Models = append(a.Models, "raccoon-8c4485")
 			}

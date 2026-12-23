@@ -76,7 +76,7 @@ func scanRevision(dir string, cache map[string]diskEntry) ([32]byte, error) {
 	}
 	h := sha256.New()
 	seen := map[string]bool{}
-	for _, sub := range []string{"", "raccoon", "codearts"} {
+	for _, sub := range []string{"", "raccoon", "codearts", "quwork"} {
 		base := filepath.Join(dir, sub)
 		if _, e := os.Lstat(base); sub != "" && os.IsNotExist(e) {
 			continue

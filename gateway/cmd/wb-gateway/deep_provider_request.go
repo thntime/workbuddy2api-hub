@@ -388,6 +388,16 @@ func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, p
 				}
 			}
 		}
+	case "quwork":
+		applyQuWorkThinking(dst, body, model)
+		if opts := chatMap(body["stream_options"]); len(opts) > 0 {
+			dst["stream_options"] = opts
+		} else {
+			dst["stream_options"] = providerObject{"include_usage": true}
+		}
+		if dst["messages"] == nil {
+			dst["messages"] = []any{}
+		}
 	default:
 		dst["stream_options"] = providerObject{"include_usage": true}
 	}

@@ -104,6 +104,39 @@ def _chat(mod, pool, a, realm, now):
     return _row(a, realm, mod.LLM_BASE + mod.EP_CHAT, headers, models, expires, now)
 
 
+def _quwork_chat(mod, pool, a, now):
+    """把 QuWork 账号发布给 Go dispatcher；模型目录是固定 12 项。
+
+    Chat 用的是 ``llm_token``，不是网页登录态的 ``access_token``；access token
+    只负责账号接口与续期，过期后仍可能用旧 llm_token 聊天。因此这里 expires=0，
+    由磁盘上的 QuWork 状态（disabled / needs_relogin / cool_until）决定准入。
+    """
+    if (not a.healthy(now) or a.manual_disabled or
+            a.active_concurrent >= a.max_concurrent):
+        return
+    token = a.llm_token()
+    if not token or not _safe(token) or len(token) > 8192:
+        return
+    models = []
+    for mid in mod.MODEL_IDS:
+        if _model(mid) and a.model_usable(mid, now):
+            models.append(mid)
+    if not models:
+        return
+    headers = {
+        "Authorization": "Bearer " + token,
+        "User-Agent": mod.WEB_USER_AGENT,
+        "X-QuWork-Chat-Env": mod.WEB_ENV,
+        "X-QuWork-Chat-Version": mod.WEB_VERSION,
+    }
+    row = _row(a, "quwork", mod.LLM_BASE.rstrip("/") + mod.CHAT_PATH,
+               headers, models, 0, now)
+    if row:
+        row["max_concurrent"] = max(1, min(50, int(a.max_concurrent or 2)))
+        row["weight"] = max(1, min(100, int(getattr(a, "weight", 1) or 1)))
+    return row
+
+
 def _embedding(p, a, model, scope, pinned, now):
     if pinned is not None and a.uid != pinned.uid:
         return
@@ -145,6 +178,18 @@ def accounts(p):
                 continue
             if row:
                 rows.append(row)
+
+    quwork = getattr(p, "wb_quwork", None)
+    if quwork is not None and quwork.configured(p.ACCOUNTS_DIR):
+        pool = quwork.pool_for(p.ACCOUNTS_DIR, trigger_auto=False)
+        if pool.config.get("enabled"):
+            for a in list(pool.accounts):
+                try:
+                    row = _quwork_chat(quwork, pool, a, now)
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    continue
+                if row:
+                    rows.append(row)
 
     cfg = p.wb_settings.embeddings_config(p.ACCOUNTS_DIR)
     if cfg["enabled"]:

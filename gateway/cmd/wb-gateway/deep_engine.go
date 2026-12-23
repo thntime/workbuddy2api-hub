@@ -713,6 +713,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	if requested == "" && routeName == "chat" && body["model"] == nil {
 		requested = "hy4-preview"
+		if key, ok := dispatch.RouteKey(p.Config, secret); ok && key.Realm == "quwork" ||
+			routeLower(r.Header.Get("X-Realm")) == "quwork" || routeLower(r.URL.Query().Get("realm")) == "quwork" {
+			requested = "deepseek-flash"
+		}
 		body["model"] = requested
 	}
 	model := requested
@@ -842,7 +846,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				if len(a.Models) == 0 {
 					continue
 				}
-			} else if !chat && (a.Realm == "codearts" || a.Realm == "raccoon") {
+			} else if !chat && (a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork") {
 				continue
 			}
 			if _, held := d.restricted.Load(a.UID); held {
@@ -1029,7 +1033,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
 		}
-		provider := a.Realm == "codearts" || a.Realm == "raccoon" || routeName == "embeddings"
+		provider := a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork" || routeName == "embeddings"
 		var plan nativePlan
 		if chat && !provider {
 			if p.ReplacePrompt {
@@ -1300,7 +1304,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			break
 		}
 		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
-		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout")
+		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout" ||
+			a.Realm == "quwork" && out.kind == "http_error" && status == 403)
 		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 			input.Exclude = append(input.Exclude, a.UID)
 			last = lease

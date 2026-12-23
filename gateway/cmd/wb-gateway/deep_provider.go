@@ -471,6 +471,13 @@ func providerHeaders(h http.Header, realm, uid string, payload, body providerObj
 		if title := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(chatString(body["title"]))); title != "" {
 			h.Set("X-Raccoon-Title", strings.ReplaceAll(url.QueryEscape(title), "+", "%20"))
 		}
+	case "quwork":
+		h.Set("x-quwork-chat-t", fmt.Sprintf("%d", time.Now().Unix()))
+		version := strings.TrimSpace(h.Get("X-QuWork-Chat-Version"))
+		if version == "" {
+			version = "1.0"
+		}
+		h.Set("x-quwork-chat-v", version)
 	}
 }
 

@@ -84,7 +84,7 @@ func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, expl
 		return []string{primary}
 	}
 	supported := map[string]bool{}
-	for _, realm := range []string{"cn", "intl", "codearts", "raccoon"} {
+	for _, realm := range []string{"cn", "intl", "codearts", "raccoon", "quwork"} {
 		model := routeModel(p, requested, realm)
 		for _, a := range cfg.Accounts {
 			if a.Realm != realm {
@@ -104,7 +104,7 @@ func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, expl
 			return []string{"cn"}
 		}
 		order := slices.Clone(p.RealmPriority)
-		order = append(order, p.Default, "cn", "intl", "codearts", "raccoon")
+		order = append(order, p.Default, "cn", "intl", "codearts", "raccoon", "quwork")
 		for _, realm := range order {
 			if supported[realm] {
 				primary = realm

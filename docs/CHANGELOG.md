@@ -1,3 +1,13 @@
+## v2.8.5.2
+
+- **Go 内核新增 QuWork 出口支持（`realm=quwork`）**：
+  - 接受 `realm=quwork` 的 API Key、`default_realm`、`realm_priority`、`unified_models` 与 `realm_fallback_chain`。修复新增 `new-api-quwork` Key 后 `diskRealm` 校验失败导致整份 settings 被拒、`/health` 与 `/v1/models` 全站 503 的问题。
+  - Go 从 `accounts/quwork/` 读取账号并以 `llm_token` 作为 Chat Bearer（`access_token` 仅账号接口使用）；兼容 QuWork `state.json` 的对象形状与 `disabled` / `manual_disabled` / `needs_relogin` / `cool_until` / `disabled_models` / `weight` / `max_concurrent`，纳入 autonomy 权威校验与 revision 监听（含 standalone `diskProviders` 与 Python policy 快照两条路径）。
+  - 固定 12 模型目录与完整元数据（名称、上下文/输出上限、视觉与思考档位、`owned_by=quwork`）；`/v1/models` 支持 `quwork` realm 与统一别名；Chat / Responses / Messages 复用 Go provider 与 `translateNative` 三协议路径。
+  - 对齐 Python `build_chat_body` 的思考开关矩阵（deepseek/qwen/glm 的 `thinking`、deepseek/qwen 的 `reasoning_effort`，其余家族不发送），补齐浏览器 UA / `X-QuWork-Chat-Env` / `X-QuWork-Chat-Version` 与请求级 `x-quwork-chat-t` / `x-quwork-chat-v`；QuWork 403 鉴权失败支持预发送换号重试。
+  - 回归：新增 `gateway/cmd/wb-gateway/quwork_test.go`（realm 设置、账号权威/state、三协议×流式/非流式、thinking 矩阵、目录元数据与统一别名）及 `tests/hybrid/test_deep_providers.py` 的 QuWork 快照用例；Go `go test ./...` 全绿，Python 全量 401 passed / 0 failed / 0 skipped。
+- **说明**：Go 侧不接管 QuWork 登录、签到与余额差回填，这些仍由 Python 管理面/账号管理页负责；Go 当前以 `llm_token` 直接聊天，不因 access token 到期停聊，也不主动写回 QuWork 的 access token。
+
 ## v2.8.5.1
 
 - **QuWork 看板账号管理补齐**：账号区改用与其它出口共用的筛选栏、工具栏、可隐藏列、多选与响应式账号卡；列包含账号、分组、禁用模型、备注、状态/并发、签到、出口、权重、保留积分、积分、总用量、今日用量、操作；分组、备注、禁用模型、出口、权重、保留积分均可原位编辑并持久化。

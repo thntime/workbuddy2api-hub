@@ -19,6 +19,9 @@ func readCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, 
 	if realm == "raccoon" || realm == "codearts" {
 		return readProviderCatalogMetadata(accountsDir, realm)
 	}
+	if realm == "quwork" {
+		return quworkCatalogMetadata()
+	}
 	if realm != "cn" && realm != "intl" {
 		return nil, nil
 	}
@@ -117,6 +120,9 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 		"created":  time.Now().Unix(),
 		"owned_by": "workbuddy",
 	}
+	if owner := strings.TrimSpace(chatString(meta["ownedBy"])); owner != "" {
+		item["owned_by"] = owner
+	}
 	// The cached product-config is written by the Python management worker
 	// after startup; keep the protocol defaults available so the model
 	// catalogue does not lose reasoning controls during that window.
@@ -178,7 +184,7 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 	}
 
 	vision := catalogBool(meta["supportsImages"]) && !catalogBool(meta["disabledMultimodal"])
-	if strings.EqualFold(id, "glm-5.3-flash") {
+	if strings.EqualFold(id, "glm-5.3-flash") && !catalogBool(meta["quwork"]) {
 		vision = false
 		item["vision_note"] = "上游宣告多模态但实际通道不支持读图，已修正为纯文本"
 	}

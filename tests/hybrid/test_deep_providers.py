@@ -13,6 +13,7 @@ import wb_accounts
 import wb_codearts
 import wb_deep_providers
 import wb_embeddings
+import wb_quwork
 import wb_raccoon
 import wb_settings
 
@@ -129,3 +130,39 @@ class DeepProviders(unittest.TestCase):
             cfg["enabled"] = False
         wb_settings.save(self.p.ACCOUNTS_DIR, self.cfg)
         self.assertFalse(self.rows())
+
+    def test_quwork_snapshot(self):
+        directory = self.p.ACCOUNTS_DIR
+        self.addCleanup(wb_quwork.invalidate_pool, directory)
+        self.cfg["quwork"] = {"enabled": True, "max_concurrent": 3}
+        wb_settings.save(directory, self.cfg)
+        wb_quwork.save_auth(directory, dict(
+            uid="17425", access_token="fixture-web-access-token",
+            llm_token="sk-fixture-llm-token",
+            expires_at=int((time.time() + 600) * 1000)))
+        self.p.wb_quwork = wb_quwork
+        rows = self.rows()
+        row = rows["17425"]
+        self.assertEqual(row["realm"], "quwork")
+        self.assertEqual(row["url"], wb_quwork.LLM_BASE.rstrip("/") + wb_quwork.CHAT_PATH)
+        self.assertEqual(row["headers"]["Authorization"], "Bearer sk-fixture-llm-token")
+        self.assertEqual(row["headers"]["X-QuWork-Chat-Env"], wb_quwork.WEB_ENV)
+        self.assertEqual(row["headers"]["X-QuWork-Chat-Version"], wb_quwork.WEB_VERSION)
+        self.assertIn("Mozilla/5.0", row["headers"]["User-Agent"])
+        self.assertNotIn("fixture-web-access-token", json.dumps(row))
+        self.assertEqual(row["expires"], 0)
+        self.assertEqual(row["models"], list(wb_quwork.MODEL_IDS))
+        self.assertIn("MiniMax-M2.5", row["models"])
+        self.assertIn("Doubao-Seed-2.0-Code", row["models"])
+        self.assertEqual(row["max_concurrent"], 3)
+        self.assertEqual(row["weight"], 1)
+
+        pool = wb_quwork.pool_for(directory, trigger_auto=False)
+        acct = pool.accounts[0]
+        acct.disabled_models = ["deepseek-flash"]
+        self.assertNotIn("deepseek-flash", self.rows()["17425"]["models"])
+        acct.cool_until = time.time() + 600
+        self.assertNotIn("17425", self.rows())
+        acct.cool_until = 0
+        acct.needs_relogin = True
+        self.assertNotIn("17425", self.rows())
