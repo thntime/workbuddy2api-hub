@@ -456,6 +456,46 @@ class PricingPolicyTests(unittest.TestCase):
         self.assertEqual(got["source"], "builtin")
         self.assertIsNone(got["source_at"])
 
+    def test_quwork_alias_and_unified_name_price_fallback(self):
+        # QuWork 的 deepseek-flash 与统一别名 deepseek-v4.1-flash 是同一模型；
+        # 原模型未定价时按 QuWork 别名或对外统一名回退，不能继续显示“—”。
+        from unittest.mock import patch
+        row = {"model": "deepseek-flash", "realm": "quwork",
+               "cost_policy": "quwork:unpriced",
+               "unified_name": "deepseek-v4.1-flash", "at": _AT,
+               "prompt_tokens": 1000000, "cached_tokens": 0,
+               "completion_tokens": 100}
+        with patch.object(wb_pricing, "load_policies", return_value={}), \
+                patch.object(wb_pricing, "load_timeline", return_value=[]):
+            base = wb_pricing.cost_for_row(
+                dict(row, model="deepseek-v4.1-flash", realm="cn",
+                     unified_name=None, cost_policy=None), enabled=True)
+            got = wb_pricing.cost_for_row(dict(row), enabled=True)
+            self.assertTrue(got["known"])
+            self.assertEqual(got["source"], "builtin")
+            self.assertAlmostEqual(got["cny"], base["cny"], places=9)
+
+            direct = dict(row)
+            direct.pop("unified_name")
+            self.assertTrue(wb_pricing.cost_for_row(direct, enabled=True)["known"])
+            for model in ("MiniMax-M2.5", "kimi-k2.7-code"):
+                probe = dict(row, model=model)
+                probe.pop("unified_name")
+                self.assertTrue(wb_pricing.cost_for_row(probe, enabled=True)["known"], model)
+
+            unified = dict(row, model="custom-unpriced", realm="cn")
+            got_unified = wb_pricing.cost_for_row(unified, enabled=True)
+            self.assertTrue(got_unified["known"])
+            self.assertAlmostEqual(got_unified["cny"], base["cny"], places=9)
+
+            # 不在 QuWork 且没有统一别名的未定价模型仍不猜价。
+            unknown = dict(row, model="deepseek-flash", realm="cn")
+            unknown.pop("unified_name")
+            self.assertFalse(wb_pricing.cost_for_row(unknown, enabled=True)["known"])
+            off = wb_pricing.cost_for_row(dict(row), enabled=False)
+            self.assertFalse(off["known"])
+            self.assertTrue(off.get("disabled"))
+
     def test_prune_spares_the_live_policy(self):
         # Two policies for "m", nothing references either; the live one stays.
         self._record({"m": self._entry(1.0)}, self.now - 7200)

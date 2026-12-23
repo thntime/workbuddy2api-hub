@@ -1054,9 +1054,12 @@ def _row_cost(row, pricing, pricing_on):
     if pricing is None or not row:
         return wb_pricing.cost_for_row(row, details=False, enabled=pricing_on,
                                        estimate=estimate, tables=tables)
+    # model/cost_policy 之外，QuWork 价格回退还会看 realm、unified_name 与
+    # requested_model；漏进缓存键会让同一 token 形状的行串用别的查价结果。
     key = (row.get("model"), row.get("cost_policy"), row.get("at"),
            row.get("prompt_tokens"), row.get("cached_tokens"),
-           row.get("completion_tokens"), estimate)
+           row.get("completion_tokens"), estimate,
+           row.get("realm"), row.get("unified_name"), row.get("requested_model"))
     memo = app._row_cost_memo
     try:
         entry = memo.get(key)

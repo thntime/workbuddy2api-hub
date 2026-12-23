@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.2-2496ED?style=flat-square" alt="Version 2.8.5.2"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.3-2496ED?style=flat-square" alt="Version 2.8.5.3"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -148,7 +148,7 @@ docker compose logs --tail=50 wb-proxy
 - **WorkBuddy（国际版 / 国内版）**：看板点「+ 添加账号 (OAuth)」浏览器登录入库，支持按账号绑定独立代理槽（HTTP / SOCKS5）。
 - **CodeArts / 小浣熊（Raccoon）**：在「设置 → 接入」开启开关后切到对应顶部视图导入；CodeArts 按 `/v1/models?realm=codearts` 返回的精确 ID 调用；小浣熊支持浏览器 OAuth、`auth.json` 扫描导入、Chat/Responses/Messages 对话及 `raccoon-image-gen` 生图/改图。
 - **多 API Key 权限**：在「设置 → API Key」可限制单个 Key 允许访问的出口、模型通配符（如 `deepseek*`）、指定账号及日/累计/并发上限。
-- **QuWork（第五出口，`realm=quwork`，默认关闭）**：在「设置 → QuWork 接入」打开「启用 QuWork 出口」并保存，然后切到顶部 QuWork 视图。在「QuWork 账号」下可以直接点「手机号登录」输入手机号和短信验证码，或点「微信扫码登录」用手机微信扫码并确认；成功后账号自动加入账号池（未绑定微信的账号会提示改用手机号验证码完成绑定）。也可以继续用浏览器登录 [quwork.cn/chat](https://quwork.cn/chat)，把 localStorage 里 `quwork-chat-auth` 的整段 JSON 粘进下方输入框点「导入账号」（不要用桌面客户端）。出口用网页登录态换取/自动续期模型 key，目录固定为 12 个模型（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5.3-flash`、`glm-5.2`、`kimi-k2.7-code`、`kimi-k3`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`MiniMax-M2.5`、`Doubao-Seed-2.0-Code`），支持 Chat / Responses / Messages 与思考档位；Python 与 Go 双内核均支持该出口目录、三协议、思考档位与互备模型表（Go 自 v2.8.5.2 起）。积分为 `points_entitlement.total_points`，每次请求的积分由余额差回填，每日签到按 `next_refresh_at` 自动领取。仅文本/视觉对话，不含生图、视频、TTS、embedding。
+- **QuWork（第五出口，`realm=quwork`，默认关闭）**：在「设置 → QuWork 接入」打开「启用 QuWork 出口」并保存，然后切到顶部 QuWork 视图。在「QuWork 账号」下可以直接点「手机号登录」输入手机号和短信验证码，或点「微信扫码登录」用手机微信扫码并确认；成功后账号自动加入账号池（未绑定微信的账号会提示改用手机号验证码完成绑定）。也可以继续用浏览器登录 [quwork.cn/chat](https://quwork.cn/chat)，把 localStorage 里 `quwork-chat-auth` 的整段 JSON 粘进下方输入框点「导入账号」（不要用桌面客户端）。出口用网页登录态换取/自动续期模型 key，目录固定为 12 个模型（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5.3-flash`、`glm-5.2`、`kimi-k2.7-code`、`kimi-k3`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`MiniMax-M2.5`、`Doubao-Seed-2.0-Code`），支持 Chat / Responses / Messages 与思考档位；Python 与 Go 双内核均支持该出口目录、三协议、思考档位与互备模型表（Go 自 v2.8.5.2 起），Go 请求会记录推理强度、首字与速度。积分为 `points_entitlement.total_points`，每次请求的积分由余额差回填（Go 托管下需设 `WB_CREDIT_AUTO_SYNC=1`，以 `≈` 显示分摊估值），每日签到按 `next_refresh_at` 自动领取。仅文本/视觉对话，不含生图、视频、TTS、embedding。
   - 验证：`curl -H "Authorization: Bearer <你的Key>" "http://127.0.0.1:8788/v1/models?realm=quwork"` 应返回 12 个模型；再向 `/v1/chat/completions` 用 `model: deepseek-flash` 发一条短消息，流式与非流式各试一次；余额和签到可在 QuWork 视图里点「刷新积分」「签到」核对。
 
 ### 2. 客户端连接

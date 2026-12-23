@@ -1,3 +1,12 @@
+## v2.8.5.3
+
+- **修复 Go provider 路径（CodeArts / Raccoon / QuWork）最近请求的推理强度、首字与速度为空**：
+  - `deepWriter` 在 provider 转译后的首个正文帧到达时记录首字，复用现有 `contentFrame` 判定；`ttft_ms`、`gen_ms`、`tokens_per_sec` 与 WorkBuddy 路径同口径。流式请求不再显示「—」，非流式仍按既有口径不记录首字/速度。
+  - provider 分支按请求体提取并记录 `reasoning_effort`：支持 Chat 的 `reasoning_effort` / `reasoning.effort` / `reasoning` 字符串、Responses 的 `reasoning.effort`、Messages 的顶层 `effort` 与 `thinking.type=disabled`（记为 `none`）；Messages 顶层 `effort` 也会传给 QuWork/Raccoon 上游，不再在 provider 路径丢失。
+- **修复 QuWork 最近请求「估算价格」为空**：原模型无价目时，按 QuWork 已知别名（`deepseek-flash`→`deepseek-v4.1-flash`、`kimi-k2.7-code`→`kimi-k2.7`、`MiniMax-M2.5`→`minimax-m2.5`）及 `unified_name` / `requested_model` 回退查 OpenRouter 价；未知模型仍不猜价。`_row_cost` 缓存键补上 `realm` / `unified_name` / `requested_model`，避免不同别名串用缓存。
+- **生产启用 QuWork 积分自动回填**：`WB_CREDIT_AUTO_SYNC=1` 开启后，按账号余额差与 Token 权重分摊写入 `credit_estimate`（面板显示 `≈`）；本轮同时回补已产生的历史 QuWork 行。该开关在仓库默认仍为关闭。
+- 回归：`quwork_test.go` 新增 provider 遥测端到端测试（deepRequest→账本断言 `ttft_ms` / `gen_ms` / `tokens_per_sec` / `reasoning_effort`）、Messages effort 透传与 effort 提取用例；`_test_pricing.py` 新增 QuWork 别名/统一名价格回退用例。Go `go test ./...` 全绿，Python 全量 401 passed / 0 failed / 0 skipped。
+
 ## v2.8.5.2
 
 - **Go 内核新增 QuWork 出口支持（`realm=quwork`）**：

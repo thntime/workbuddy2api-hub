@@ -2607,7 +2607,56 @@ def _details_for(cost, entry, meta, model):
     return out
 
 
+# QuWork 的模型 id 与 OpenRouter 价目表里的网关 id 不一致时，只映射能确认
+# 是同一模型的几项。未列出的仍保持未定价，不凭名字猜价格。
+_QUWORK_PRICE_ALIASES = {
+    "deepseek-flash": "deepseek-v4.1-flash",
+    "kimi-k2.7-code": "kimi-k2.7",
+    "MiniMax-M2.5": "minimax-m2.5",
+}
+
+
+def _cost_model_candidates(row):
+    """按可信度依次给出可用于查价的模型名；原样返回首项。"""
+    model = str(row.get("model") or "").strip()
+    out, seen = [], set()
+
+    def add(value):
+        value = str(value or "").strip()
+        if value and value not in seen:
+            seen.add(value)
+            out.append(value)
+
+    add(model)
+    if str(row.get("realm") or "").strip().lower() == "quwork":
+        add(_QUWORK_PRICE_ALIASES.get(model))
+    # 互备模型表命中时，用户请求的是对外名；实际上游名可能没有独立价目
+    # （如 QuWork 的 deepseek-flash 对外名 deepseek-v4.1-flash）。按请求名
+    # 估价仍是同一模型，且能让 OpenRouter 估算覆盖统一别名行。
+    add(row.get("unified_name"))
+    add(row.get("requested_model"))
+    add(model.lower())
+    return out
+
+
 def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None):
+    """给一行 usage 估价；QuWork 别名/统一模型名在原名未定价时回退查价。"""
+    cost = _cost_for_row(row, details=details, enabled=enabled,
+                         estimate=estimate, tables=tables)
+    if not row or cost.get("known") or cost.get("disabled"):
+        return cost
+    for candidate in _cost_model_candidates(row)[1:]:
+        alt = dict(row)
+        alt["model"] = candidate
+        alt.pop("cost_policy", None)
+        alt_cost = _cost_for_row(alt, details=details, enabled=enabled,
+                                 estimate=estimate, tables=tables)
+        if alt_cost.get("known"):
+            return alt_cost
+    return cost
+
+
+def _cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None):
     """A usage row -> {"cny", "known", "band", "source", "source_at", "backfilled"}
     外加悬停要用的价格明细（rates / unit / currency / usd_cny / or_id / via /
     inherited_from / override_from / band_note / via_derived）。

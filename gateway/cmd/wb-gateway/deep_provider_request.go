@@ -14,6 +14,43 @@ type providerObject = map[string]any
 
 var errProviderInput = errors.New("invalid or unsupported provider input")
 
+// providerRequestEffort 提取 provider 路径（CodeArts/Raccoon/QuWork）客户端
+// 实际给出的推理强度。provider 分支没有 protocol plan，不能直接读 plan.Effort；
+// 取值口径与 providerChatBody 的字段归一化保持一致，并把关闭档位写成既有账本
+// 使用的 none。
+func providerRequestEffort(route string, body providerObject) string {
+	level := strings.TrimSpace(chatString(body["reasoning_effort"]))
+	if level == "" {
+		level = strings.TrimSpace(chatString(body["reasoningEffort"]))
+	}
+	if level == "" {
+		level = strings.TrimSpace(chatString(chatMap(body["reasoning"])["effort"]))
+	}
+	if level == "" && route != "messages" {
+		level = strings.TrimSpace(chatString(body["reasoning"]))
+	}
+	if level == "" && route == "messages" {
+		level = strings.TrimSpace(chatString(body["effort"]))
+	}
+	thinking := chatMap(body["thinking"])
+	if level == "" && thinking != nil {
+		switch strings.ToLower(strings.TrimSpace(chatString(thinking["type"]))) {
+		case "disabled":
+			level = "off"
+		case "enabled":
+			level = strings.TrimSpace(chatString(thinking["effort"]))
+		}
+	}
+	level = strings.ToLower(level)
+	switch level {
+	case "off", "none", "disabled", "disable":
+		return "none"
+	case "xhigh":
+		return "high"
+	}
+	return level
+}
+
 // Convert public protocol blocks without modifying the request used by accounting.
 func providerContent(value any) (any, error) {
 	if s, ok := value.(string); ok {
@@ -298,6 +335,13 @@ func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, p
 	}
 	if dst["reasoning_effort"] == nil {
 		if v := body["reasoningEffort"]; v != nil {
+			dst["reasoning_effort"] = v
+		}
+	}
+	// Anthropic Messages 的 effort beta 是顶层 effort；provider 路径没有
+	// protocol plan 归一化，这里补上，QuWork/Raccoon 才能收到并记录同一档位。
+	if dst["reasoning_effort"] == nil && route == "messages" {
+		if v := body["effort"]; v != nil {
 			dst["reasoning_effort"] = v
 		}
 	}

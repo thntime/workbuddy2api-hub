@@ -585,7 +585,8 @@ func (g *gateway) deepServe(w http.ResponseWriter, r *http.Request) bool {
 
 type deepWriter struct {
 	http.ResponseWriter
-	status int
+	status    int
+	onContent func()
 }
 
 func (w *deepWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -598,6 +599,9 @@ func (w *deepWriter) WriteHeader(status int) {
 func (w *deepWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(200)
+	}
+	if w.onContent != nil && contentFrame(b) {
+		w.onContent()
 	}
 	return w.ResponseWriter.Write(b)
 }
@@ -948,6 +952,14 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		body = redact.redactBody(routeName, body)
 	}
 	var first time.Duration
+	// Provider 路径（CodeArts/Raccoon/QuWork）直接写 translated native 帧，
+	// 不经过下面的 emitFrame；由 deepWriter 在首个正文帧到达时回填首字，
+	// 与 WorkBuddy 路径保持同一口径。
+	written.onContent = func() {
+		if first == 0 {
+			first = time.Since(start)
+		}
+	}
 	var providerErr *providerHTTPError
 	streaming, _ := body["stream"].(bool)
 	saw6004 := false
@@ -1143,6 +1155,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		attempted = true
 		// Keep the last attempted plan if acquiring a retry lease fails.
 		effort = plan.Effort
+		if provider {
+			effort = providerRequestEffort(routeName, body)
+		}
 		if provider || !chat {
 			if !chat && routeName != "embeddings" {
 				if h := p.Headers[a.UID]; len(h) > 0 && (routeName == "image" || routeName == "video") {

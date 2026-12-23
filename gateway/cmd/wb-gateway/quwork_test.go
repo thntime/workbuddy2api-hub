@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -256,5 +257,115 @@ func TestQuWorkCatalogVisibility(t *testing.T) {
 	}
 	if byID["deepseek-v4.1-flash"] == nil {
 		t.Fatal("QuWork unified alias not advertised in catalog")
+	}
+}
+
+func TestProviderRequestEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name, route, body, want string
+	}{
+		{"chat-high", "chat", `{"reasoning_effort":"high"}`, "high"},
+		{"chat-off", "chat", `{"reasoning_effort":"off"}`, "none"},
+		{"chat-reasoning-string", "chat", `{"reasoning":"max"}`, "max"},
+		{"responses-reasoning", "responses", `{"reasoning":{"effort":"low"}}`, "low"},
+		{"messages-effort", "messages", `{"effort":"high"}`, "high"},
+		{"thinking-disabled", "chat", `{"thinking":{"type":"disabled"}}`, "none"},
+		{"absent", "chat", `{"messages":[]}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := providerInput(t, tc.body)
+			if got := providerRequestEffort(tc.route, body); got != tc.want {
+				t.Fatalf("effort=%q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProviderMessagesEffortReachesQuWork(t *testing.T) {
+	body := providerInput(t, `{"system":[{"type":"text","text":"sys"}],"messages":[{"role":"user","content":"hi"}],"effort":"high"}`)
+	dst, err := providerChatBody("quwork", "messages", "deepseek-flash", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if providerRequestEffort("messages", body) != "high" ||
+		dst["reasoning_effort"] != "high" || chatMap(dst["thinking"])["type"] != "enabled" {
+		t.Fatalf("messages effort lost: %#v", dst)
+	}
+}
+
+func TestDeepRequestQuWorkTelemetry(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			t.Error("bad QuWork request body")
+			return
+		}
+		if in["model"] != "deepseek-flash" || in["stream"] != true ||
+			in["reasoning_effort"] != "high" || chatMap(in["thinking"])["type"] != "enabled" {
+			t.Errorf("QuWork wire body mismatch: %#v", in)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flush := func() {
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n")
+		flush()
+		time.Sleep(30 * time.Millisecond)
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		flush()
+		time.Sleep(20 * time.Millisecond)
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	g := newGateway(bootstrap{Token: "local", Epoch: "test", Internal: "http://127.0.0.1:1", NativeRoutes: []string{"chat"}})
+	defer g.transport.CloseIdleConnections()
+	defer g.upstream.CloseIdleConnections()
+	dbFile := mediaDB(t)
+	g.deep = mediaEngine(t, dbFile, "test")
+	g.deep.standalone = true
+	p := &deepPolicy{Default: "quwork"}
+	p.Limit, p.WaitMS = 4, 2000
+	p.Keys = []dispatch.Key{{ID: "key", Enabled: true, Secret: "synthetic", Realm: "quwork"}}
+	p.Accounts = []dispatch.Account{{
+		UID: "17425", Realm: "quwork", Enabled: true, URL: server.URL,
+		Models: quworkModelIDs(),
+		Headers: map[string]string{
+			"Authorization": "Bearer sk-fixture", "User-Agent": defaultQuWorkUserAgent,
+			"X-QuWork-Chat-Env": "prod", "X-QuWork-Chat-Version": "1.0",
+		},
+	}}
+	if !g.deep.install(p) {
+		t.Fatal("install failed")
+	}
+	body := `{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}],"stream":true,"reasoning_effort":"high"}`
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer synthetic")
+	rec := httptest.NewRecorder()
+	g.deepRequest(rec, req, "chat")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "hi") {
+		t.Fatalf("QuWork request got %d: %s", rec.Code, rec.Body.String())
+	}
+	db, err := sql.Open("sqlite", dbFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var raw []byte
+	if err := db.QueryRow("SELECT raw FROM events ORDER BY id DESC LIMIT 1").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		t.Fatal(err)
+	}
+	ttft, _ := row["ttft_ms"].(float64)
+	gen, _ := row["gen_ms"].(float64)
+	tps, _ := row["tokens_per_sec"].(float64)
+	if row["reasoning_effort"] != "high" || ttft < 30 || gen <= 0 || tps <= 0 {
+		t.Fatalf("QuWork telemetry missing: %#v", row)
 	}
 }
