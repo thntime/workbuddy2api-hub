@@ -1,3 +1,12 @@
+## 未发布 · Phanthy 主面板入口（仅 Python 内核）
+
+- 将 Phanthy 从右下角浮层迁入主面板并删除旧 `phanthyOpenBtn`/`phanthyModal`：总览卡片、三个 realm 菜单、网关默认出口、`switchViewRealm('phanthy')` / `?view=phanthy`、`isExternalView` 隐藏 WorkBuddy 区、30s/visibility 刷新全部接通；默认仍关闭，停用隐藏入口，全部视图包含 Phanthy。
+- 账号页新增与 QuWork 同级的 `phanthyAccountsSection`（仅 phanthy/all 显示）：搜索、状态筛选、显示列、多选、批量/单行测试、启停、签到、刷新余额、保活、清冷却、删除、逐项成功/失败反馈；OAuth 生成链接 + 完整回跳粘贴 + 含 refresh_token 的凭据 JSON 导入都在此区。新增 `frontend/web/phanthy-accounts.css` / `.js`，dashboard 只保留 wb-panel 标记，portable 清单同步。
+- 接入页模型调用 Key 的固定出口下拉/徽章改由 `REALM_META` 派生；启用后出现「固定 Phanthy 出口」，停用后已绑定 Key 仍保留绑定。模型目录显示真实 PhanthyCode 目录（20 条，含上下文/输出上限/思考档位），切走不串。用量页补 `data-realm=phanthy`、白名单、sync 显隐，并修复「用量明细 → 按账号」把所有非国际版标成国内版的问题（改由 `realmShortLabel` 渲染 Phanthy 徽章）。
+- 设置 → 集成与限额新增「Phanthy 接入」section（唯一启用开关，自动签到、自动刷新余额、并发、管理超时、流式超时），保存 `settings.phanthy` 并回显；分组计数自动更新。互备模型表增加 Phanthy 列（仅启用显示）并补齐 colgroup/th、行构建、读取和保存映射。
+- `_test_phanthy_ui.js` 扩展为 66 checks：按生产约定展开 CSS/JS，在 VM 执行真实模块，覆盖设置回填/保存、筛选/显示列/多选、OAuth、凭据导入、逐项反馈、可见性联动与用量账号标签；QuWork 既有测试未改。
+- 回归：`run_all.py phanthy` 4 passed；`run_all.py --jobs 4` 405 passed / 0 failed / 0 skipped。反证：临时删 `REALM_ORDER.push('phanthy');` 使 UI 测试红，原样恢复后 66 checks 绿；隔离 8799 真账号验证总览、账号、设置启停/回显、模型目录 20 条、用量过滤与账号标签、互备表及已绑定 Key 的停用保留。互备表实测：临时加 `phanthy-ui-alias` → `deepseek-v4.1-flash-1017` 并启用后 reload 保留，`/v1/models?realm=phanthy` 从 20 变 21 并出现该统一名，`resolve_exit_model` 返回目标 id；验完已恢复空表/关闭。
+
 ## v2.8.5.5 · Phanthy 真机目录、思考与签到排程修正
 
 - 按真实 `/api/phanthy_code/models` 的 `limits.max_output_tokens` 与 `capabilities.reasoning_efforts` 归一化模型目录：输出上限为 128000，思考档位保留并将 `none` 映射为现有网关的 `off`。真机 20 个模型与网关 `/v1/models?realm=phanthy` 的 id 集合完全一致，上下文与输出上限零差异。

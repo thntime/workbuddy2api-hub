@@ -255,6 +255,8 @@ web/kernel.js
 web/monitor.html
 web/quwork-accounts.css
 web/quwork-accounts.js
+web/phanthy-accounts.css
+web/phanthy-accounts.js
 web/selftest.css
 web/selftest.html
 web/selftest.js
