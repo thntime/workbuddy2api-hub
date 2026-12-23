@@ -60,6 +60,11 @@ check(!rawHtml.includes('phanthyOpenBtn') && !rawHtml.includes('phanthyModal'),
       'old floating Phanthy panel is completely removed');
 check(css.includes('.realm-badge-phanthy') && css.includes('.phanthy-authbox'),
       'Phanthy CSS carries badge and account OAuth layout');
+check(css.includes('@media (min-width: 641px)') &&
+      css.includes('#phanthyAccountsSection .phanthy-table col.pa-col-account') &&
+      css.includes('#phanthyAccountsSection .phanthy-actions {') &&
+      css.includes('flex-wrap: nowrap'),
+      'Phanthy desktop account table carries compact column widths and nowrap actions');
 
 const headerRealm = blockFrom(html, 'id="headerRealmMenu"', '</div>');
 const headerView = blockFrom(html, 'id="headerViewMenu"', '</div>');
@@ -347,6 +352,19 @@ function posts(calls, url) {
         node('phanthyAccounts').innerHTML.includes('42.5') &&
         node('phanthyAccounts').innerHTML.includes('今日已签 +3'),
         'account table renders numeric balance, status and check-in outcome');
+  check(node('phanthyAccounts').innerHTML.includes('col class="pa-col-account"') &&
+        node('phanthyAccounts').innerHTML.includes('col class="pa-col-actions"') &&
+        !node('phanthyAccounts').innerHTML.includes('<col style="width:300px">'),
+        'account table renders named compact columns instead of fixed inline widths');
+  check(node('phanthyAccounts').innerHTML.split('alice@example.invalid').length - 1 === 1,
+        'account table shows a distinct email once');
+  PA.state.overview.accounts.push({uid: 'ph-email', name: 'same@example.invalid',
+    email: 'same@example.invalid', credits: 1, disabled: false, healthy: true, last_error: ''});
+  PA._render();
+  check(node('phanthyAccounts').innerHTML.split('same@example.invalid').length - 1 === 1,
+        'account table suppresses the duplicate email line when name equals email');
+  PA.state.overview.accounts.pop();
+  PA._render();
   check(node('phanthyAcctCount').textContent.includes('共 3 个') &&
         node('phanthyFilterCount').textContent.includes('显示 3 / 3 个账号'),
         'account counts describe the loaded pool');

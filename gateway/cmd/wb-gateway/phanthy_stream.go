@@ -10,11 +10,14 @@ type phanthyStreamTool struct {
 }
 
 type phanthyStreamState struct {
-	inputTokens  int
-	outputTokens int
-	finish       string
-	tools        []*phanthyStreamTool
-	current      *phanthyStreamTool
+	inputTokens         int
+	outputTokens        int
+	cacheReadTokens     int
+	cacheWriteTokens    int
+	billingPromptTokens int
+	finish              string
+	tools               []*phanthyStreamTool
+	current             *phanthyStreamTool
 }
 
 func phanthyStopReason(raw string) string {
@@ -59,6 +62,7 @@ func (p *providerStream) phanthyChunk(obj providerObject) (providerObject, bool,
 		if message := chatMap(obj["message"]); message != nil {
 			if usage := chatMap(message["usage"]); usage != nil {
 				st.inputTokens = int(chatNumber(usage["input_tokens"]))
+				st.phanthyCacheUsage(usage)
 			}
 		}
 	case "content_block_start":
@@ -108,6 +112,10 @@ func (p *providerStream) phanthyChunk(obj providerObject) (providerObject, bool,
 			if v, ok := usage["output_tokens"].(float64); ok {
 				st.outputTokens = int(v)
 			}
+			if _, ok := usage["input_tokens"]; ok {
+				st.inputTokens = int(chatNumber(usage["input_tokens"]))
+			}
+			st.phanthyCacheUsage(usage)
 		}
 	case "message_stop":
 		out := providerObject{}
@@ -130,12 +138,55 @@ func (p *providerStream) phanthyChunk(obj providerObject) (providerObject, bool,
 		if st.finish == "" {
 			st.finish = "stop"
 		}
-		p.usage = providerObject{
-			"prompt_tokens":     float64(st.inputTokens),
-			"completion_tokens": float64(st.outputTokens),
-			"total_tokens":      float64(st.inputTokens + st.outputTokens),
+		promptTokens := st.billingPromptTokens
+		if promptTokens <= 0 {
+			promptTokens = st.inputTokens + st.cacheReadTokens + st.cacheWriteTokens
 		}
+		usage := providerObject{
+			"prompt_tokens":     float64(promptTokens),
+			"completion_tokens": float64(st.outputTokens),
+			"total_tokens":      float64(promptTokens + st.outputTokens),
+		}
+		if st.cacheReadTokens > 0 {
+			usage["cached_tokens"] = float64(st.cacheReadTokens)
+			usage["cache_read_input_tokens"] = float64(st.cacheReadTokens)
+			usage["prompt_cache_hit_tokens"] = float64(st.cacheReadTokens)
+			usage["prompt_tokens_details"] = providerObject{"cached_tokens": float64(st.cacheReadTokens)}
+		}
+		if st.cacheWriteTokens > 0 {
+			usage["prompt_cache_write_tokens"] = float64(st.cacheWriteTokens)
+		}
+		normalizeChatUsage(usage)
+		p.usage = usage
 		return p.phanthyEmit(out, st.finish), false, nil
 	}
 	return nil, false, nil
+}
+
+// phanthyCacheUsage 记录 Anthropic usage 的缓存读写字段。上游把
+// cache_read_input_tokens / cache_creation_input_tokens 放在 message_delta，
+// 且 message_delta 的 input_tokens 才是最终未缓存输入；message_start 的
+// input_tokens 只是初始估算。两者都要解析，不能只取 output_tokens。
+func (st *phanthyStreamState) phanthyCacheUsage(usage providerObject) {
+	if usage == nil {
+		return
+	}
+	if v, ok := usage["cache_read_input_tokens"]; ok {
+		st.cacheReadTokens = int(chatNumber(v))
+	}
+	if v, ok := usage["cache_creation_input_tokens"]; ok {
+		st.cacheWriteTokens = int(chatNumber(v))
+	}
+	if billing := chatMap(usage["billing_usage"]); billing != nil {
+		if openai := chatMap(billing["openai_usage"]); openai != nil {
+			if v, ok := openai["prompt_tokens"]; ok {
+				st.billingPromptTokens = int(chatNumber(v))
+			}
+			if st.cacheReadTokens == 0 {
+				if details := chatMap(openai["prompt_tokens_details"]); details != nil {
+					st.cacheReadTokens = int(chatNumber(details["cached_tokens"]))
+				}
+			}
+		}
+	}
 }

@@ -186,6 +186,22 @@ try:
           and usage[0]["usage"].get("prompt_tokens") == 3
           and usage[0]["usage"].get("completion_tokens") == 1,
           (st, text, usage[:1], raw_s[:100]))
+    srv.state["cache_read"] = 8000
+    srv.state["cache_write"] = 1000
+    st, raw_cache, _ = call_raw("POST", "/v1/chat/completions", {
+        "model": "Phanthy-fast", "stream": True,
+        "messages": [{"role": "user", "content": "hi"}],
+    }, {"Authorization": "Bearer " + KEY})
+    cache_usage = [e for e in sse_objects(raw_cache) if e.get("usage")]
+    srv.state.pop("cache_read", None)
+    srv.state.pop("cache_write", None)
+    check("chat stream preserves Anthropic cache read/write usage",
+          st == 200 and cache_usage
+          and cache_usage[0]["usage"].get("prompt_tokens") == 9100
+          and cache_usage[0]["usage"].get("cached_tokens") == 8000
+          and cache_usage[0]["usage"].get("prompt_cache_write_tokens") == 1000
+          and cache_usage[0]["usage"].get("total_tokens") == 9101,
+          (st, cache_usage[:1], raw_cache[:200]))
     st, ns = call_json("POST", "/v1/chat/completions", {
         "model": "Phanthy-fast", "stream": False,
         "messages": [{"role": "user", "content": "hi"}],

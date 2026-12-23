@@ -34,6 +34,76 @@
 #phanthyAccountsSection .phanthy-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 #phanthyAccountsSection .phanthy-actions button { white-space: nowrap; }
 
+/* 账号页信息密度（仅桌面端）：账号区不再顶在页头下多留 22px；
+ * Phanthy 行高由 71px 收到约 45px（去掉与昵称重复的邮箱行后），
+ * WorkBuddy 行高由 70px 收到约 57px，操作按钮保持 24px 可点且不换行。
+ * 手机端仍沿用下方 ≤640px 的卡片式规则。 */
+@media (min-width: 641px) {
+  html[data-ui="next"] #phanthyAccountsSection { margin-top: 0; }
+  html[data-ui="next"] #pageAccounts > section > h2 {
+    padding-top: 8px; padding-bottom: 6px; margin-top: 0;
+  }
+  html[data-ui="next"] #pageAccounts .acct-filterbar {
+    margin-top: 6px; margin-bottom: 6px; padding-top: 7px; padding-bottom: 7px;
+  }
+  html[data-ui="next"] #pageAccounts .toolbar { margin-bottom: 8px; }
+
+  #phanthyAccountsSection .phanthy-table {
+    table-layout: fixed; width: 100%; min-width: 0 !important;
+  }
+  #phanthyAccountsSection .phanthy-table th,
+  #phanthyAccountsSection .phanthy-table td {
+    padding: 5px 8px !important; vertical-align: middle !important;
+  }
+  #phanthyAccountsSection .phanthy-table th {
+    font-size: 11px; padding-top: 6px !important; padding-bottom: 6px !important;
+  }
+  #phanthyAccountsSection .phanthy-table col.pa-col-check { width: 32px !important; }
+  #phanthyAccountsSection .phanthy-table col.pa-col-account { width: 230px !important; }
+  #phanthyAccountsSection .phanthy-table col.pa-col-group { width: 88px !important; }
+  #phanthyAccountsSection .phanthy-table col.pa-col-actions { width: 228px !important; }
+  #phanthyAccountsSection .phanthy-credits .phanthy-sub { display: inline; }
+  #phanthyAccountsSection .phanthy-uid {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal;
+  }
+  #phanthyAccountsSection .phanthy-err {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #phanthyAccountsSection .phanthy-actions {
+    flex-wrap: nowrap; justify-content: flex-end; gap: 3px;
+  }
+  #phanthyAccountsSection .phanthy-actions button {
+    font-size: 10.5px; line-height: 1.25; min-height: 24px; padding: 2px 5px;
+  }
+
+  /* WorkBuddy 账号表：压缩行高和页头留白，保留所有列与 24px 最小点击高度。 */
+  html[data-ui="next"] #accounts table.account-cards th {
+    padding-top: 6px !important; padding-bottom: 6px !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards td {
+    padding-top: 5px !important; padding-bottom: 5px !important; vertical-align: middle !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards tr.acct-group-row td {
+    padding-top: 6px !important; padding-bottom: 6px !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards td[data-label="账号"] {
+    padding-top: 5px !important; padding-bottom: 5px !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards .acct-name-row { margin-bottom: 1px; }
+  html[data-ui="next"] #accounts table.account-cards .acct-exp { line-height: 1.25; }
+  html[data-ui="next"] #accounts table.account-cards .acct-chip-row { gap: 2px 4px; }
+  html[data-ui="next"] #accounts table.account-cards .acct-actions-row { gap: 3px !important; }
+  html[data-ui="next"] #accounts table.account-cards .acct-actions-row button {
+    min-height: 24px !important; padding-top: 2px !important; padding-bottom: 2px !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards .a2-row-actions button.mini:not(.a2-more-btn) {
+    height: 24px; min-height: 24px !important;
+  }
+  html[data-ui="next"] #accounts table.account-cards .a2-more-btn {
+    width: 24px; height: 24px; min-height: 24px !important;
+  }
+}
+
 #phanthyAccountsSection .phanthy-hide-group .pa-col-group,
 #phanthyAccountsSection .phanthy-hide-note .pa-col-note,
 #phanthyAccountsSection .phanthy-hide-error .pa-col-error { display: none; }

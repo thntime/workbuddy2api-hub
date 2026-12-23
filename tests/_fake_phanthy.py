@@ -218,8 +218,14 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._bad("bad request", 400, "invalid_request")
             st["chat_calls"] = st.get("chat_calls", 0) + 1
             st["last_chat"] = body
+            cache_read = int(st.get("cache_read") or 0)
+            cache_write = int(st.get("cache_write") or 0)
+            start_usage = {"input_tokens": 3}
+            if cache_read or cache_write:
+                start_usage.update({"cache_read_input_tokens": 0,
+                                    "cache_creation_input_tokens": 0})
             events = [("message_start", {"type": "message_start", "message": {
-                "id": "msg_fake", "usage": {"input_tokens": 3}}})]
+                "id": "msg_fake", "usage": start_usage}})]
             mode = st.get("chat_mode", "text")
             if mode == "thinking":
                 events += [
@@ -262,6 +268,19 @@ class _Handler(BaseHTTPRequestHandler):
                      "usage": {"output_tokens": 1}}),
                 ]
             events.append(("message_stop", {"type": "message_stop"}))
+            if cache_read or cache_write:
+                for i, (name, data) in enumerate(events):
+                    if name != "message_delta":
+                        continue
+                    data["usage"].update({
+                        "input_tokens": 100,
+                        "cache_read_input_tokens": cache_read,
+                        "cache_creation_input_tokens": cache_write,
+                        "billing_usage": {"openai_usage": {
+                            "prompt_tokens": 100 + cache_read + cache_write,
+                            "prompt_tokens_details": {"cached_tokens": cache_read},
+                        }},
+                    })
             out = "".join("event: %s\ndata: %s\n\n" % (name, json.dumps(data))
                           for name, data in events).encode("utf-8")
             self.send_response(200)

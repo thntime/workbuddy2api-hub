@@ -153,6 +153,7 @@
     var labels = {healthy: "可用", cooling: "冷却中", error: "有错误", disabled: "已停用"};
     var tones = {healthy: "ok", cooling: "warn", error: "bad", disabled: "off"};
     var name = a.name || a.email || uid;
+    var showEmail = a.email && a.email !== name;
     var err = String(a.last_error || "").trim();
     var action = st === "disabled" ? "enable" : "disable";
     var checkin = paCheckinText(a.checkin);
@@ -162,7 +163,7 @@
       + (selected.has(uid) ? " checked" : "") + ' onchange="PhanthyAccounts.toggleSelection(this)" aria-label="选择这个账号"></td>'
       + '<td><div class="phanthy-acct-name"><b>' + paEsc(name) + '</b></div>'
       + '<div class="phanthy-uid mono" title="' + paEsc(uid) + '">' + paEsc(uid.slice(0, 12)) + '</div>'
-      + (a.email ? '<div class="phanthy-sub">' + paEsc(a.email) + '</div>' : '') + '</td>'
+      + (showEmail ? '<div class="phanthy-sub">' + paEsc(a.email) + '</div>' : '') + '</td>'
       + '<td class="pa-col-group">' + paEsc(a.group || "—") + '</td>'
       + '<td><span class="badge ' + (tones[st] || "off") + ' mini">' + (labels[st] || paEsc(st)) + '</span></td>'
       + '<td class="phanthy-credits">' + paEsc(paFmtPoints(a.credits)) + ' <span class="phanthy-sub">points</span></td>'
@@ -221,7 +222,7 @@
       return;
     }
     var head = '<div class="table-wrap"><table id="phanthyAccountsTable" class="' + paColClasses() + '"><colgroup>'
-      + '<col style="width:36px"><col><col class="pa-col-group"><col><col><col><col class="pa-col-note"><col class="pa-col-error"><col style="width:300px">'
+      + '<col class="pa-col-check"><col class="pa-col-account"><col class="pa-col-group"><col class="pa-col-status"><col class="pa-col-credits"><col class="pa-col-checkin"><col class="pa-col-note"><col class="pa-col-error"><col class="pa-col-actions">'
       + '</colgroup><thead><tr>'
       + '<th style="text-align:center"><input type="checkbox" id="phanthySelAll" onchange="PhanthyAccounts.toggleSelAll(this)" title="全选 / 取消全选当前列表"></th>'
       + '<th>账号</th><th class="pa-col-group">分组</th><th>状态</th><th>余额</th><th>签到</th>'

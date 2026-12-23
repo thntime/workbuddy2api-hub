@@ -1241,6 +1241,7 @@ class PhanthyStream(object):
     def __iter__(self):
         text = []
         usage_in = usage_out = 0
+        cache_read = cache_write = billing_prompt = 0
         finish = "stop"
         tool_calls = []
         cur_tool = None
@@ -1262,6 +1263,8 @@ class PhanthyStream(object):
                     m = event.get("message") or {}
                     u = m.get("usage") or {}
                     usage_in = int(u.get("input_tokens") or 0)
+                    cache_read = int(u.get("cache_read_input_tokens") or 0)
+                    cache_write = int(u.get("cache_creation_input_tokens") or 0)
                 elif typ == "content_block_start":
                     block = event.get("content_block") or {}
                     if block.get("type") == "tool_use":
@@ -1294,7 +1297,18 @@ class PhanthyStream(object):
                                   "model_context_window_exceeded": "length"}.get(
                                       d["stop_reason"], "stop")
                     u = event.get("usage") or {}
+                    if "input_tokens" in u:
+                        usage_in = int(u.get("input_tokens") or 0)
                     usage_out = int(u.get("output_tokens") or usage_out or 0)
+                    if "cache_read_input_tokens" in u:
+                        cache_read = int(u.get("cache_read_input_tokens") or 0)
+                    if "cache_creation_input_tokens" in u:
+                        cache_write = int(u.get("cache_creation_input_tokens") or 0)
+                    billing = (u.get("billing_usage") or {}).get("openai_usage") or {}
+                    if billing.get("prompt_tokens") is not None:
+                        billing_prompt = int(billing.get("prompt_tokens") or 0)
+                    if not cache_read:
+                        cache_read = int((billing.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
                 elif typ == "error" or isinstance(event.get("error"), dict):
                     err = event.get("error") or event
                     raise PhanthyUpstreamError(str(err.get("message") or err)[:300], 502)
@@ -1306,8 +1320,16 @@ class PhanthyStream(object):
                     "index": tc["index"], "id": tc["id"], "type": "function",
                     "function": {"name": tc["name"], "arguments": tc["arguments"] or "{}"}}]})
             finish = "tool_calls"
-        usage = {"prompt_tokens": usage_in, "completion_tokens": usage_out,
-                 "total_tokens": usage_in + usage_out}
+        prompt_tokens = billing_prompt or (usage_in + cache_read + cache_write)
+        usage = {"prompt_tokens": prompt_tokens, "completion_tokens": usage_out,
+                 "total_tokens": prompt_tokens + usage_out}
+        if cache_read > 0:
+            usage.update({"cached_tokens": cache_read,
+                          "cache_read_input_tokens": cache_read,
+                          "prompt_cache_hit_tokens": cache_read,
+                          "prompt_tokens_details": {"cached_tokens": cache_read}})
+        if cache_write > 0:
+            usage["prompt_cache_write_tokens"] = cache_write
         yield self._chunk({}, finish, usage)
         yield b"data: [DONE]\n\n"
         self.close()

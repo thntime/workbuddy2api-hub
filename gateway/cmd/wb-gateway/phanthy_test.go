@@ -163,6 +163,7 @@ type phanthyTestUpstream struct {
 	qualityCalls, summaryCalls, chatCalls, tokenCalls, registrations int
 	injectedFails                                                    int
 	lastChat                                                         providerObject
+	cacheRead, cacheWrite                                            int
 }
 
 func newPhanthyTestUpstream(t *testing.T, st phanthyAuthState) *phanthyTestUpstream {
@@ -300,8 +301,13 @@ type phanthyTestEvent struct {
 }
 
 func (u *phanthyTestUpstream) writeChatSSE(w http.ResponseWriter) {
+	startUsage := map[string]any{"input_tokens": 3}
+	if u.cacheRead > 0 || u.cacheWrite > 0 {
+		startUsage["cache_read_input_tokens"] = 0
+		startUsage["cache_creation_input_tokens"] = 0
+	}
 	events := []phanthyTestEvent{{"message_start", map[string]any{"type": "message_start", "message": map[string]any{
-		"id": "msg_fake", "usage": map[string]any{"input_tokens": 3},
+		"id": "msg_fake", "usage": startUsage,
 	}}}}
 	outputTokens := 1
 	switch u.mode {
@@ -332,12 +338,61 @@ func (u *phanthyTestUpstream) writeChatSSE(w http.ResponseWriter) {
 			phanthyTestEvent{"message_delta", map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}, "usage": map[string]any{"output_tokens": outputTokens}}},
 		)
 	}
+	if u.cacheRead > 0 || u.cacheWrite > 0 {
+		for i := range events {
+			if events[i].name != "message_delta" {
+				continue
+			}
+			usage := chatMap(events[i].data["usage"])
+			usage["input_tokens"] = 100
+			usage["cache_read_input_tokens"] = u.cacheRead
+			usage["cache_creation_input_tokens"] = u.cacheWrite
+			usage["billing_usage"] = map[string]any{"openai_usage": map[string]any{
+				"prompt_tokens":         100 + u.cacheRead + u.cacheWrite,
+				"prompt_tokens_details": map[string]any{"cached_tokens": u.cacheRead},
+			}}
+		}
+	}
 	events = append(events, phanthyTestEvent{"message_stop", map[string]any{"type": "message_stop"}})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)
 	for _, ev := range events {
 		encoded, _ := json.Marshal(ev.data)
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.name, encoded)
+	}
+}
+
+func TestDeepProviderPhanthyCacheUsage(t *testing.T) {
+	st := phanthyTestNewState(t)
+	u := newPhanthyTestUpstream(t, st)
+	u.cacheRead, u.cacheWrite = 8000, 1000
+	account := phanthyTestAccount(st)
+	account.URL = u.server.URL + "/v1/messages"
+	g := &gateway{upstream: newUpstreamTransport()}
+	defer g.upstream.CloseIdleConnections()
+	cases := []struct {
+		route, body string
+		stream      bool
+	}{
+		{"chat", `{"model":"Phanthy-fast","messages":[{"role":"user","content":"hi"}],"stream":false}`, false},
+		{"chat", `{"model":"Phanthy-fast","messages":[{"role":"user","content":"hi"}],"stream":true}`, true},
+		{"responses", `{"model":"Phanthy-fast","input":"hi","stream":false}`, false},
+		{"messages", `{"model":"Phanthy-fast","max_tokens":32,"messages":[{"role":"user","content":"hi"}],"stream":false}`, false},
+	}
+	for i, tc := range cases {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "http://example.test/v1/chat/completions", nil)
+		usage, status, err := g.deepProvider(w, req, account, tc.route, providerInput(t, tc.body), "Phanthy-fast")
+		if err != nil || status != 200 || w.Code != 200 {
+			t.Fatalf("case %d %s stream=%v: status=%d code=%d err=%v body=%s", i, tc.route, tc.stream, status, w.Code, err, w.Body.String())
+		}
+		if chatNumber(usage["prompt_tokens"]) != 9100 || chatNumber(usage["total_tokens"]) != 9101 ||
+			chatNumber(usage["cached_tokens"]) != 8000 || chatNumber(usage["prompt_cache_write_tokens"]) != 1000 {
+			t.Fatalf("case %d %s stream=%v: bad cache usage: %#v", i, tc.route, tc.stream, usage)
+		}
+		if tc.route == "messages" && !strings.Contains(w.Body.String(), `"cache_read_input_tokens":8000`) {
+			t.Fatalf("case %d messages body missing cache_read_input_tokens: %s", i, w.Body.String())
+		}
 	}
 }
 

@@ -1,3 +1,9 @@
+## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度
+
+- **修复 Phanthy 缓存命中始终显示 0**：Go 与 Python 的 Anthropic SSE 适配器原先只读取 `message_start.input_tokens` 和 `message_delta.output_tokens`，忽略上游在 `message_delta` 返回的 `input_tokens` / `cache_read_input_tokens` / `cache_creation_input_tokens`（以及 `billing_usage.openai_usage` 中的 `prompt_tokens` 与 `cached_tokens`）。现在统一回传 `cached_tokens`、`prompt_cache_hit_tokens`、`cache_read_input_tokens`、`prompt_cache_write_tokens` 与 `prompt_tokens_details.cached_tokens`，并用最终未缓存输入 + 缓存读写得到正确的 `prompt_tokens` / `total_tokens`；Chat 流式与非流式、Responses、Messages 共用同一 usage 汇总，看板的缓存命中与缓存 token 统计恢复。真机同前缀连续请求验证：上游 `cache_read_input_tokens` 8000，旧适配器记 0。
+- **账号页信息密度优化（仅桌面端）**：压缩 WorkBuddy 与 Phanthy 账号区页头、筛选条、工具栏和表头留白，WorkBuddy 账号行高约 70px → 57px、操作按钮 24px 仍可点；Phanthy 账号表改用具名列宽（`pa-col-*`）替代内联 36px/300px 固定宽度，操作按钮不换行，行高约 71px → 45px，且当昵称就是邮箱时不再重复显示同一邮箱行。移动端 ≤640px 的卡片布局、列显示开关与排序不变。`_test_phanthy_ui.js` 扩到 70 checks。
+- 验证：`go test -count=1 ./...` 四包全绿（新增 `TestDeepProviderPhanthyCacheUsage` 覆盖 Chat 流式/非流式、Responses、Messages 的 cache read/write 字段）；`tests/_test_phanthy_routing.py` 30 checks 全过（新增 Python 缓存 usage 回归）；`tests/_test_phanthy_ui.js` 70 checks、账号页/移动端/小浣熊 UI 回归通过。
+
 ## v2.8.5.7 · Go 内核 Phanthy 推理出口
 
 - Go `engine=go` 现在接受 `realm=phanthy` 的 API Key、默认出口/优先级/互备链和 `unified_models` 映射；修复该 Key 造成 `--check-config` 返回 `auth` 并让整个 Go policy 不可用的问题。同一 `api_keys` + `phanthy.enabled=true` 的隔离 fixture，旧 v2.8.5.6 镜像返回 `{"ok":false,"reason":"auth"}`，新二进制返回 `{"ok":true}`。
