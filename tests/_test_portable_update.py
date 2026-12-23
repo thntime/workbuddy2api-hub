@@ -308,11 +308,9 @@ class AuthDownloadTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer tok")
         self.assertEqual(opener.open.call_args[1].get("timeout"), 30)
 
-    def test_github_token_uses_the_builtin_token_and_the_environment_wins(self):
-        import wb_updates
+    def test_github_token_only_uses_the_environment(self):
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": ""}):
-            with mock.patch.object(wb_updates, "BUILTIN_UPDATE_TOKEN", "builtin-token"):
-                self.assertEqual(U.github_token(), "builtin-token")
+            self.assertEqual(U.github_token(), "")
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}):
             self.assertEqual(U.github_token(), "env-token")
 

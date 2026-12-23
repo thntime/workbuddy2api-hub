@@ -1,4 +1,6 @@
-## 未发布 · Phanthy 主面板入口（仅 Python 内核）
+## 未发布
+
+### Phanthy 主面板入口（仅 Python 内核）
 
 - 将 Phanthy 从右下角浮层迁入主面板并删除旧 `phanthyOpenBtn`/`phanthyModal`：总览卡片、三个 realm 菜单、网关默认出口、`switchViewRealm('phanthy')` / `?view=phanthy`、`isExternalView` 隐藏 WorkBuddy 区、30s/visibility 刷新全部接通；默认仍关闭，停用隐藏入口，全部视图包含 Phanthy。
 - 账号页新增与 QuWork 同级的 `phanthyAccountsSection`（仅 phanthy/all 显示）：搜索、状态筛选、显示列、多选、批量/单行测试、启停、签到、刷新余额、保活、清冷却、删除、逐项成功/失败反馈；OAuth 生成链接 + 完整回跳粘贴 + 含 refresh_token 的凭据 JSON 导入都在此区。新增 `frontend/web/phanthy-accounts.css` / `.js`，dashboard 只保留 wb-panel 标记，portable 清单同步。
@@ -6,6 +8,10 @@
 - 设置 → 集成与限额新增「Phanthy 接入」section（唯一启用开关，自动签到、自动刷新余额、并发、管理超时、流式超时），保存 `settings.phanthy` 并回显；分组计数自动更新。互备模型表增加 Phanthy 列（仅启用显示）并补齐 colgroup/th、行构建、读取和保存映射。
 - `_test_phanthy_ui.js` 扩展为 66 checks：按生产约定展开 CSS/JS，在 VM 执行真实模块，覆盖设置回填/保存、筛选/显示列/多选、OAuth、凭据导入、逐项反馈、可见性联动与用量账号标签；QuWork 既有测试未改。
 - 回归：`run_all.py phanthy` 4 passed；`run_all.py --jobs 4` 405 passed / 0 failed / 0 skipped。反证：临时删 `REALM_ORDER.push('phanthy');` 使 UI 测试红，原样恢复后 66 checks 绿；隔离 8799 真账号验证总览、账号、设置启停/回显、模型目录 20 条、用量过滤与账号标签、互备表及已绑定 Key 的停用保留。互备表实测：临时加 `phanthy-ui-alias` → `deepseek-v4.1-flash-1017` 并启用后 reload 保留，`/v1/models?realm=phanthy` 从 20 变 21 并出现该统一名，`resolve_exit_model` 返回目标 id；验完已恢复空表/关闭。
+
+### 安全清理
+
+- 移除更新检查与 Windows 便携更新器中的内置 GitHub 只读令牌。`GITHUB_TOKEN` 现在是唯一可选凭据：未设置时匿名请求，公开仓库可匿名读取 Releases，并保留 API 低配额失败后改走网页端点的回退。相应测试改为断言默认匿名、未配置时不发送 `Authorization`，且源码不再包含内嵌 token。
 
 ## v2.8.5.5 · Phanthy 真机目录、思考与签到排程修正
 
@@ -179,7 +185,7 @@
 
 ## v2.7.7.2
 
-- 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载改用系统内置的只读 GitHub 令牌（`GITHUB_TOKEN` 环境变量仍优先），无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
+- 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载只读取可选的 `GITHUB_TOKEN` 环境变量，未设置时匿名，无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
 
 ## v2.7.7.1
 

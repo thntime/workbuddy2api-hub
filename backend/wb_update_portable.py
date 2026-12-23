@@ -130,19 +130,12 @@ def asset_urls(repo, tag, version):
 
 
 def github_token():
-    """更新下载用的 GitHub 凭据：环境变量优先，其次系统内置的只读令牌。
+    """更新下载用的可选 GitHub 凭据：只读 GITHUB_TOKEN 环境变量。
 
     更新助手是独立进程，继承网关的环境（ACCOUNTS_DIR 等）；令牌只进请求头，
-    不写日志、不进 status.json。
+    不写日志、不进 status.json。未配置时返回空串，走公开 Release 的网页入口。
     """
-    token = str(os.environ.get("GITHUB_TOKEN") or "").strip()
-    if token:
-        return token
-    try:
-        import wb_updates
-        return str(wb_updates.BUILTIN_UPDATE_TOKEN or "")
-    except Exception:
-        return ""
+    return str(os.environ.get("GITHUB_TOKEN") or "").strip()
 
 
 def _api_asset_urls(repo, tag, version, token, timeout=30, proxy=""):
