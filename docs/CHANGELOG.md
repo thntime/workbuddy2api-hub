@@ -1,3 +1,11 @@
+## 未发布
+
+- **QuWork 看板账号管理补齐**：账号区改用与其它出口共用的筛选栏、工具栏、可隐藏列、多选与响应式账号卡；列包含账号、分组、禁用模型、备注、状态/并发、签到、出口、权重、保留积分、积分、总用量、今日用量、操作；分组、备注、禁用模型、出口、权重、保留积分均可原位编辑并持久化。
+  - 工具栏支持签到记录、全员探测、全员签到、刷新积分、测试、保活、清冷却、启用/停用/删除与按分组查看；有勾选按勾选，无勾选按当前筛选的已启用账号；每个动作显示逐项成功/失败/状态原因，不再静默。修复单行「刷新积分」错调只读明细：现在传 `uids` 调 `/quwork/credits/refresh`。
+  - 新增 `POST /quwork/accounts/probe`（只读签到状态、不领取、不改账号状态，返回与签到同形结果；探测也写入活动历史）、`POST /quwork/accounts/proxy-slot`（绑定/解绑代理槽并持久化，账号级请求实际走对应代理）与 `POST /quwork/accounts/reserve-credits`；`weight>1` 平滑加权优先，`reserve_credits` 达阈值暂停选号，健康统计不计保留线账号。
+  - 签到结果（手动/调度/探测）写入现有 `/activity/history`（realm=quwork，任务标签「QuWork 签到」）；弹窗与任务页的账号下拉可筛 QuWork。API Key 出口绑定、徽章、账号/模型白名单与模型目录、互备模型表、健康、模型刷新来源均补 QuWork；设置页单账号并发上限与后端 1–50 对齐。
+  - 回归：`_test_quwork_credits.py`、`_test_quwork_routing.py`、`_test_quwork_ui.js` 扩充（probe 不领取、活动记录、SOCKS5 假代理、权重/保留积分、逐项反馈、payload 与 API Key/互备）；全量 399 passed / 0 failed / 0 skipped。
+
 ## v2.8.4.2
 
 - **QuWork 看板内直接登录（两套）**：在「QuWork 账号」下新增「手机号登录」和「微信扫码登录」；成功后自动加入或更新账号池，沿用原有 `_sanitize_auth_doc` / `fetch_self` / `fetch_latest_token` / `pool.add` 路径，兼容既有登录态 JSON 导入与 token 自动续期。

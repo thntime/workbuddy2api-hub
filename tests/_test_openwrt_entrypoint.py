@@ -314,6 +314,15 @@ class OpenWrtPackageTests(unittest.TestCase):
             text = read(path)
             self.assertIn('"$APP_SRC/wb_webgateway"', text)
 
+    def test_packages_include_the_quwork_subpackage(self):
+        # wb_quwork 已由单文件改为包；漏拷贝会让安装后的 quwork 出口 import 失败。
+        makefile = read(MAKEFILE)
+        self.assertIn("$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/wb_quwork/*.py", makefile)
+        for path in (BUILD_IPK, BUILD_APK):
+            text = read(path)
+            self.assertIn('"$APP_SRC/wb_quwork"', text)
+        self.assertIn("wb_quwork/", read(README))
+
     def test_both_packers_have_an_opt_in_bridge_mode(self):
         for path in (BUILD_IPK, BUILD_APK):
             text = read(path)

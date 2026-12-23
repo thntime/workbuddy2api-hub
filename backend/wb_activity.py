@@ -16,6 +16,7 @@ import datetime
 import json
 import os
 import wb_ledger
+import wb_realm_registry
 import re
 import sys
 import threading
@@ -37,7 +38,9 @@ RESULTS = ("ok", "failed")
 RESULT_ALIASES = {"ok": "ok", "success": "ok", "succeeded": "ok",
                   "failed": "failed", "fail": "failed", "failure": "failed"}
 
-REALMS = ("cn", "intl")
+# 允许写入/展示的出口来自登记表（保持旧顺序 cn,intl,quwork，含 QuWork 的
+# 签到；面板的活动记录按同一个字段筛选/展示）。
+REALMS = wb_realm_registry.ACTIVITY_REALMS
 
 # 允许出现在 API 响应里的字段，一个不多。JSONL 是磁盘上的文件而不是我们的内存，
 # 一行里完全可能多出别的键（别的写入方、手工补的行、被塞进来的凭证），读取侧
@@ -226,7 +229,10 @@ def record_attempt(account, task, trigger, result):
         return None
     result = result if isinstance(result, dict) else {}
     ok = bool(result.get("ok"))
-    message = result.get("msg") or result.get("error") or ("成功" if ok else "失败")
+    # 旧调用方（国内版/国际版）用 msg/error；QuWork 的 checkin result 用 message。
+    # 保持旧字段优先级不变，只有前两个都没有时才读 message。
+    message = (result.get("msg") or result.get("error")
+               or result.get("message") or ("成功" if ok else "失败"))
     return record(uid=getattr(account, "uid", ""),
                   nickname=getattr(account, "nickname", ""),
                   realm=getattr(account, "realm", ""),

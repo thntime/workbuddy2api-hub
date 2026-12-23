@@ -23,6 +23,7 @@ import wb_management_settings
 import wb_management_tasks
 import wb_management_usage
 import wb_raccoon
+import wb_realm_registry
 import wb_quwork
 import wb_settings
 import wb_time
@@ -1469,7 +1470,7 @@ class ManagementRoutes:
                 continue
             if not mid:
                 continue
-            if realm not in ("intl", "cn", "codearts", "raccoon", "quwork"):
+            if realm not in wb_realm_registry.REALMS:
                 realm = default_realm
             key = (realm, mid)
             if key in seen:

@@ -1,0 +1,122 @@
+/* ---- QuWork 账号表（沿用 account-cards / data-label 卡片响应式） ---- */
+.quwork-action-summary{margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:12px;line-height:1.65;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
+.quwork-action-summary[hidden]{display:none!important}
+#quworkAccounts .qw-acct-name{display:inline-block;color:var(--accent);font-weight:600;font-size:13px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+#quworkAccounts .qw-acct-uid{font-size:10.5px;color:var(--dim);line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+#quworkAccounts .qw-conc{font-size:11px;color:var(--dim);margin-top:3px;white-space:nowrap}
+#quworkAccounts .qw-err{font-size:10.5px;color:var(--dim);line-height:1.25;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#quworkAccounts .qw-checkin-at{font-size:9.5px;color:var(--dim);line-height:1.25;margin-top:2px;white-space:nowrap}
+#quworkAccounts .qw-checkin-msg{font-size:10.5px;color:var(--dim);line-height:1.3;margin-top:2px;max-width:150px;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#quworkAccounts .note-chip.acct-deny-chip{display:inline-block;max-width:140px;overflow-wrap:anywhere;white-space:normal}
+#quworkAccounts .acct-actions-row{flex-wrap:wrap}
+#quworkAccounts td.acct-actions{white-space:normal!important}
+html[data-ui="next"] #quworkAccounts .acct-actions-col{display:none!important}
+html[data-ui="next"] #quworkAccounts .a2-row-actions{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+html[data-ui="next"] #quworkAccounts .a2-row-actions button.mini:not(.a2-more-btn){display:inline-flex;align-items:center;justify-content:center;height:26px;min-height:26px!important;padding:0 9px!important;font-size:11.5px!important;line-height:1;white-space:nowrap}
+#quworkColumnDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(440px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
+#quworkColumnDialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
+#quworkColumnDialog h2{margin:0;font-size:17px}
+#quworkColumnDialog small{display:block;color:var(--dim);margin-top:6px}
+#quworkColumnChoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+#quworkColumnChoices label{display:flex;align-items:center;gap:9px;font-size:14px;background:var(--panel2);padding:12px;border-radius:9px;cursor:pointer}
+#quworkColumnChoices input{width:16px;height:16px;accent-color:var(--accent)}
+@media (min-width:641px){
+  #quworkAccounts table.account-cards{table-layout:fixed;width:100%!important;min-width:var(--qw-table-width,1280px)!important;font-size:13px}
+  #quworkAccounts table.account-cards th{font-size:11px!important;white-space:normal!important;overflow-wrap:anywhere}
+  #quworkAccounts table.account-cards th,#quworkAccounts table.account-cards td{padding:8px 6px!important;vertical-align:middle!important}
+  #quworkAccounts table.account-cards col.qw-check{width:32px}
+  #quworkAccounts table.account-cards col.qw-name{width:150px}
+  #quworkAccounts table.account-cards col.qw-group{width:76px}
+  #quworkAccounts table.account-cards col.qw-deny{width:104px}
+  #quworkAccounts table.account-cards col.qw-note{width:92px}
+  #quworkAccounts table.account-cards col.qw-status{width:92px}
+  #quworkAccounts table.account-cards col.qw-checkin{width:92px}
+  #quworkAccounts table.account-cards col.qw-egress{width:112px}
+  #quworkAccounts table.account-cards col.qw-weight{width:52px}
+  #quworkAccounts table.account-cards col.qw-reserve{width:64px}
+  #quworkAccounts table.account-cards col.qw-credits{width:110px}
+  #quworkAccounts table.account-cards col.qw-usage{width:76px}
+  #quworkAccounts table.account-cards col.qw-today{width:76px}
+  #quworkAccounts table.account-cards col.qw-actions{width:212px}
+  #quworkAccounts .acct-check{padding-left:2px!important;padding-right:2px!important}
+  #quworkAccounts .acct-check input[type=checkbox]{width:16px;height:16px;vertical-align:middle;cursor:pointer}
+  #quworkAccounts table.account-cards th:nth-child(1),
+  #quworkAccounts table.account-cards tbody tr:not(.cool-row) td:nth-child(1){left:0;width:32px;padding-left:2px!important;padding-right:2px!important}
+  #quworkAccounts table.account-cards th:nth-child(2),
+  #quworkAccounts table.account-cards tbody tr:not(.cool-row) td:nth-child(2){left:32px}
+  #quworkAccounts table.account-cards th:nth-child(3),
+  #quworkAccounts table.account-cards tbody tr:not(.cool-row) td:nth-child(3){left:182px}
+  #quworkAccounts table.account-cards th:last-child,
+  #quworkAccounts table.account-cards td.acct-actions{min-width:212px!important;width:212px!important;padding-left:3px!important;padding-right:3px!important}
+  #quworkAccounts .slot-select{max-width:100%;width:100%;padding:3px 4px;font-size:11px}
+  #quworkAccounts .mini-select{padding:2px 2px;width:100%;font-size:11px}
+  #quworkAccounts .acct-reserve-input{width:48px!important;padding:2px 3px!important}
+  #quworkAccounts .acct-actions-row{gap:3px}
+  #quworkAccounts .acct-actions-row button{padding:2px 4px;font-size:10px;line-height:1.25;min-height:22px;white-space:nowrap}
+  #quworkAccounts .note-chip{font-size:10.5px!important}
+  #quworkAccounts .credit-main b{font-size:12px}
+  #quworkAccounts .credit-stack{white-space:nowrap}
+  #quworkAccounts .acct-usage-sub{font-size:10px}
+  html[data-ui="next"] #quworkAccounts table.account-cards col.qw-actions{width:148px!important}
+  html[data-ui="next"] #quworkAccounts table.account-cards th:last-child,
+  html[data-ui="next"] #quworkAccounts table.account-cards td.acct-actions{min-width:148px!important;width:148px!important;text-align:center}
+  #quworkAccounts.qw-hide-3 :is(col,th,td:not([colspan])):nth-child(3),
+  #quworkAccounts.qw-hide-4 :is(col,th,td:not([colspan])):nth-child(4),
+  #quworkAccounts.qw-hide-5 :is(col,th,td:not([colspan])):nth-child(5),
+  #quworkAccounts.qw-hide-6 :is(col,th,td:not([colspan])):nth-child(6),
+  #quworkAccounts.qw-hide-7 :is(col,th,td:not([colspan])):nth-child(7),
+  #quworkAccounts.qw-hide-8 :is(col,th,td:not([colspan])):nth-child(8),
+  #quworkAccounts.qw-hide-9 :is(col,th,td:not([colspan])):nth-child(9),
+  #quworkAccounts.qw-hide-10 :is(col,th,td:not([colspan])):nth-child(10),
+  #quworkAccounts.qw-hide-11 :is(col,th,td:not([colspan])):nth-child(11),
+  #quworkAccounts.qw-hide-12 :is(col,th,td:not([colspan])):nth-child(12),
+  #quworkAccounts.qw-hide-13 :is(col,th,td:not([colspan])):nth-child(13),
+  #quworkAccounts.qw-hide-14 :is(col,th,td:not([colspan])):nth-child(14){display:none!important}
+  html[data-ui="next"] #quworkAccountsSection #chooseQuworkCols{display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.2}
+  html[data-ui="next"] #quworkAccountsSection #chooseQuworkCols.is-custom{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+}
+@media (max-width:640px){
+  #quworkAccountsBody .toolbar{align-items:center}
+  #quworkAccountsBody .toolbar > button{min-height:36px!important;height:36px;padding:0 12px!important;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+  /* 390 手机：主工具栏的 tb-quick 组必须独占整行并自动换行，按钮文字一律横排、不收缩，
+     否则「签到记录/全员探测/…」会被压成 37px 宽、中文竖排，刷新/批量操作还会被右侧裁掉。 */
+  #quworkAccountsBody #quworkToolbar{flex-wrap:wrap;overflow:visible;gap:6px;min-width:0;max-width:100%}
+  #quworkAccountsBody #quworkToolbar .tb-group{flex-wrap:wrap;min-width:0;max-width:100%;box-sizing:border-box}
+  #quworkAccountsBody #quworkToolbar .tb-group.tb-quick{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;flex:1 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box;gap:6px;padding:4px;overflow:visible}
+  #quworkAccountsBody #quworkToolbar .tb-quick button.sec{flex:0 0 auto;width:auto;min-width:0;white-space:nowrap!important;word-break:keep-all;overflow-wrap:normal;writing-mode:horizontal-tb;text-orientation:mixed;line-height:1.2;min-height:36px!important;padding:6px 10px!important;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+  #quworkAccountsBody .toolbar .tb-advanced{display:flex;flex-direction:column;gap:6px;flex-basis:100%;width:100%;order:99}
+  #quworkAccountsBody .toolbar .tb-advanced.is-collapsed{display:none}
+  #quworkAccountsBody .toolbar .tb-advanced .tb-group{display:flex;flex-wrap:wrap;width:100%;padding:4px}
+  #quworkAccountsBody .toolbar .tb-advanced .tb-quwork-bulk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0;background:transparent;border:none;width:100%}
+  #quworkAccountsBody .toolbar .tb-bulk-trio{display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}
+  #quworkAccountsBody .toolbar .tb-bulk-trio button.sec{width:100%;min-width:0;min-height:36px;padding:6px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #quworkAccountsBody .toolbar .tb-advanced .tb-quwork-bulk button.sec{width:100%;min-height:36px;padding:6px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #quworkAccountsBody .toolbar .tb-advanced label.tw-check-row{grid-column:1/-1;min-height:36px}
+  #quworkAccounts .acct-actions-col{flex-direction:row!important;flex-wrap:wrap;gap:6px;justify-content:flex-start;min-width:0!important}
+  #quworkAccounts td[data-label="账号"] .qw-acct-name{white-space:normal;overflow-wrap:anywhere}
+  #quworkAccounts table.account-cards td:nth-child(1){order:0;grid-column:1/-1;grid-row:1;justify-content:flex-start;align-items:flex-start;justify-self:start;width:auto;min-height:0;padding:4px 0 0!important;z-index:1}
+  #quworkAccounts table.account-cards td:nth-child(2){display:flex!important;order:0;grid-column:1/-1;grid-row:1;flex-direction:column;align-items:flex-start;gap:2px;padding:4px 0 6px 38px!important;border-bottom:1px solid var(--line);margin-bottom:2px}
+  #quworkAccounts table.account-cards td:nth-child(3){order:2;grid-column:span 3;grid-row:auto;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:4px;padding:2px 0!important;text-align:left!important;border:0;margin:0}
+  #quworkAccounts table.account-cards td:nth-child(3)::before{content:attr(data-label);font-size:10px}
+  #quworkAccounts table.account-cards td:nth-child(4){order:3;grid-column:span 6;grid-row:auto;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:6px;padding:2px 0 4px!important;text-align:left!important;border:0;margin:0}
+  #quworkAccounts table.account-cards td:nth-child(4)::before{content:attr(data-label);font-size:10px}
+  #quworkAccounts table.account-cards td:nth-child(5){display:flex!important;order:3;grid-column:span 6;grid-row:auto;flex-direction:row;align-items:center;justify-content:flex-start;gap:6px;padding:2px 0 4px!important;text-align:left!important;border:0;margin:0}
+  #quworkAccounts table.account-cards td:nth-child(5)::before{content:attr(data-label);font-size:10px}
+  #quworkAccounts table.account-cards td:nth-child(6){order:4;grid-column:span 3;grid-row:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;white-space:normal;padding:4px 4px!important;min-height:0}
+  #quworkAccounts table.account-cards td:nth-child(6)::before{font-size:10px}
+  #quworkAccounts table.account-cards td:nth-child(7){order:4;grid-column:span 3;grid-row:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;gap:2px;padding:4px 4px!important}
+  #quworkAccounts table.account-cards td:nth-child(7)::before{font-size:10px}
+  #quworkAccounts table.account-cards td:nth-child(8),
+  #quworkAccounts table.account-cards td:nth-child(9){order:5;grid-row:auto}
+  #quworkAccounts table.account-cards td:nth-child(10){order:6;grid-row:auto}
+  #quworkAccounts table.account-cards td:nth-child(11),
+  #quworkAccounts table.account-cards td:nth-child(12),
+  #quworkAccounts table.account-cards td:nth-child(13){order:7;grid-row:auto}
+  #quworkAccounts table.account-cards td.acct-actions{order:8;grid-column:span 6;grid-row:auto;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;padding-top:6px!important}
+  #quworkAccounts table.account-cards td.acct-actions::before{content:none!important}
+  #quworkAccounts .a2-row-actions{display:none}
+  #quworkAccounts .qw-checkin-msg{max-width:100%}
+  #quworkAccounts .qw-conc{font-size:10.5px}
+  #quworkAccounts .qw-err{font-size:10.5px}
+  #quworkAccounts .note-chip.acct-deny-chip{max-width:100%}
+}

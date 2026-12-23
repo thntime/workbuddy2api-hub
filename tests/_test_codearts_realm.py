@@ -16,6 +16,9 @@ ACCOUNTS = os.environ["ACCOUNTS_DIR"]
 import wb_codearts  # noqa: E402
 import wb_proxy  # noqa: E402
 import wb_settings  # noqa: E402
+import wb_activity  # noqa: E402
+import wb_realm_fallback  # noqa: E402
+import wb_realm_registry  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -39,6 +42,31 @@ entry = wb_settings._clean_key_entry({"key": "abcd1234", "realm": "codearts"})
 check("key keeps codearts", entry["realm"] == "codearts", entry)
 entry = wb_settings._clean_key_entry({"key": "abcd1234", "realm": "nope"})
 check("unknown realm clears", entry["realm"] == "", entry)
+
+print("== realm registry ==")
+check("registry REALMS order",
+      wb_realm_registry.REALMS == ("intl", "cn", "codearts", "raccoon", "quwork"),
+      wb_realm_registry.REALMS)
+check("wb_settings.REALMS derives from registry",
+      wb_settings.REALMS == ("",) + wb_realm_registry.REALMS,
+      wb_settings.REALMS)
+check("unified realms derive from registry",
+      wb_settings._UNIFIED_REALMS == wb_realm_registry.UNIFIED_REALMS
+      and wb_settings._UNIFIED_REALMS == frozenset(wb_realm_registry.REALMS),
+      wb_settings._UNIFIED_REALMS)
+check("realm fallback realms derive from registry",
+      wb_realm_fallback._REALMS == wb_realm_registry.REALMS,
+      wb_realm_fallback._REALMS)
+check("activity realms unchanged and from registry",
+      wb_activity.REALMS == ("cn", "intl", "quwork")
+      and wb_activity.REALMS == wb_realm_registry.ACTIVITY_REALMS,
+      wb_activity.REALMS)
+check("registry capability flags",
+      wb_realm_registry.requires_config("codearts")
+      and wb_realm_registry.requires_config("raccoon")
+      and wb_realm_registry.requires_config("quwork")
+      and not wb_realm_registry.requires_config("intl")
+      and not wb_realm_registry.requires_config("cn"))
 
 print("== options ==")
 check("unconfigured options", wb_proxy.realm_options() == ["intl", "cn"])

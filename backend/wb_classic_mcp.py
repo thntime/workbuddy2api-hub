@@ -3,6 +3,7 @@
 import time
 import wb_mcp
 import wb_media
+import wb_realm_registry
 import wb_settings
 
 
@@ -165,7 +166,7 @@ class McpRoutes:
                     "properties": {
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "raccoon", "quwork", "all"],
+                            "enum": list(wb_realm_registry.SCOPE_REALMS),
                             "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
@@ -184,7 +185,7 @@ class McpRoutes:
                         },
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "raccoon", "quwork", "all"],
+                            "enum": list(wb_realm_registry.SCOPE_REALMS),
                             "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
@@ -252,7 +253,7 @@ class McpRoutes:
 
     def _mcp_resolve_preflight_realm(self, arguments):
         """Resolve realm for read-only MCP preflight tools while enforcing Key binding."""
-        valid = ("cn", "intl", "codearts", "raccoon", "quwork", "all")
+        valid = wb_realm_registry.SCOPE_REALMS
         raw_realm = arguments.get("realm")
         bound = ""
         try:

@@ -303,6 +303,17 @@ class ManifestTests(unittest.TestCase):
         listed = set(tools.read_manifest())
         self.assertEqual([n for n in on_disk if n not in listed], [])
 
+    def test_every_quwork_module_is_listed(self):
+        # wb_quwork 是包（__init__ + admin/transport/errors 等），便携包必须
+        # 带全每个子模块，否则 zip 里 import wb_quwork 会在某个分支缺文件。
+        on_disk = sorted(
+            os.path.relpath(path, os.path.join(ROOT, "backend")).replace("\\", "/")
+            for path in glob.glob(os.path.join(ROOT, "backend", "wb_quwork", "**", "*.py"),
+                                  recursive=True))
+        self.assertTrue(on_disk, "仓库里没有 wb_quwork/*.py？")
+        listed = set(tools.read_manifest())
+        self.assertEqual([n for n in on_disk if n not in listed], [])
+
     def test_launchers_and_dashboard_are_listed(self):
         listed = tools.read_manifest()
         for name in ("dashboard.html", "console_tail.py", "wb_proxy.py", "README.md", "LICENSE",
@@ -409,7 +420,11 @@ class RuntimeTrimTests(unittest.TestCase):
         # Every stdlib module the gateway imports has to be in the contract
         # list, or the trim could drop the thing it depends on.
         imported = set()
-        for path in glob.glob(os.path.join(ROOT, "backend", "wb_*.py")):
+        module_paths = sorted(
+            glob.glob(os.path.join(ROOT, "backend", "wb_*.py"))
+            + glob.glob(os.path.join(ROOT, "backend", "wb_quwork", "**", "*.py"),
+                        recursive=True))
+        for path in module_paths:
             with open(path, encoding="utf-8") as fh:
                 tree = ast.parse(fh.read())
             # Only the non-Windows/non-Linux peer verifier uses optional psutil.

@@ -154,6 +154,130 @@ try:
           st == 200 and len((Q.pool_for(ACCOUNTS, trigger_auto=False)).accounts) == 1,
           (st, acct_imp))
 
+    print("== probe / checkin activity / proxy-slot ==")
+    st, pr = call_json("POST", "/quwork/accounts/probe", {"uid": "123"},
+                       token=PANEL_TOK)
+    pr_row = (pr.get("results") or [{}])[0]
+    check("POST /quwork/accounts/probe returns {ok,total,results} and is read-only",
+          st == 200 and pr.get("ok") is True and pr.get("total") == 1
+          and pr_row.get("uid") == "123"
+          and pr_row.get("status") == "claimable"
+          and pr_row.get("ok") is False
+          and state.get("claim_calls", 0) == 0,
+          (st, pr, state.get("claim_calls")))
+    check("probe result has the checkin result fields",
+          all(k in pr_row for k in ("uid", "ok", "status", "message", "checked_at",
+                                    "consecutive_days", "next_refresh_at",
+                                    "next_checkin_at")), pr_row)
+    check("probe leaves checked_in/checkin state untouched",
+          "checked_in" not in (Q.pool_for(ACCOUNTS, trigger_auto=False).get("123").auth)
+          and Q.pool_for(ACCOUNTS, trigger_auto=False).get("123").checkin is None,
+          Q.pool_for(ACCOUNTS, trigger_auto=False).get("123").auth)
+    st, phist = call_json("GET", "/activity/history?range=7d&task=checkin&uid=123",
+                          token=PANEL_TOK)
+    prows = phist.get("rows") or []
+    check("probe writes a manual quwork activity row readable via /activity/history",
+          st == 200 and any(r.get("realm") == "quwork" and r.get("uid") == "123"
+                            and r.get("task") == "checkin"
+                            and r.get("trigger") == "manual"
+                            and r.get("ok") is False
+                            and "探测" in (r.get("message") or "")
+                            for r in prows), (st, phist))
+    state["can_claim"] = True
+    state["claimed"] = False
+    st, ck = call_json("POST", "/quwork/accounts/checkin", {"uids": ["123"]},
+                       token=PANEL_TOK)
+    check("checkin by uids keeps {ok,checked,total,results}",
+          st == 200 and ck.get("ok") is True and ck.get("checked") == 1
+          and ck.get("total") == 1 and len(ck.get("results") or []) == 1,
+          (st, ck))
+    st, hist = call_json("GET", "/activity/history?range=7d&task=checkin&uid=123",
+                         token=PANEL_TOK)
+    hrows = hist.get("rows") or []
+    check("manual checkin writes quwork activity readable via /activity/history",
+          st == 200 and any(r.get("realm") == "quwork" and r.get("uid") == "123"
+                            and r.get("task") == "checkin"
+                            and r.get("trigger") == "manual"
+                            and r.get("ok") is True
+                            and "签到成功" in (r.get("message") or "")
+                            for r in hrows), (st, hist))
+    check("activity history never exposes credential fields",
+          all("access_token" not in r and "llm_token" not in r
+              and "proxy" not in r for r in hrows), hrows[:1])
+    st, bad_slot = call_json("POST", "/quwork/accounts/proxy-slot", {
+        "uid": "123", "slot_id": "slot-nope"}, token=PANEL_TOK)
+    check("unknown proxy slot is rejected with 400", st == 400, (st, bad_slot))
+    # 路由测试的 FakePool 刻意不带 WorkBuddy 池（/proxy/slots/save 会用到它），
+    # 所以这里直接用 wb_settings 配置一个槽；QuWork 的校验读的就是这份配置。
+    wb_settings.set_proxy_slots(ACCOUNTS, [
+        {"id": "slot-1", "url": "socks5://127.0.0.1:9", "name": "route-test"}])
+    Q.invalidate_pool(ACCOUNTS)
+    st, bound = call_json("POST", "/quwork/accounts/proxy-slot", {
+        "uid": "123", "slot_id": "slot-1"}, token=PANEL_TOK)
+    check("bind proxy-slot returns {ok,uid,proxy_slot}",
+          st == 200 and bound.get("ok") is True and bound.get("uid") == "123"
+          and bound.get("proxy_slot") == "slot-1", (st, bound))
+    st, ov2 = call_json("GET", "/quwork/overview", token=PANEL_TOK)
+    ov_acct = (ov2.get("accounts") or [{}])[0]
+    check("overview account exposes proxy_slot + proxy",
+          st == 200 and ov_acct.get("proxy_slot") == "slot-1"
+          and ov_acct.get("proxy") == "socks5://127.0.0.1:9", ov_acct)
+    st, unbound = call_json("POST", "/quwork/accounts/proxy-slot", {
+        "uid": "123", "slot_id": ""}, token=PANEL_TOK)
+    check("empty slot_id unbinds and clears runtime proxy",
+          st == 200 and unbound.get("ok") is True
+          and unbound.get("proxy_slot") == "" and unbound.get("proxy") == "",
+          (st, unbound))
+    wb_settings.set_proxy_slots(ACCOUNTS, [])
+    Q.invalidate_pool(ACCOUNTS)
+    st, ov3 = call_json("GET", "/quwork/overview", token=PANEL_TOK)
+    check("unbound account stays direct after slots are cleared",
+          st == 200 and (ov3.get("accounts") or [{}])[0].get("proxy_slot") == ""
+          and (ov3.get("accounts") or [{}])[0].get("proxy") == "",
+          (st, ov3))
+    st, ka = call_json("POST", "/quwork/keepalive", {"uids": ["123"]},
+                       token=PANEL_TOK)
+    check("keepalive accepts uids and still returns {ok,refreshed:int}",
+          st == 200 and ka.get("ok") is True
+          and isinstance(ka.get("refreshed"), int), (st, ka))
+    st, rc = call_json("POST", "/quwork/accounts/reserve-credits", {
+        "uid": "123", "reserve_credits": 100.5}, token=PANEL_TOK)
+    check("reserve-credits stores the threshold and reports it",
+          st == 200 and rc.get("ok") is True
+          and rc.get("reserve_credits") == 100.5, (st, rc))
+    st, ov_rc = call_json("GET", "/quwork/overview", token=PANEL_TOK)
+    ov_rc_acct = (ov_rc.get("accounts") or [{}])[0]
+    check("overview exposes reserve_credits + reserve_hit",
+          st == 200 and ov_rc_acct.get("reserve_credits") == 100.5
+          and ov_rc_acct.get("reserve_hit") is True, ov_rc_acct)
+    check("overview.stats.healthy excludes the reserve-hit account",
+          (ov_rc.get("stats") or {}).get("healthy") == 0
+          and (ov_rc.get("stats") or {}).get("reserved") == 1,
+          ov_rc.get("stats"))
+    st, bad_rc = call_json("POST", "/quwork/accounts/reserve-credits", {
+        "uid": "123", "reserve_credits": -1}, token=PANEL_TOK)
+    check("negative reserve-credits is rejected with 400", st == 400,
+          (st, bad_rc))
+    st, missing_rc = call_json("POST", "/quwork/accounts/reserve-credits", {
+        "reserve_credits": 10}, token=PANEL_TOK)
+    check("reserve-credits without uid is rejected with 400", st == 400,
+          (st, missing_rc))
+    st, unknown_rc = call_json("POST", "/quwork/accounts/reserve-credits", {
+        "uid": "no-such-uid", "reserve_credits": 10}, token=PANEL_TOK)
+    check("reserve-credits for an unknown uid is rejected with 404", st == 404,
+          (st, unknown_rc))
+    st, cleared_rc = call_json("POST", "/quwork/accounts/reserve-credits", {
+        "uid": "123", "reserve_credits": ""}, token=PANEL_TOK)
+    check("empty reserve_credits clears the threshold",
+          st == 200 and cleared_rc.get("reserve_credits") is None, (st, cleared_rc))
+    st, ov_rc2 = call_json("GET", "/quwork/overview", token=PANEL_TOK)
+    ov_rc2_acct = (ov_rc2.get("accounts") or [{}])[0]
+    check("cleared reserve_credits leaves reserve_hit false",
+          st == 200 and ov_rc2_acct.get("reserve_credits") is None
+          and ov_rc2_acct.get("reserve_hit") is False
+          and (ov_rc2.get("stats") or {}).get("healthy") == 1
+          and (ov_rc2.get("stats") or {}).get("reserved") == 0, ov_rc2_acct)
+
     print("== direct login: phone SMS + WeChat QR ==")
     state["sms_code"] = "2468"
     st, unauth_sms = call_json("POST", "/quwork/accounts/login/sms/send",
@@ -221,6 +345,17 @@ try:
     content = (((ns_obj.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
     check("chat nonstream ok", st == 200 and "你好，我是 QuWork。" in content,
           (st, ns_obj))
+    st, uba = call_json("GET", "/usage/by-account", token=PANEL_TOK)
+    uba_rows = uba.get("accounts") or []
+    qw_usage = next((r for r in uba_rows if str(r.get("account")) == "123"), None)
+    check("/usage/by-account maps quwork usage by uid (no overview.usage needed)",
+          st == 200 and qw_usage is not None
+          and int(qw_usage.get("requests") or 0) >= 1
+          and int(qw_usage.get("total_tokens") or 0) > 0, (st, uba_rows[:3]))
+    today = uba.get("today") or {}
+    check("/usage/by-account today is keyed by the quwork uid",
+          isinstance(today.get("123"), dict)
+          and int(today["123"].get("total_tokens") or 0) > 0, (st, today))
 
     print("== reasoning / tool / image ==")
     state["chat_mode"] = "reasoning"

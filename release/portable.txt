@@ -174,14 +174,15 @@ wb_pool_media.py
 wb_pool_scope.py
 wb_pool_text.py
 wb_modelsdev.py
+wb_outbound.py
 wb_pricing.py
 wb_probes.py
 wb_prompt.py
 wb_provider_catalog.py
 wb_realm_fallback.py
+wb_realm_registry.py
 wb_proxy.py
 wb_quota_scan.py
-wb_quwork.py
 wb_raccoon.py
 wb_raccoon_claim_agent.py
 wb_raccoon_claim_api.py
@@ -218,6 +219,15 @@ wb_webtools.py
 wb_window_probe.py
 wb_subbridge.py
 
+wb_quwork/__init__.py
+wb_quwork/accounts.py
+wb_quwork/admin.py
+wb_quwork/chat.py
+wb_quwork/errors.py
+wb_quwork/login.py
+wb_quwork/rewards.py
+wb_quwork/transport.py
+
 wb_webgateway/__init__.py
 wb_webgateway/api.py
 wb_webgateway/ir.py
@@ -241,6 +251,8 @@ web/kernel.css
 web/kernel.html
 web/kernel.js
 web/monitor.html
+web/quwork-accounts.css
+web/quwork-accounts.js
 web/selftest.css
 web/selftest.html
 web/selftest.js

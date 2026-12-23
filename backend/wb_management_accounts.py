@@ -13,6 +13,7 @@ import wb_atrest
 import wb_codearts
 import wb_identity
 import wb_pool_scope
+import wb_realm_registry
 import wb_settings
 
 
@@ -193,7 +194,7 @@ def realm(app, handler, payload):
                                 "panel session, not an API key",
                            "invalid_request_error")
     new_realm = payload.get("realm")
-    if new_realm not in ("intl", "cn", "codearts", "raccoon", "quwork"):
+    if new_realm not in wb_realm_registry.REALMS:
         return handler._error(400, "realm must be intl, cn, codearts, raccoon or quwork",
                            "invalid_request_error")
     if new_realm == "codearts" and not app._realm_selectable("codearts"):

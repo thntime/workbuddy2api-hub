@@ -93,7 +93,7 @@ def read_manifest(path=MANIFEST):
 
 def source_path(source, name):
     """Resolve a flat portable entry without importing the application."""
-    if name.startswith("wb_webgateway/") or ("/" not in name and name.endswith(".py")):
+    if name.startswith(("wb_webgateway/", "wb_quwork/")) or ("/" not in name and name.endswith(".py")):
         return os.path.join(source, "backend", name)
     if name == "dashboard.html" or name.startswith("web/"):
         return os.path.join(source, "frontend", name)
@@ -232,7 +232,7 @@ def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
         # wb_pricing.py's inlined snapshot for good.
         "profiles": {"app": [p for p in files
                               if (p.startswith("wb_") and p.endswith(".py"))
-                              or p.startswith(("wb_webgateway/", "web/"))
+                              or p.startswith(("wb_webgateway/", "wb_quwork/", "web/"))
                               or p == "dashboard.html" or p in bridge_assets or p in gateways
                               or (bridge_assets and p.startswith("tools/wb-tls-bridge/"))]},
         # The runtime is one managed subtree rather than 500 manifest lines.

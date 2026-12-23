@@ -9,6 +9,7 @@ import sys
 import time
 
 import wb_codearts
+import wb_quwork
 import wb_raccoon
 import wb_settings
 
@@ -57,6 +58,13 @@ def proxy_slots(app, handler, path, payload):
                     "removed slots" % dropped_rc)
         except Exception as exc:
             app.log("proxy slots: Raccoon rebind failed: %s" % exc)
+        try:
+            dropped_qw = wb_quwork.drop_missing_proxy_bindings(app.ACCOUNTS_DIR, saved)
+            if dropped_qw:
+                app.log("proxy slots: unbound %d QuWork account(s) from "
+                    "removed slots" % dropped_qw)
+        except Exception as exc:
+            app.log("proxy slots: QuWork rebind failed: %s" % exc)
         app.log("proxy slots saved: %d slot(s)" % len(saved))
         return handler._json(200, {"slots": app.proxy_slots_view()})
     if path == "/proxy/slots/test":
@@ -211,6 +219,14 @@ def proxy_subbridge(app, handler, payload):
             if dropped:
                 app.log("proxy slots: unbound %d account(s) from removed "
                     "subbridge slots" % dropped)
+        try:
+            dropped_qw = wb_quwork.drop_missing_proxy_bindings(
+                app.ACCOUNTS_DIR, saved)
+            if dropped_qw:
+                app.log("proxy slots: unbound %d QuWork account(s) from "
+                    "removed subbridge slots" % dropped_qw)
+        except Exception as exc:
+            app.log("proxy slots: QuWork rebind failed: %s" % exc)
         result["imported"] = len(probes)
         result["slots_raw"] = len(saved)
         app.log("subbridge slots synchronized: %d total, %d ready"

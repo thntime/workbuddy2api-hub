@@ -21,6 +21,7 @@ import wb_pool_scope
 import wb_pool_text
 import wb_raccoon
 import wb_quwork
+import wb_realm_registry
 import wb_settings
 import wb_time
 import wb_upstream_pool
@@ -278,36 +279,25 @@ def _realm_selectable(realm):
     intl/cn 永远可用；codearts 只有配置完整时才可用，避免持久化了一个已经
     被删掉/关闭的出口，进程起来后所有未绑定 Key 都打到 503。
     """
-    if realm in ("intl", "cn"):
+    spec = wb_realm_registry.get(realm)
+    if spec is None:
+        return False
+    if spec.always_on:
         return True
-    if realm == "codearts":
-        try:
-            return wb_settings.codearts_configured(app.ACCOUNTS_DIR)
-        except Exception:
-            return False
-    if realm == "raccoon":
-        try:
-            return wb_settings.raccoon_configured(app.ACCOUNTS_DIR)
-        except Exception:
-            return False
-    if realm == "quwork":
-        try:
-            return wb_quwork.configured(app.ACCOUNTS_DIR)
-        except Exception:
-            return False
-    return False
+    # 需要配置的出口（codearts/raccoon/quwork）由登记表给出 wb_settings 里的
+    # 配置判定函数名，逐个调用；任何异常都视为未配置。
+    try:
+        checker = getattr(wb_settings, spec.configured_check or "", None)
+        return bool(checker(app.ACCOUNTS_DIR)) if checker else False
+    except Exception:
+        return False
 
 
 def realm_options():
     """看板/`/realm` 的出口选项。CodeArts/Raccoon 未配置时不出现在列表里。"""
-    options = ["intl", "cn"]
-    if app._realm_selectable("codearts"):
-        options.append("codearts")
-    if app._realm_selectable("raccoon"):
-        options.append("raccoon")
-    if app._realm_selectable("quwork"):
-        options.append("quwork")
-    return options
+    # 顺序与条件都来自登记表：永远可选的出口无条件在列，其余按配置判定。
+    return [spec.id for spec in wb_realm_registry.REALM_SPECS
+            if spec.always_on or app._realm_selectable(spec.id)]
 
 
 def reconcile_codearts_realm():
@@ -347,8 +337,9 @@ def load_persisted_realm():
             with open(path, "r", encoding="utf-8") as fh:
                 d = json.load(fh)
                 r = d.get("realm")
-                if r in ("intl", "cn", "codearts", "raccoon", "quwork"):
-                    if r in ("codearts", "raccoon", "quwork") and not app._realm_selectable(r):
+                if wb_realm_registry.is_realm(r):
+                    if (wb_realm_registry.requires_config(r)
+                            and not app._realm_selectable(r)):
                         app.log("persisted realm '%s' is not configured; "
                             "falling back to intl" % r)
                         return app.CURRENT_REALM
@@ -360,8 +351,9 @@ def load_persisted_realm():
 
 
 def save_persisted_realm(realm):
-    if realm in ("intl", "cn", "codearts", "raccoon", "quwork"):
-        if realm in ("codearts", "raccoon", "quwork") and not app._realm_selectable(realm):
+    if wb_realm_registry.is_realm(realm):
+        if (wb_realm_registry.requires_config(realm)
+                and not app._realm_selectable(realm)):
             return app.CURRENT_REALM
         app.CURRENT_REALM = realm
         try:
@@ -1010,6 +1002,15 @@ def proxy_slots_view():
     except Exception:
         # CodeArts is optional; a broken account file must not take down the
         # WorkBuddy proxy-slot panel.
+        pass
+    try:
+        for account in wb_quwork.pool_for(
+                app.ACCOUNTS_DIR, trigger_auto=False).accounts:
+            slot_id = account.proxy_slot
+            if slot_id and not account.disabled:
+                counts[slot_id] = counts.get(slot_id, 0) + 1
+    except Exception:
+        # QuWork is optional too; never let its account file break the panel.
         pass
     out = []
     for entry in wb_settings.proxy_slots(app.ACCOUNTS_DIR):

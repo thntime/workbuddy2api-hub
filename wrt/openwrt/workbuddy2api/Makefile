@@ -105,6 +105,8 @@ define Package/workbuddy2api/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/wb_webgateway/protocols/*.py $(1)/usr/lib/workbuddy2api/wb_webgateway/protocols/
 	$(INSTALL_DIR) $(1)/usr/lib/workbuddy2api/wb_webgateway/providers
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/wb_webgateway/providers/*.py $(1)/usr/lib/workbuddy2api/wb_webgateway/providers/
+	$(INSTALL_DIR) $(1)/usr/lib/workbuddy2api/wb_quwork
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/wb_quwork/*.py $(1)/usr/lib/workbuddy2api/wb_quwork/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/dashboard.html $(1)/usr/lib/workbuddy2api/
 	if [ -d "$(PKG_BUILD_DIR)/usr/lib/workbuddy2api/web" ]; then \
 		$(CP) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/web $(1)/usr/lib/workbuddy2api/; \

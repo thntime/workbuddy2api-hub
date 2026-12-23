@@ -289,21 +289,43 @@ def stop_server(srv):
 
 def patch_quwork_module(mod, base):
     """把 wb_quwork 的账号 / LLM / 签到 / 微信登录上游基址指到假服务；返回恢复函数。"""
-    old = (mod.ACCOUNT_BASE, mod.LLM_BASE, mod.DAILY_BASE, mod.DAILY_FALLBACK_BASE,
-           mod.LOGIN_WECHAT_AUTH_URL, mod.LOGIN_WECHAT_QRCODE_URL,
-           mod.LOGIN_WECHAT_LONGPOLL_URL, mod.LOGIN_WECHAT_REDIRECT_URI)
-    mod.ACCOUNT_BASE = base
-    mod.LLM_BASE = base
-    mod.DAILY_BASE = base
-    mod.DAILY_FALLBACK_BASE = base
-    mod.LOGIN_WECHAT_AUTH_URL = base + "/wechat/authorize"
-    mod.LOGIN_WECHAT_QRCODE_URL = base + "/wechat/qrcode/"
-    mod.LOGIN_WECHAT_LONGPOLL_URL = base + "/wechat/longpoll"
-    mod.LOGIN_WECHAT_REDIRECT_URI = base + "/wechat/relay"
+    # wb_quwork 包化后，基址常量按归属散在 facade / transport /（后续的）
+    # 业务子模块里；测试仍按旧用法 patch facade，这里把同一份值同步给所有
+    # 「真正拥有该常量」的已加载模块，restore 时逐个还原。
+    base_attrs = ("ACCOUNT_BASE", "LLM_BASE", "DAILY_BASE", "DAILY_FALLBACK_BASE")
+    login_attrs = ("LOGIN_WECHAT_AUTH_URL", "LOGIN_WECHAT_QRCODE_URL",
+                   "LOGIN_WECHAT_LONGPOLL_URL", "LOGIN_WECHAT_REDIRECT_URI")
+    owners = [mod]
+    for name in ("transport", "accounts", "rewards", "chat", "login"):
+        sub = getattr(mod, name, None)
+        if sub is not None and sub is not mod:
+            owners.append(sub)
+    saved = []
+    seen = set()
+    for owner in owners:
+        for attr in base_attrs:
+            if hasattr(owner, attr):
+                key = (id(owner), attr)
+                if key not in seen:
+                    seen.add(key)
+                    saved.append((owner, attr, getattr(owner, attr)))
+                    setattr(owner, attr, base)
+    login_values = {
+        "LOGIN_WECHAT_AUTH_URL": base + "/wechat/authorize",
+        "LOGIN_WECHAT_QRCODE_URL": base + "/wechat/qrcode/",
+        "LOGIN_WECHAT_LONGPOLL_URL": base + "/wechat/longpoll",
+        "LOGIN_WECHAT_REDIRECT_URI": base + "/wechat/relay",
+    }
+    for attr in login_attrs:
+        for owner in owners:
+            if hasattr(owner, attr):
+                key = (id(owner), attr)
+                if key not in seen:
+                    seen.add(key)
+                    saved.append((owner, attr, getattr(owner, attr)))
+                    setattr(owner, attr, login_values[attr])
 
     def restore():
-        (mod.ACCOUNT_BASE, mod.LLM_BASE, mod.DAILY_BASE,
-         mod.DAILY_FALLBACK_BASE, mod.LOGIN_WECHAT_AUTH_URL,
-         mod.LOGIN_WECHAT_QRCODE_URL, mod.LOGIN_WECHAT_LONGPOLL_URL,
-         mod.LOGIN_WECHAT_REDIRECT_URI) = old
+        for owner, attr, value in saved:
+            setattr(owner, attr, value)
     return restore

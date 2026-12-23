@@ -248,6 +248,18 @@ class Socks5ProxyTests(unittest.TestCase):
             with opener.open(target + "?" + label, timeout=5) as resp:
                 self.assertEqual(resp.read().decode("utf-8"), "ok:/whoami?" + label)
 
+        # 2b) 共享缓存：CodeArts / Raccoon / QuWork 的 opener 是同一个对象；
+        # 空 proxy 的 forced-direct 也共用同一个 opener（wb_accounts 例外，见
+        # wb_outbound 文档：它有 keepalive/upstream_pool 特殊语义）。
+        import wb_outbound
+        import wb_quwork
+        self.assertIs(wb_codearts._opener(proxy), wb_outbound.opener(proxy))
+        self.assertIs(wb_raccoon._opener(proxy), wb_outbound.opener(proxy))
+        self.assertIs(wb_quwork._opener(proxy), wb_outbound.opener(proxy))
+        self.assertIs(wb_codearts._opener(""), wb_outbound.DIRECT_OPENER)
+        self.assertIs(wb_raccoon._opener(""), wb_outbound.DIRECT_OPENER)
+        self.assertIs(wb_quwork._opener(""), wb_outbound.DIRECT_OPENER)
+
         # 3) wb_webagent.AcpChannel._connect
         ch = wb_webagent.AcpChannel(target + "?acp", "tok", "ua", proxy=proxy, timeout=5)
         conn = ch._connect()

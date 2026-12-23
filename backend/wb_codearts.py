@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 
 import wb_go_outbound
+import wb_outbound
 import wb_provider_catalog
 import wb_socks5
 
@@ -1252,28 +1253,17 @@ def invalidate_pool(accounts_dir=None):
 # HTTP
 # ---------------------------------------------------------------------------
 
-_OPENER_CACHE = {}
-_OPENER_LOCK = threading.Lock()
-_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# 代理 opener 的构造与缓存统一在 wb_outbound；这里保留旧符号名与函数兼容
+# 现有调用方/测试。空 proxy 仍是 forced-direct（ProxyHandler({})），忽略环境代理；
+# 非空 proxy 按 URL 缓存，HTTP(S) 与 SOCKS5(S) 行为与拆分前一致。
+_OPENER_CACHE = wb_outbound.OPENER_CACHE
+_OPENER_LOCK = wb_outbound.OPENER_LOCK
+_DIRECT_OPENER = wb_outbound.DIRECT_OPENER
 
 
 def _opener(proxy=""):
-    """Build (and cache) an opener pinned to one proxy slot.
-
-    Empty/blank means direct, and direct deliberately ignores the process
-    environment proxies: a CodeArts account that is not bound to a slot must
-    keep the pre-slot behaviour (no accidental HTTP_PROXY). One opener per
-    proxy URL keeps each account's traffic on its own exit IP.
-    """
-    proxy = str(proxy or "").strip()
-    if not proxy:
-        return _DIRECT_OPENER
-    with _OPENER_LOCK:
-        opener = _OPENER_CACHE.get(proxy)
-        if opener is None:
-            opener = wb_socks5.build_opener(proxy)
-            _OPENER_CACHE[proxy] = opener
-        return opener
+    """Build (and cache) an opener pinned to one proxy slot (forced-direct when empty)."""
+    return wb_outbound.opener(proxy)
 
 
 def _error_text(raw):

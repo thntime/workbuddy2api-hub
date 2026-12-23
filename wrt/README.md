@@ -21,7 +21,7 @@ wrt/
 构建脚本从仓库根下的 `backend/` 和 `frontend/` 取源码，也可指定旧版扁平目录。
 安装后 `wb_layout.py`、`wb_proxy.py` 和 `dashboard.html` 仍同在 `/usr/lib/workbuddy2api/`。
 
-默认两种包都包含 `wb_*.py`、`wb_webgateway/`、`dashboard.html`、`web/` 和
+默认两种包都包含 `wb_*.py`、`wb_webgateway/`、`wb_quwork/`、`dashboard.html`、`web/` 和
 `/etc/init.d/workbuddy2api` + `/etc/config/workbuddy2api` +
 `/usr/bin/workbuddy2api-warm`，不包含任何 CPU 架构相关文件，行为与此前相同。
 显式加 `--with-bridge` 或 `--bridge-bin` 后，包内才额外出现三个 Go/uTLS

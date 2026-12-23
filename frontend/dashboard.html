@@ -695,7 +695,7 @@ table.account-cards tr.acct-group-row td::before{content:none}
 .acct-name-row{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
 /* 移动端专用徽章组：桌面表格视图隐藏（档位/状态有自己的两列）。 */
 .acct-mobile-badges{display:none}
-.acct-mobile-badges .badge,.acct-mobile-badges .realm-badge-intl,.acct-mobile-badges .realm-badge-cn,.acct-mobile-badges .realm-badge-codearts{flex-shrink:0}
+.acct-mobile-badges .badge,.acct-mobile-badges .realm-badge-intl,.acct-mobile-badges .realm-badge-cn,.acct-mobile-badges .realm-badge-codearts,.acct-mobile-badges .realm-badge-raccoon,.acct-mobile-badges .realm-badge-quwork{flex-shrink:0}
 /* 标签 / 分组这一列里的胶囊流：号池 + 分组 + 备注（移动端含状态胶囊）。 */
 .acct-chip-row{display:flex;align-items:center;gap:4px 6px;flex-wrap:wrap;margin-top:0}
 .acct-chip-row .badge{margin-left:0!important}
@@ -13208,41 +13208,85 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   <!-- QuWork 第五出口：网页版登录态接入，账号池/余额/签到由本进程直接管理。 -->
   <section id="quworkAccountsSection" style="display:none">
     <h2 title="QuWork 网页版登录态接入的第五个出口；按会话粘性与积分动态调度">
-      QuWork 账号 <em id="quworkAcctCount"></em>
+      <button type="button" class="disclosure" id="quworkAccountsToggle" aria-expanded="true"
+              aria-controls="quworkAccountsBody" onclick="QuWorkAccounts.toggleSection(event)"
+              title="折叠 / 展开账号区"><span class="disclosure-chevron" aria-hidden="true"></span>QuWork 账号</button><em id="quworkAcctCount"></em>
     </h2>
-    <div class="toolbar">
-      <label class="tw-check-row" style="gap:6px">
-        <input id="quworkEnabledToggle" type="checkbox" onchange="quworkSetEnabled(this.checked)">
-        启用 QuWork 出口
-      </label>
-      <button class="sec" onclick="loadQuworkOverview(true)">刷新</button>
-      <button class="sec" onclick="refreshQuworkCredits(this)">刷新积分</button>
-      <button class="sec" onclick="quworkCheckinAll(this)">签到</button>
+    <div id="quworkAccountsBody" class="collapse">
+      <div class="collapse-inner">
+    <div class="console-filterbar acct-filterbar" aria-label="QuWork 账号筛选">
+      <input id="quworkSearchFilter" class="console-search" type="search" placeholder="搜索昵称、备注、分组或 UID" aria-label="搜索 QuWork 账号" oninput="QuWorkAccounts.filterChange('query', this.value)">
+      <select id="quworkStatusFilter" aria-label="账号状态" onchange="QuWorkAccounts.filterChange('status', this.value)">
+        <option value="all">全部状态</option>
+        <option value="healthy">可用</option>
+        <option value="cooling">冷却中</option>
+        <option value="error">有错误</option>
+        <option value="relogin">需重新登录</option>
+        <option value="disabled">已停用</option>
+        <option value="reserve">保留积分暂停</option>
+      </select>
+      <select id="quworkGroupFilter" aria-label="账号分组" onchange="QuWorkAccounts.filterChange('group', this.value)">
+        <option value="">全部分组</option>
+      </select>
+      <button type="button" id="chooseQuworkCols" class="sec mini" aria-haspopup="dialog">显示列</button>
+      <span class="console-filter-count" id="quworkFilterCount">全部账号</span>
+      <button type="button" class="sec mini" onclick="QuWorkAccounts.clearFilters()">清除筛选</button>
     </div>
-    <div style="margin:10px 0">
-      <textarea id="quworkImportInput" rows="3" placeholder="粘贴 quwork.cn/chat 登录后 localStorage 中 quwork-chat-auth 的整段 JSON（或包含 accessToken 与 llmToken 的 JSON）" style="width:100%;min-height:76px"></textarea>
-      <div style="margin-top:6px">
-        <button class="sec" onclick="quworkImport(this)">导入账号</button>
-        <span id="quworkImportMsg" class="pagesub"></span>
+    <div class="toolbar" id="quworkToolbar">
+      <button class="sec" onclick="QuWorkAccounts.openLogin('phone')">手机号登录</button>
+      <button class="sec" onclick="QuWorkAccounts.openLogin('wechat')">微信扫码登录</button>
+      <button class="sec" id="btnQuworkImportToggle" onclick="QuWorkAccounts.toggleImportBox(this)" aria-expanded="false" aria-controls="quworkImportBox">导入账号</button>
+      <div class="tb-group tb-quick">
+        <button class="sec" id="btnQuworkHistory" onclick="openActivityHistory()">签到记录</button>
+        <button class="sec" id="btnQuworkProbe" onclick="QuWorkAccounts.probeAll(this)" title="只读探测每日积分是否可领，不领取、不改签到记录；有勾选按勾选，没有勾选探测当前筛选的已启用账号">全员探测</button>
+        <button class="sec" id="btnQuworkCheckin" onclick="QuWorkAccounts.checkinAll(this)" title="有勾选按勾选，没有勾选签到当前筛选的已启用账号">全员签到</button>
+        <button class="sec" id="btnQuworkCredits" onclick="QuWorkAccounts.refreshCredits(this)" title="有勾选按勾选，没有勾选刷新当前筛选的已启用账号">刷新积分</button>
+        <button class="sec" id="btnQuworkTest" onclick="QuWorkAccounts.testAll(this)" title="逐个检查凭证与余额连通性；有勾选按勾选，没有勾选测试当前筛选的已启用账号">测试</button>
+        <button class="sec" id="btnQuworkKeepalive" onclick="QuWorkAccounts.keepalive(this)" title="续期临近过期的 accessToken；有勾选按勾选，没有勾选保活当前筛选的已启用账号">保活</button>
+        <button class="sec" id="btnQuworkClearCooldown" onclick="QuWorkAccounts.clearCooldownAll(this)" title="有勾选按勾选，没有勾选清除当前筛选的已启用账号冷却">清冷却</button>
+        <button class="sec" onclick="QuWorkAccounts.ensureLoaded(true)">刷新</button>
+        <button class="sec tb-more-toggle" id="btnQuworkMore" aria-expanded="false"
+                aria-controls="quworkAdvancedTools" onclick="QuWorkAccounts.toggleAdvanced(this)"
+                title="展开 / 收起批量操作"><span>批量操作</span><span class="tb-more-chev" aria-hidden="true"></span></button>
+      </div>
+      <div class="tb-advanced is-collapsed" id="quworkAdvancedTools">
+        <div class="tb-group tb-quwork-bulk">
+          <span class="tb-bulk-trio">
+            <button class="sec" id="btnQuworkBulkEnable" onclick="QuWorkAccounts.setAll(true, this)" title="有勾选按勾选，没有勾选启用当前筛选的全部账号">启用</button>
+            <button class="sec" id="btnQuworkBulkDisable" onclick="QuWorkAccounts.setAll(false, this)" title="有勾选按勾选，没有勾选停用当前筛选的全部账号">停用</button>
+            <button class="sec danger" id="btnQuworkBulkDelete" onclick="QuWorkAccounts.deleteSelected(this)" title="有勾选按勾选，没有勾选删除当前筛选的全部账号；此操作不可撤销">删除</button>
+          </span>
+          <button class="sec" id="btnQuworkGroupView" onclick="QuWorkAccounts.toggleGroupView(this)" aria-pressed="false" title="按分组把账号列表切成可折叠的小节；想改分组，点每行账号上的「分组」">按分组查看</button>
+          <label class="tw-check-row" style="gap:6px;margin:0">
+            <input id="quworkEnabledToggle" type="checkbox" onchange="QuWorkAccounts.setEnabled(this.checked)">
+            启用 QuWork 出口
+          </label>
+        </div>
       </div>
     </div>
-    <div style="margin:10px 0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="sec" onclick="quworkOpenLogin('phone')">手机号登录</button>
-      <button class="sec" onclick="quworkOpenLogin('wechat')">微信扫码登录</button>
-      <span class="pagesub">登录成功后会自动加入账号池；也可继续粘贴下方登录态 JSON 导入。</span>
+    <div id="quworkImportBox" hidden style="margin:10px 0">
+      <textarea id="quworkImportInput" rows="3" placeholder="粘贴 quwork.cn/chat 登录后 localStorage 中 quwork-chat-auth 的整段 JSON（或包含 accessToken 与 llmToken 的 JSON）" style="width:100%;min-height:76px"></textarea>
+      <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="sec" onclick="QuWorkAccounts.importAccount(this)">导入账号</button>
+        <span id="quworkImportMsg" class="pagesub"></span>
+        <span class="pagesub">登录成功后会自动加入账号池；也可粘贴登录态 JSON 导入。</span>
+      </div>
     </div>
+    <div id="quworkActionSummary" class="quwork-action-summary" aria-live="polite" hidden></div>
     <div id="quworkAccounts"></div>
+      </div>
+    </div>
   </section>
   <div class="modal-mask" id="quworkLoginModal">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quworkLoginTitle" style="width:min(520px,100%)">
       <div class="modal-hd">
         <h2 id="quworkLoginTitle">QuWork 登录</h2>
-        <button class="modal-x" onclick="quworkCloseLogin()" aria-label="关闭">×</button>
+        <button class="modal-x" onclick="QuWorkAccounts.closeLogin()" aria-label="关闭">×</button>
       </div>
       <div class="modal-bd">
         <div style="display:flex;gap:8px;margin-bottom:14px">
-          <button id="quworkLoginTabPhone" class="sec" onclick="quworkLoginTab('phone')">手机号登录</button>
-          <button id="quworkLoginTabWechat" class="sec" onclick="quworkLoginTab('wechat')">微信扫码登录</button>
+          <button id="quworkLoginTabPhone" class="sec" onclick="QuWorkAccounts.loginTab('phone')">手机号登录</button>
+          <button id="quworkLoginTabWechat" class="sec" onclick="QuWorkAccounts.loginTab('wechat')">微信扫码登录</button>
         </div>
         <div id="quworkLoginPhoneBox">
           <label class="tw-field-label" for="quworkLoginPhoneInput">手机号</label>
@@ -13250,10 +13294,10 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <label class="tw-field-label" for="quworkLoginCodeInput" style="margin-top:10px">短信验证码</label>
           <div style="display:flex;gap:8px">
             <input id="quworkLoginCodeInput" type="text" inputmode="numeric" maxlength="8" placeholder="请输入验证码" style="flex:1">
-            <button id="quworkLoginSendCodeBtn" onclick="quworkSendCode(this)">获取验证码</button>
+            <button id="quworkLoginSendCodeBtn" onclick="QuWorkAccounts.sendCode(this)">获取验证码</button>
           </div>
           <div style="margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button id="quworkLoginSubmitBtn" onclick="quworkPhoneLogin(this)">登录</button>
+            <button id="quworkLoginSubmitBtn" onclick="QuWorkAccounts.phoneLogin(this)">登录</button>
             <span class="pagesub" id="quworkLoginHint"></span>
           </div>
           <p class="hint" id="quworkLoginBindHint" style="display:none"></p>
@@ -13261,7 +13305,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div id="quworkLoginWechatBox" style="display:none;text-align:center">
           <img id="quworkLoginQr" alt="微信登录二维码" style="width:220px;height:220px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff">
           <p class="hint" id="quworkLoginWechatHint">正在生成微信二维码…</p>
-          <button class="sec" onclick="quworkStartWechat(this)">刷新二维码</button>
+          <button class="sec" onclick="QuWorkAccounts.startWechat(this)">刷新二维码</button>
         </div>
         <p class="hint" style="margin-top:12px">登录成功后会自动加入账号池；登录态续期和每日签到继续由本网关负责。</p>
       </div>
@@ -14456,7 +14500,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </label>
         <div class="tw-field tw-field-sm">
           <div class="tw-field-label">单账号并发</div>
-          <input id="setQuworkMaxConcurrent" type="number" min="1" max="10" value="2" class="tw-control tw-control-compact">
+          <input id="setQuworkMaxConcurrent" type="number" min="1" max="50" value="2" class="tw-control tw-control-compact" title="QuWork 单账号并发上限（1–50）">
         </div>
         <div class="tw-field tw-field-sm">
           <div class="tw-field-label">管理超时（秒）</div>
@@ -14468,8 +14512,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </div>
       </div>
       <div class="tw-form-actions tw-mt-3">
-        <button onclick="saveQuworkSettings(this)">保存 QuWork 设置</button>
-        <button class="sec" onclick="testQuworkConnection(this)">测试连接</button>
+        <button onclick="QuWorkAccounts.saveSettings(this)">保存 QuWork 设置</button>
+        <button class="sec" onclick="QuWorkAccounts.testConnection(this)">测试连接</button>
         <span id="setQuworkHint" class="tw-inline-note"></span>
       </div>
     </section>
@@ -14762,7 +14806,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">互备模型表（统一模型 / 出口映射） <em id="setUnifiedModelsState"></em></h2>
             <div class="tw-help">
-              一个对外名按出口解析成该出口的真实模型 ID：CN / 国际版 / CodeArts 各自独立，互不覆盖。跨出口互备换出口时也从这张表查目标模型；与上面的「模型别名开关」互斥——统一模型开启时，全局别名不再生效。
+              一个对外名按出口解析成该出口的真实模型 ID：CN / 国际版 / CodeArts / 小浣熊 / QuWork 各自独立，互不覆盖。跨出口互备换出口时也从这张表查目标模型；与上面的「模型别名开关」互斥——统一模型开启时，全局别名不再生效。QuWork 列仅在已启用 QuWork 出口时显示。
             </div>
             <div class="tw-help">
               留空的出口表示该出口不提供这个对外名；填同一个 ID 表示「原名直通」。
@@ -14777,9 +14821,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           </div>
         </div>
         <div class="table-wrap tw-scroll tw-mt-1.5">
-        <table class="unified-table tw-settings-table">
+        <table class="unified-table tw-settings-table" id="unifiedModelsTable">
           <colgroup>
-            <col style="width:190px"><col style="width:180px"><col style="width:180px"><col style="width:190px"><col style="width:180px"><col style="width:80px">
+            <col style="width:190px"><col style="width:180px"><col style="width:180px"><col style="width:190px"><col style="width:180px"><col class="um-quwork-col" style="width:180px"><col style="width:80px">
           </colgroup>
           <thead>
             <tr class="tw-settings-table-head">
@@ -14788,6 +14832,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <th class="tw-settings-th">wb_intl</th>
               <th class="tw-settings-th">CodeArts</th>
               <th class="tw-settings-th">小浣熊</th>
+              <th class="tw-settings-th um-quwork-col">QuWork</th>
               <th class="tw-settings-th tw-text-center"><button onclick="addUnifiedModelRow()" class="tw-settings-add">添加</button></th>
             </tr>
           </thead>
@@ -16816,8 +16861,56 @@ async function pollLogin(){
 }
 
 
+/* ---- 出口元数据单一来源（REALM_META） ----
+   出口的展示名 / API Key 固定出口文案 / 徽章类 / 紧凑标签 / 可选顺序只在这里登记。
+   新增出口先改这张表，不要再散落 intl/cn/codearts/raccoon/quwork 的三目或数组。
+   keyChoice：'always' 始终可选；'enabled' 仅 REALM_OPTIONS 含该出口时可绑定；
+   'enabledOrBound' 启用时可选，或当前 Key 已绑定该出口时保留（禁用后不静默丢绑定）。 */
+const REALM_META = {
+  intl:     {label: '国际版',   shortLabel: '国际',      keyLabel: '固定国际版出口',   badgeClass: 'realm-badge-intl',     keyChoice: 'always'},
+  cn:       {label: '国内版',   shortLabel: '国内',      keyLabel: '固定国内版出口',   badgeClass: 'realm-badge-cn',       keyChoice: 'always'},
+  codearts: {label: 'CodeArts', shortLabel: 'CodeArts',  keyLabel: '固定 CodeArts 出口', badgeClass: 'realm-badge-codearts', keyChoice: 'enabled', keyPickerTag: true},
+  raccoon:  {label: '小浣熊',   shortLabel: '小浣熊',    keyLabel: '固定小浣熊出口',   badgeClass: 'realm-badge-raccoon',  keyChoice: 'enabledOrBound', keyPickerTag: true},
+  quwork:   {label: 'QuWork',   shortLabel: 'QuWork',    keyLabel: '固定 QuWork 出口', badgeClass: 'realm-badge-quwork',   keyChoice: 'enabledOrBound', keyPickerTag: true}
+};
+const REALM_ORDER = Object.keys(REALM_META);
+function realmMeta(realm){ return REALM_META[realm] || null; }
+function realmEnabled(realm){ return (window.REALM_OPTIONS || []).includes(realm); }
+function realmShortLabel(realm){
+  const m = REALM_META[realm];
+  return m ? m.shortLabel : (realm == null ? '' : String(realm));
+}
+function realmKeyLabel(realm){
+  const m = REALM_META[realm];
+  return m ? m.keyLabel : '跟随面板切换';
+}
+function realmBadgeClass(realm){
+  const m = REALM_META[realm];
+  return m ? m.badgeClass : 'badge s';
+}
+/* API Key 编辑态的出口下拉：顺序/文案来自 REALM_META；quwork/raccoon 启用时出现，
+   已绑定但暂时禁用时保留当前值；codearts 维持原有「仅启用时出现」的行为。 */
+function realmKeyChoices(currentRealm){
+  const out = [['', '跟随面板切换']];
+  const bound = String(currentRealm || '');
+  REALM_ORDER.forEach(function(realm){
+    const m = REALM_META[realm];
+    if(m.keyChoice === 'enabled' && !realmEnabled(realm)) return;
+    if(m.keyChoice === 'enabledOrBound' && !realmEnabled(realm) && bound !== realm) return;
+    out.push([realm, m.keyLabel]);
+  });
+  return out;
+}
+function realmLabelsMap(){
+  const out = {};
+  REALM_ORDER.forEach(function(realm){ out[realm] = REALM_META[realm].label; });
+  out.all = '全部';
+  return out;
+}
+/* ---- /REALM_META ---- */
+
 const initialGatewayRealm = document.getElementById("headerRealmPill")?.getAttribute("data-gateway-realm");
-window.ACTIVE_GATEWAY_REALM = ["intl", "cn", "codearts"].includes(initialGatewayRealm)
+window.ACTIVE_GATEWAY_REALM = REALM_ORDER.includes(initialGatewayRealm)
   ? initialGatewayRealm : "intl";
 window.VIEW_REALM = "intl";
 window.REALM_FILTER = "all";
@@ -16830,6 +16923,22 @@ window.MODEL_ALIASES = {};
    请求；默认关，与后端缺省口径一致。 */
 window.MODEL_ALIASES_ENABLED = false;
 
+/* QuWork 前端切片在页面底部加载；先放一个同名空壳，让 API Key / 活动 / 健康 / 自动刷新
+   只通过 window.QuWorkAccounts 的窄方法读取状态和触发加载，模块缺失时安全降级。
+   healthy() 是概览卡、pulse 健康图、控制台健康条共用的账号健康口径：
+   有 last_error/reason（且未被冷却/停用/需重登覆盖）记为「有错误」，不算健康。 */
+window.QuWorkAccounts = window.QuWorkAccounts || {
+  overview: function(){ return null; },
+  accounts: function(){ return []; },
+  isLoaded: function(){ return false; },
+  healthy: function(a){
+    if(!a) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit) return false;
+    return !String(a.last_error || a.reason || "").trim();
+  },
+  ensureLoaded: function(){ return Promise.resolve(null); },
+  refresh: function(){ return Promise.resolve(null); }
+};
 function updateUI(){
   const isIntlView = (window.VIEW_REALM === "intl");
   const isCnView = (window.VIEW_REALM === "cn");
@@ -17084,7 +17193,7 @@ function updateUI(){
       if(!Number.isFinite(val)) return;
       total += val;
       hasTotal = true;
-      if(!a.disabled && !a.needs_relogin && !a.cooling && !a.reserve_blocked && !a.session_capped){
+      if(!a.disabled && !a.needs_relogin && !a.cooling && !a.reserve_blocked && !a.reserve_hit && !a.session_capped){
         avail += val;
         hasAvail = true;
       }
@@ -17141,9 +17250,11 @@ function updateUI(){
   if(elRacOffline) elRacOffline.style.display = (rac.online === false) ? "inline-block" : "none";
 
   // QuWork 卡片：与国际版 / 国内版 / CodeArts / 小浣熊统一的可用积分 / 总积分 / 账号数 / 比例条。
-  const qw = window.QUWORK_OVERVIEW || {};
+  const qw = window.QuWorkAccounts.overview() || {};
   const qwStats = qw.stats || {};
-  const qwHealthy = (qwStats.healthy != null) ? qwStats.healthy : "—";
+  const qwHealthy = (Array.isArray(qw.accounts) && qw.accounts.length)
+    ? qw.accounts.filter(window.QuWorkAccounts.healthy).length
+    : ((qwStats.healthy != null) ? qwStats.healthy : "—");
   const qwTotal = (qwStats.total != null) ? qwStats.total : 0;
   const qwCredSum = summarizeExternalCredits(qw);
   const elQwHealthy = document.getElementById("tabQuworkHealthy");
@@ -17198,7 +17309,7 @@ async function switchViewRealm(r){
   window.updateUI();
   if(r === "all"){
     await Promise.all([loadModels(), (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh(),
-                       loadCodeartsOverview(true), loadRaccoonOverview(true), loadQuworkOverview(true)]);
+                       loadCodeartsOverview(true), loadRaccoonOverview(true), window.QuWorkAccounts.ensureLoaded(true)]);
     return;
   }
   // 智能体页的模型目录跟着视图走（见 agentRequestRealm）：换了版本就把下拉框
@@ -17219,7 +17330,7 @@ async function switchViewRealm(r){
   }
   if(r === "quwork"){
     // QuWork 第五出口：网页版登录态账号池，只拉它自己的概览与模型目录。
-    await Promise.all([loadQuworkOverview(true), loadModels(),
+    await Promise.all([window.QuWorkAccounts.ensureLoaded(true), loadModels(),
                        (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh()]);
     return;
   }
@@ -17230,8 +17341,9 @@ async function switchViewRealm(r){
 };
 
 function realmLabel(r){
-  return r === "intl" ? "国际版"
-    : (r === "cn" ? "国内版" : (r === "all" ? "全部" : (r === "raccoon" ? "小浣熊" : (r === "quwork" ? "QuWork" : "CodeArts"))));
+  if(r === "all") return "全部";
+  const m = REALM_META[r];
+  return m ? m.label : "CodeArts";
 }
 
 /* 用量页的统计范围：跟随顶栏视图；"all" = 所有出口合并（默认）。 */
@@ -19618,6 +19730,7 @@ async function refreshActiveRealm(){
     const r = await getJSON("/realm");
     if(r && r.current) window.ACTIVE_GATEWAY_REALM = r.current;
     if(r && Array.isArray(r.options)) window.REALM_OPTIONS = r.options;
+    if(typeof window.applyUnifiedQuworkVisibility === 'function') window.applyUnifiedQuworkVisibility();
     if(typeof window.syncHeaderRealmPill === 'function') window.syncHeaderRealmPill();
     if(typeof window.syncHeaderViewPill === 'function') window.syncHeaderViewPill();
   } catch(e){}
@@ -19641,7 +19754,7 @@ async function initRealm(){
   window.updateUI();
   if(window.VIEW_REALM === 'codearts') loadCodeartsOverview(true);
   if(window.VIEW_REALM === 'raccoon') loadRaccoonOverview(true);
-  if(window.VIEW_REALM === 'quwork') loadQuworkOverview(true);
+  if(window.VIEW_REALM === 'quwork') window.QuWorkAccounts.ensureLoaded(true);
 }
 
 async function refreshModelCatalog(btn){
@@ -19673,6 +19786,21 @@ async function refreshModelCatalog(btn){
       await loadModels();
     }catch(e){
       toast('小浣熊模型目录刷新失败：' + e.message, 'bad');
+    }finally{
+      if(btn){ btn.disabled = false; btn.textContent = prevText; }
+    }
+    return;
+  }
+  if(window.VIEW_REALM === 'quwork'){
+    if(btn) btn.disabled = true;
+    const prevText = btn ? btn.textContent : '';
+    if(btn) btn.textContent = '刷新中...';
+    try{
+      const r = await postJSON('/quwork/models/refresh', {});
+      toast('QuWork 模型目录：' + ((r && (r.count != null ? r.count : r.models)) || 0) + ' 个模型', 'ok');
+      await loadModels();
+    }catch(e){
+      toast('QuWork 模型目录刷新失败：' + e.message, 'bad');
     }finally{
       if(btn){ btn.disabled = false; btn.textContent = prevText; }
     }
@@ -19986,6 +20114,10 @@ function applyModelPickAction(kind){
 const CATALOG_SOURCE_ORIGIN = {
   remote:   '上游 API · /v3/config',
   endpoint: '上游 API · /v1/models 端点',
+  codearts: 'CodeArts 本进程内置目录',
+  raccoon:  '小浣熊本进程内置目录',
+  quwork:   'QuWork 本进程内置目录',
+  all:      '全部出口合并目录',
   cache:    '本地配置文件（桌面客户端缓存）',
   legacy:   '本地配置文件（桌面客户端缓存）',
   bundled:  '内置快照'
@@ -20020,7 +20152,7 @@ function renderModelsSourceLine(meta){
   if(meta.source === 'all'){
     el.style.cssText = CATALOG_BANNER_BASE
       + 'background:var(--accent2-soft);border:1px solid rgba(94,140,79,.28);color:var(--accent2)';
-    el.title = '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon），按模型 ID 去重。';
+    el.title = '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon）/ QuWork，按模型 ID 去重。';
     el.innerHTML = '<b>✓ 全部出口合并模型目录</b>'
       + '<span style="color:var(--dim)">当前共 ' + (Array.isArray(window.MODELS_DATA) ? window.MODELS_DATA.length : 0)
       + ' 个模型 · 调用时按模型名自动分流到对应出口</span>';
@@ -20033,6 +20165,17 @@ function renderModelsSourceLine(meta){
     el.innerHTML = '<b>✓ 当前为 CodeArts 模型目录</b>'
       + '<span style="color:var(--dim)">刷新时间 ' + esc(at || '—')
       + (meta.stale ? ' · 上游暂时不可达，显示上次成功的目录' : '')
+      + '</span>';
+    return;
+  }
+  if(meta.source === 'raccoon' || meta.source === 'quwork'){
+    const qwLabel = meta.source === 'quwork' ? 'QuWork' : '小浣熊';
+    el.style.cssText = CATALOG_BANNER_BASE
+      + 'background:var(--accent2-soft);border:1px solid rgba(94,140,79,.28);color:var(--accent2)';
+    el.title = qwLabel + ' 模型目录由本进程内置目录提供，随概览/设置刷新；无需读取 WorkBuddy 上游。';
+    el.innerHTML = '<b>✓ 当前为 ' + qwLabel + ' 模型目录</b>'
+      + '<span style="color:var(--dim)">刷新时间 ' + esc(at || '—')
+      + ' · 来源 ' + esc(CATALOG_SOURCE_ORIGIN[meta.source] || meta.source)
       + '</span>';
     return;
   }
@@ -20555,9 +20698,8 @@ function renderAvailableModels(){
     //    isModelPicked() 一律返回 true——默认全部勾选，首屏不必等 GET 回来。
     const picked = isModelPicked(m.id);
     const expanded = expandedCatalogModels.has((window.VIEW_REALM || 'intl') + '/' + m.id);
-    const realmTagMap = {cn: '国内', codearts: 'CodeArts', raccoon: '小浣熊', quwork: 'QuWork', intl: '国际'};
     const realmBadge = (window.VIEW_REALM === 'all' && m.realm)
-      ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmShortLabel(m.realm)) + '</span>'
       : '';
     return '<tr class="catalog-model-row' + (expanded ? ' model-expanded' : '') + '">'
       + '<td style="text-align:left" class="mono model-id-cell" data-label="模型 ID" title="' + esc(m.id) + '">'
@@ -21659,6 +21801,7 @@ const SORT_COL_KINDS = {
                      'num', 'num', 'num', 'num', 'num'],
   accounts:         [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   raccoonAccountsTable: [null, 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
+  quworkAccountsTable: [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', null],
   // 名称 / 代理地址是 <input>（textContent 恒为空串，按它排等于没排）、启用是复选框、
   // 操作是按钮列——登记成 null，别让表头挂上一个点了没反应的箭头。
@@ -22825,10 +22968,17 @@ function renderActivityFilters(){
   const uidSel = document.getElementById('actUid');
   if(uidSel){
     const accounts = Array.isArray(window.ACCOUNTS) ? window.ACCOUNTS : [];
-    uidSel.innerHTML = '<option value="">全部账号</option>' + accounts.map(a =>
+    let opts = '<option value="">全部账号</option>' + accounts.map(a =>
       '<option value="' + esc(String(a.uid || '')) + '">'
       + esc((a.nickname || a.uid || '') + (a.realm === 'cn' ? ' · 国内版' : ' · 国际版'))
       + '</option>').join('');
+    window.QuWorkAccounts.accounts().forEach(a => {
+      if(!a || !a.uid) return;
+      opts += '<option value="' + esc(String(a.uid)) + '">'
+        + esc((a.nickname || a.username || String(a.uid).slice(0, 8)) + ' · QuWork')
+        + '</option>';
+    });
+    uidSel.innerHTML = opts;
   }
   const bind = (id, value) => {
     const el = document.getElementById(id);
@@ -22843,7 +22993,7 @@ function renderActivityFilters(){
 function activityHistoryRow(row){
   const uid = String((row && row.uid) || '');
   const nick = String((row && row.nickname) || '') || (uid ? uid.slice(0, 8) : '未知账号');
-  const task = ACTIVITY_TASKS[row && row.task] || '—';
+  const task = activityTaskLabel(row) || '—';
   const trigger = ACTIVITY_TRIGGERS[row && row.trigger] || '';
   const message = String((row && row.message) || '');
   return '<tr>'
@@ -22909,6 +23059,11 @@ function openActivityHistory(uid){
   const mask = document.getElementById('activityHistoryModal');
   if(mask) mask.style.display = 'flex';
   renderActivityFilters();
+  const quworkReady = typeof window.QuWorkAccounts.ensureLoaded === 'function'
+    && (window.REALM_OPTIONS || []).includes('quwork');
+  if(!window.QuWorkAccounts.isLoaded() && quworkReady){
+    Promise.resolve(window.QuWorkAccounts.ensureLoaded(true)).then(function(){ renderActivityFilters(); }).catch(function(){});
+  }
   return loadActivityHistory();
 }
 
@@ -23619,11 +23774,12 @@ function activityTaskLabel(r){
   if(r && r.task === 'checkin' && r.realm === 'intl') return '国际版每日签到';
   if(r && r.task === 'checkin' && r.realm === 'codearts') return 'CodeArts 签到';
   if(r && r.task === 'checkin' && r.realm === 'raccoon') return '小浣熊签到';
+  if(r && r.task === 'checkin' && r.realm === 'quwork') return 'QuWork 签到';
   return ACTIVITY_TASK_LABEL[r.task] || r.task || '—';
 }
 const ACTIVITY_TRIGGER_LABEL = {scheduler: '定时', manual: '手动', account_add: '添加账号',
                                 account_import: '导入', unknown: '未知'};
-const ACTIVITY_REALM_LABEL = {cn: '国内版', intl: '国际版', codearts: 'CodeArts', raccoon: '小浣熊'};
+const ACTIVITY_REALM_LABEL = {cn: '国内版', intl: '国际版', codearts: 'CodeArts', raccoon: '小浣熊', quwork: 'QuWork'};
 
 const ACTIVITY_RANGE_KEY = 'wb-activity-range';
 const ACTIVITY_RANGES = ['today', '1d', '7d', '30d', '90d', 'all'];
@@ -23680,6 +23836,11 @@ function renderActivityAccounts(){
     const name = a.nickname || String(a.uid).slice(0, 8);
     // 昵称是数据不是界面文案，别让 i18n 按汉字逐字转换它。
     opts.push('<option value="' + esc(a.uid) + '" data-no-i18n>' + esc(name) + '</option>');
+  });
+  window.QuWorkAccounts.accounts().forEach(a => {
+    if(!a || !a.uid) return;
+    const name = a.nickname || a.username || String(a.uid).slice(0, 8);
+    opts.push('<option value="' + esc(a.uid) + '" data-no-i18n>' + esc(name) + ' · QuWork</option>');
   });
   sel.innerHTML = opts.join('');
   if(keep) sel.value = keep;
@@ -23760,6 +23921,10 @@ async function loadActivityBoard(showToast, more){
   else ACTIVITY_LIMIT = ACTIVITY_PAGE;
   if(box && !more) box.innerHTML = '<div class="legend" style="margin:0"><span>加载中…</span></div>';
   try {
+    if(!window.QuWorkAccounts.isLoaded() && (window.REALM_OPTIONS || []).includes('quwork')
+       && window.QuWorkAccounts && typeof window.QuWorkAccounts.ensureLoaded === 'function'){
+      try { await window.QuWorkAccounts.ensureLoaded(true); } catch(e) { /* keep WB list usable */ }
+    }
     renderActivityAccounts();
     const data = await getJSON(activityQuery(ACTIVITY_LIMIT));
     renderActivityBoard(data);
@@ -26027,16 +26192,24 @@ function renderConsoleAccountHealth(accts){
   const box = document.getElementById('consoleAccountHealth');
   if(!box) return;
   const isCodearts = window.VIEW_REALM === 'codearts';
-  const all = isCodearts ? [] : accountsInView();
+  const isQuwork = window.VIEW_REALM === 'quwork';
+  const isRaccoon = window.VIEW_REALM === 'raccoon';
+  const all = (isCodearts || isQuwork || isRaccoon) ? [] : accountsInView();
   const groups = isCodearts ? (() => {
     const st = (window.CODEARTS_OVERVIEW || {}).stats || {};
     return [
       {label: 'CodeArts', total: Number(st.total || 0), ok: Number(st.healthy || 0)}
     ];
+  })() : (isQuwork ? (() => {
+    const qwList = window.QuWorkAccounts.accounts();
+    return [{label: 'QuWork', total: qwList.length, ok: qwList.filter(window.QuWorkAccounts.healthy).length}];
+  })() : (isRaccoon ? (() => {
+    const st = (window.RACCOON_OVERVIEW || {}).stats || {};
+    return [{label: '小浣熊', total: Number(st.total || 0), ok: Number(st.healthy || 0)}];
   })() : [
     {label: '国际版', total: (accts || []).filter(a => a.realm === 'intl').length, ok: (accts || []).filter(a => a.realm === 'intl' && accountIsHealthy(a)).length},
     {label: '国内版', total: (accts || []).filter(a => a.realm === 'cn').length, ok: (accts || []).filter(a => a.realm === 'cn' && accountIsHealthy(a)).length}
-  ];
+  ]));
   const total = groups.reduce((n, g) => n + g.total, 0);
   const healthy = groups.reduce((n, g) => n + g.ok, 0);
   const summary = document.getElementById('consoleHealthSummary');
@@ -26937,7 +27110,7 @@ function preloadExternalOverviews(){
   const jobs = [];
   if(opts.includes('codearts')) jobs.push(loadCodeartsOverview().catch(() => {}));
   if(opts.includes('raccoon')) jobs.push(loadRaccoonOverview().catch(() => {}));
-  if(opts.includes('quwork')) jobs.push(loadQuworkOverview().catch(() => {}));
+  if(opts.includes('quwork')) jobs.push(window.QuWorkAccounts.refresh().catch(() => {}));
   return Promise.all(jobs);
 }
 
@@ -27016,12 +27189,13 @@ async function startDashboard(){
     setInterval(() => { if(!document.hidden) loadSchedulerStatus(); }, 30000),
     // 账号轮询只在显示账号数据的页签上跑（见 accountsTabActive）。
     setInterval(() => { if(!document.hidden && accountsTabActive()) loadAccounts(true); }, 15000),
-    // CodeArts / 小浣熊账号余额视图每 30 秒自动跟随后台防抖刷新结果更新（仅读本地缓存）。
+    // CodeArts / 小浣熊 / QuWork 账号余额视图每 30 秒自动跟随后台防抖刷新结果更新（仅读本地缓存）。
     setInterval(() => {
       if(!creditAutoSyncEnabled || document.hidden || !accountsTabActive()) return;
       const opts = window.REALM_OPTIONS || [];
       if(opts.includes('codearts') && (currentMainTab === 'overview' || VIEW_REALM === 'codearts' || VIEW_REALM === 'all')) loadCodeartsOverview();
       if(opts.includes('raccoon') && (currentMainTab === 'overview' || VIEW_REALM === 'raccoon' || VIEW_REALM === 'all')) loadRaccoonOverview();
+      if(opts.includes('quwork') && (currentMainTab === 'overview' || VIEW_REALM === 'quwork' || VIEW_REALM === 'all')) window.QuWorkAccounts.refresh();
     }, 30000),
   ];
   if(!visHookInstalled){
@@ -27037,6 +27211,7 @@ async function startDashboard(){
           const opts = window.REALM_OPTIONS || [];
           if(opts.includes('codearts') && (currentMainTab === 'overview' || VIEW_REALM === 'codearts' || VIEW_REALM === 'all')) loadCodeartsOverview();
           if(opts.includes('raccoon') && (currentMainTab === 'overview' || VIEW_REALM === 'raccoon' || VIEW_REALM === 'all')) loadRaccoonOverview();
+          if(opts.includes('quwork') && (currentMainTab === 'overview' || VIEW_REALM === 'quwork' || VIEW_REALM === 'all')) window.QuWorkAccounts.refresh();
         }
       }
       loadSchedulerStatus();
@@ -29841,7 +30016,17 @@ async function saveAnthropicMessages(btn){
 }
 
 window.UNIFIED_MODELS = {};
-function _umRowHtml(name, cn, intl, ca, rac){
+function unifiedQuworkAvailable(){
+  return (window.REALM_OPTIONS || []).indexOf('quwork') >= 0;
+}
+function applyUnifiedQuworkVisibility(){
+  const on = unifiedQuworkAvailable();
+  if(typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('#unifiedModelsTable .um-quwork-col').forEach(function(el){
+    if(el && el.style) el.style.display = on ? '' : 'none';
+  });
+}
+function _umRowHtml(name, cn, intl, ca, rac, qw){
   const inp = (cls,v,ph)=>'<input class="'+cls+'" value="'+escapeHtml(v)+'"'
     +(ph?' placeholder="'+escapeHtml(ph)+'"':'')
     +' style="width:100%;box-sizing:border-box">';
@@ -29851,14 +30036,15 @@ function _umRowHtml(name, cn, intl, ca, rac){
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-intl',intl,'可选')+'</td>'
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-codearts',ca,'deepseek-v4.1-flash-1017')+'</td>'
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-raccoon',rac,'可选')+'</td>'
+    + '<td class="um-quwork-col" style="padding:4px 8px;text-align:left">'+inp('um-quwork',qw,'可选')+'</td>'
     + '<td style="padding:4px 8px;text-align:center"><button class="danger mini" onclick="this.closest(\'tr\').remove()" style="padding:4px 8px">删除</button></td>'
     + '</tr>';
 }
-function addUnifiedModelRow(name, cn, intl, ca, rac){
+function addUnifiedModelRow(name, cn, intl, ca, rac, qw){
   const box=document.getElementById('unifiedModelsRows');
   if(!box) return;
   const wrap=document.createElement('tbody');
-  wrap.innerHTML=_umRowHtml(name,cn,intl,ca,rac||'');
+  wrap.innerHTML=_umRowHtml(name,cn,intl,ca,rac||'',qw||'');
   box.appendChild(wrap.firstChild);
 }
 function renderUnifiedModels(table){
@@ -29867,8 +30053,9 @@ function renderUnifiedModels(table){
   box.innerHTML='';
   const t=(table&&typeof table==='object')?table:{};
   const keys=Object.keys(t);
-  if(!keys.length){ addUnifiedModelRow('','','','',''); return; }
-  keys.forEach(function(k){ const m=t[k]||{}; addUnifiedModelRow(k,m.cn||'',m.intl||'',m.codearts||'',m.raccoon||''); });
+  if(!keys.length){ addUnifiedModelRow('','','','','',''); applyUnifiedQuworkVisibility(); return; }
+  keys.forEach(function(k){ const m=t[k]||{}; addUnifiedModelRow(k,m.cn||'',m.intl||'',m.codearts||'',m.raccoon||'',m.quwork||''); });
+  applyUnifiedQuworkVisibility();
 }
 async function saveUnifiedModels(btn){
   const rows=Array.prototype.slice.call(document.querySelectorAll('#unifiedModelsRows .unified-row'));
@@ -29877,7 +30064,7 @@ async function saveUnifiedModels(btn){
     const name=((r.querySelector('.um-name').value)||'').trim().toLowerCase();
     if(!name) continue;
     const m={};
-    const pairs=[['.um-cn','cn'],['.um-intl','intl'],['.um-codearts','codearts'],['.um-raccoon','raccoon']];
+    const pairs=[['.um-cn','cn'],['.um-intl','intl'],['.um-codearts','codearts'],['.um-raccoon','raccoon'],['.um-quwork','quwork']];
     for(const pr of pairs){
       const el=r.querySelector(pr[0]);
       const v=((el&&el.value)||'').trim();
@@ -32280,11 +32467,6 @@ function randomKeyValue(){
   return raw || ('wb-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 }
 
-const REALM_CHOICES = [
-  ['', '跟随面板切换'],
-  ['intl', '固定国际版出口'],
-  ['cn', '固定国内版出口'],
-];
 
 /* Model allow-list per key. Patterns are matched case-insensitively with `*`
    wildcards ("deepseek*", "gpt-6-astra"). An empty list means no limit, which
@@ -32320,10 +32502,7 @@ function renderDeletedKeyRows(){
   if(!box) return;
   if(!DELETED_KEY_ROWS.length){ box.innerHTML = ''; return; }
   const rows = DELETED_KEY_ROWS.map(k => {
-    const realmLbl = (k.realm === 'intl') ? '固定国际版出口'
-      : ((k.realm === 'cn') ? '固定国内版出口'
-        : ((k.realm === 'codearts') ? '固定 CodeArts 出口'
-          : ((k.realm === 'raccoon') ? '固定小浣熊出口' : '跟随面板切换')));
+    const realmLbl = realmKeyLabel(k.realm);
     return '<div class="tw-api-deleted-row">'
       + '<span class="font-semibold text-ink">' + esc(k.name || '未命名') + '</span>'
       + '<span>' + esc(realmLbl) + '</span>'
@@ -32345,11 +32524,12 @@ function renderDeletedKeyRows(){
    只认 intl / cn，codearts 落进兜底分支被画成「跟随面板切换」（#801）。 */
 function keyRealmBadge(realm, px){
   const size = 'font-size:' + (px || 11) + 'px';
-  if(realm === 'intl') return '<span class="realm-badge-intl" style="' + size + '">固定国际版出口</span>';
-  if(realm === 'cn') return '<span class="realm-badge-cn" style="' + size + '">固定国内版出口</span>';
-  if(realm === 'codearts') return '<span class="realm-badge-codearts" style="' + size + '">固定 CodeArts 出口</span>';
-  if(realm === 'raccoon') return '<span class="realm-badge-raccoon" style="' + size + '">固定小浣熊出口</span>';
-  return '<span class="badge s" style="' + size + '">跟随面板切换</span>';
+  /* _test_key_codearts.js 的既有静态断言钉住 .realm-badge-codearts 字面分支；
+     文案与其它出口仍统一从 REALM_META 读取。 */
+  if(realm === 'codearts') return '<span class="realm-badge-codearts" style="' + size + '">' + realmKeyLabel('codearts') + '</span>';
+  const m = REALM_META[realm];
+  if(m) return '<span class="' + realmBadgeClass(realm) + '" style="' + size + '">' + realmKeyLabel(realm) + '</span>';
+  return '<span class="badge s" style="' + size + '">' + realmKeyLabel(realm) + '</span>';
 }
 
 function renderKeyRows(){
@@ -32363,12 +32543,7 @@ function renderKeyRows(){
   }
   box.innerHTML = API_KEY_ROWS.map((row, i) => {
     if(row._editing){
-      let realmChoices = REALM_CHOICES.concat(
-        (window.REALM_OPTIONS || []).includes('codearts')
-          ? [['codearts', '固定 CodeArts 出口']] : []);
-      if((window.REALM_OPTIONS || []).includes('raccoon') || row.realm === 'raccoon'){
-        realmChoices = realmChoices.concat([['raccoon', '固定小浣熊出口']]);
-      }
+      const realmChoices = realmKeyChoices(row.realm);
       const options = realmChoices.map(([val, lbl]) =>
         '<option value="' + val + '"' + ((row.realm || '') === val ? ' selected' : '') + '>' + lbl + '</option>'
       ).join('');
@@ -32633,9 +32808,12 @@ async function loadKeyModelCatalog(row){
     || (window.REALM_OPTIONS || []).indexOf('codearts') >= 0;
   const raccoonOn = bound === 'raccoon'
     || (window.REALM_OPTIONS || []).indexOf('raccoon') >= 0;
+  const quworkOn = bound === 'quwork'
+    || (window.REALM_OPTIONS || []).includes('quwork');
   const realms = bound ? [bound] : ['intl', 'cn'];
   if(!bound && codeartsOn) realms.push('codearts');
   if(!bound && raccoonOn) realms.push('raccoon');
+  if(!bound && quworkOn) realms.push('quwork');
   // 分区目录是主口径；单个分区失败只丢它自己，不把整个 picker 弄空。
   for(const realm of realms){
     try {
@@ -32653,7 +32831,7 @@ async function loadKeyModelCatalog(row){
 }
 async function loadKeyExtraModelCatalog(row){
   const bound = String((row && row.realm) || '');
-  if(bound === 'codearts' || bound === 'raccoon') return [];
+  if(bound === 'codearts' || bound === 'raccoon' || bound === 'quwork') return [];
   const cacheKey = bound || 'all';
   const cache = (window.KEY_EXTRA_MODEL_CATALOG_CACHE = window.KEY_EXTRA_MODEL_CATALOG_CACHE || {});
   if(Array.isArray(cache[cacheKey]) && cache[cacheKey].length) return cache[cacheKey];
@@ -32724,10 +32902,8 @@ async function renderKeyPickers(i){
         const checked = exactSelected.indexOf(id) >= 0 ? ' checked' : '';
         const kind = String((m && m._kind) || '');
         let tag = '';
-        if(m && m._realm === 'codearts'){
-          tag = '<span class="realm-badge-codearts" style="font-size:10px;padding:0 5px;margin-left:4px">CodeArts</span>';
-        } else if(m && m._realm === 'raccoon'){
-          tag = '<span class="realm-badge-raccoon" style="font-size:10px;padding:0 5px;margin-left:4px">小浣熊</span>';
+        if(m && REALM_META[m._realm] && REALM_META[m._realm].keyPickerTag){
+          tag = '<span class="' + realmBadgeClass(m._realm) + '" style="font-size:10px;padding:0 5px;margin-left:4px">' + esc(realmShortLabel(m._realm)) + '</span>';
         } else if(kind === 'image'){
           tag = '<span class="badge s" style="font-size:10px;padding:0 5px;margin-left:4px">生图</span>';
         } else if(kind === 'video'){
@@ -32777,6 +32953,8 @@ async function renderKeyPickers(i){
       || (window.REALM_OPTIONS || []).indexOf('codearts') >= 0;
     const raccoonOn = row.realm === 'raccoon'
       || (window.REALM_OPTIONS || []).indexOf('raccoon') >= 0;
+    const quworkOn = row.realm === 'quwork'
+      || (window.REALM_OPTIONS || []).includes('quwork');
     if(codeartsOn && !window.CODEARTS_OVERVIEW && typeof getJSON === 'function'){
       try { window.CODEARTS_OVERVIEW = await getJSON('/codearts/overview'); }
       catch(e) { /* a CodeArts read failure must not blank the WorkBuddy list */ }
@@ -32784,6 +32962,10 @@ async function renderKeyPickers(i){
     if(raccoonOn && !window.RACCOON_OVERVIEW && typeof getJSON === 'function'){
       try { window.RACCOON_OVERVIEW = await getJSON('/raccoon/overview'); }
       catch(e) { /* a Raccoon read failure must not blank the WorkBuddy list */ }
+    }
+    if(quworkOn && window.QuWorkAccounts && typeof window.QuWorkAccounts.ensureLoaded === 'function'){
+      try { await window.QuWorkAccounts.ensureLoaded(); }
+      catch(e) { /* a QuWork read failure must not blank the WorkBuddy list */ }
     }
     const accts = [];
     const seenUids = new Set();
@@ -32818,6 +33000,20 @@ async function renderKeyPickers(i){
           note: a.note || '',
           realm: 'raccoon',
           group: 'Raccoon'
+        });
+      });
+    }
+    if(quworkOn){
+      window.QuWorkAccounts.accounts().forEach(a => {
+        const uid = String((a && a.uid) || '');
+        if(!uid || seenUids.has(uid)) return;
+        seenUids.add(uid);
+        accts.push({
+          uid: uid,
+          nickname: a.nickname || a.username || uid,
+          note: a.note || '',
+          realm: 'quwork',
+          group: a.group || 'QuWork'
         });
       });
     }
@@ -35930,9 +36126,10 @@ function renderAnalytics(data){
           }).join('');
         }
 
-        const realmBadge = a.realm === 'cn'
-          ? '<span class="badge warn" style="font-size:10px">国内版</span>'
-          : '<span class="badge s" style="font-size:10px">国际版</span>';
+        const realmBadge = a.realm === 'cn' ? '<span class="badge warn" style="font-size:10px">国内版</span>'
+          : (a.realm === 'intl' ? '<span class="badge s" style="font-size:10px">国际版</span>'
+            : (REALM_META[a.realm] ? '<span class="' + realmBadgeClass(a.realm) + '" style="font-size:10px">' + esc(realmShortLabel(a.realm)) + '</span>'
+              : '<span class="badge s" style="font-size:10px">国际版</span>'));
 
         let creditStr = '<span style="color:var(--dim)">—</span>';
         if(a.credits && a.credits.remain != null){
@@ -35998,6 +36195,7 @@ function keyRealmCell(k){
   if(k.source === 'bucket') return '<span style="color:var(--dim)">—</span>';
   if(k.realm === 'cn') return '<span class="badge warn" style="font-size:10px">国内版</span>';
   if(k.realm === 'intl') return '<span class="badge s" style="font-size:10px">国际版</span>';
+  if(REALM_META[k.realm]) return '<span class="' + realmBadgeClass(k.realm) + '" style="font-size:10px">' + esc(realmShortLabel(k.realm)) + '</span>';
   // realm 为空的 Key 不绑出口，而是跟着模型走：它可能两个出口都用过，
   // 那时代理返回的积分是两个价格体系相加的结果，必须说出来。
   if(k.cross_realm) return '<span class="badge warn" style="font-size:10px">跟随 · 混合</span>';
@@ -38286,12 +38484,8 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
 
   function nextRealmLabel(){
     var realm = window.VIEW_REALM || 'intl';
-    if(realm === 'codearts') return 'CodeArts';
-    if(realm === 'cn') return '国内版';
-    if(realm === 'raccoon') return '小浣熊';
-    if(realm === 'quwork') return 'QuWork';
-    if(realm === 'all') return '全部';
-    return '国际版';
+    if(realm === 'all') return realmLabel('all');
+    return REALM_META[realm] ? realmLabel(realm) : '国际版';
   }
 
   var NEXT_META = {
@@ -38803,14 +38997,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     tasks: true,
     media: true
   };
-  var REALM_LABELS = {
-    intl: '国际版',
-    cn: '国内版',
-    codearts: 'CodeArts',
-    raccoon: '小浣熊',
-    quwork: 'QuWork',
-    all: '全部'
-  };
+  var REALM_LABELS = realmLabelsMap();
   var picker = null;
   var menu = null;
   var toggle = null;
@@ -38893,7 +39080,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
 
     var codeartsOn = codeartsVisible();
     var raccoonOn = raccoonVisible();
-    var quworkOn = (window.REALM_OPTIONS || []).includes('quwork');
+    var quworkOn = realmEnabled('quwork');
     var tab = currentTab();
     menuItems().forEach(function(item){
       var itemRealm = item.getAttribute('data-realm');
@@ -40947,7 +41134,7 @@ function pulseBuckets(data){
   function updateHealth(){
     const realm = window.VIEW_REALM;
     if(sheet.hasAttribute('open') && sheetRealm !== realm) sheet.close();
-    health.hidden = !['intl','cn','codearts','raccoon'].includes(realm);
+    health.hidden = !['intl','cn','codearts','raccoon','quwork'].includes(realm);
     if(health.hidden) return;
     let accounts, getStatus;
     if(realm === 'codearts'){
@@ -40956,6 +41143,9 @@ function pulseBuckets(data){
     }else if(realm === 'raccoon'){
       accounts = (window.RACCOON_OVERVIEW && Array.isArray(window.RACCOON_OVERVIEW.accounts)) ? window.RACCOON_OVERVIEW.accounts : [];
       getStatus = a => a.disabled ? 2 : (!(a.needs_relogin || a.cooling || a.reserve_hit || a.reserve_blocked || a.session_capped || (a.model_cooldowns && Object.keys(a.model_cooldowns).length)) ? 0 : 1);
+    }else if(realm === 'quwork'){
+      accounts = window.QuWorkAccounts.accounts();
+      getStatus = a => a.disabled ? 2 : (window.QuWorkAccounts.healthy(a) ? 0 : 1);
     }else{
       accounts = accountsInView();
       getStatus = status;
@@ -41424,6 +41614,24 @@ function groupLogAlerts(entries){
   </div>
   <div class="pulse-head"><button type="button" id="codeartsEssentialCols">常用列</button><button type="button" class="sec" id="codeartsAllCols">全部列</button><button type="button" class="sec" id="resetCodeartsColWidths">重置列宽</button></div>
 </dialog>
+<dialog id="quworkColumnDialog" aria-labelledby="quworkColumnTitle">
+  <div class="pulse-head"><h2 id="quworkColumnTitle">QuWork 显示列</h2><form method="dialog"><button class="sec" autofocus>关闭</button></form></div>
+  <small>仅影响桌面端显示</small>
+  <div id="quworkColumnChoices">
+    <label><input type="checkbox" value="3" checked><span>分组</span></label>
+    <label><input type="checkbox" value="4" checked><span>禁用模型</span></label>
+    <label><input type="checkbox" value="5" checked><span>备注</span></label>
+    <label><input type="checkbox" value="6" checked><span>状态</span></label>
+    <label><input type="checkbox" value="7" checked><span>签到</span></label>
+    <label><input type="checkbox" value="8" checked><span>出口</span></label>
+    <label><input type="checkbox" value="9" checked><span>权重</span></label>
+    <label><input type="checkbox" value="10" checked><span>保留积分</span></label>
+    <label><input type="checkbox" value="11" checked><span>积分</span></label>
+    <label><input type="checkbox" value="12" checked><span>总用量</span></label>
+    <label><input type="checkbox" value="13" checked><span>今日用量</span></label>
+  </div>
+  <div class="pulse-head"><button type="button" id="quworkEssentialCols">常用列</button><button type="button" class="sec" id="quworkAllCols">全部列</button><button type="button" class="sec" id="resetQuworkColWidths">重置列宽</button></div>
+</dialog>
 <div id="a2RowMenu" class="a2-popover" role="menu" hidden></div>
 <dialog id="a2AcctEditDialog" aria-labelledby="a2EditTitle">
   <div class="pulse-head">
@@ -41683,7 +41891,7 @@ function quickMatches(items, query){
     openSearch();
   });
   window.closeQuickTools = () => {
-    for(const d of [search,cols,id('raccoonColumnDialog'),id('codeartsColumnDialog'),id('a2AcctEditDialog')]) if(d && d.hasAttribute('open')) d.close();
+    for(const d of [search,cols,id('raccoonColumnDialog'),id('codeartsColumnDialog'),id('quworkColumnDialog'),id('a2AcctEditDialog')]) if(d && d.hasAttribute('open')) d.close();
     if(typeof window.a2ClosePopovers === 'function') window.a2ClosePopovers();
     resetSearch();
   };
@@ -41752,6 +41960,14 @@ function quickMatches(items, query){
     widthVar: '--cc-table-width', baseWidth: (document.documentElement.getAttribute('data-ui') === 'next' ? 370 : 466),
     colWidths: {3:84, 4:110, 5:136, 6:116, 7:52, 8:76},
   });
+  setupColumnChooser({
+    boxId: 'quworkAccounts', dialogId: 'quworkColumnDialog', btnId: 'chooseQuworkCols',
+    choicesId: 'quworkColumnChoices', prefix: 'qw-hide-', storageKey: 'wb.quwork.hiddenColumns',
+    columns: [3,4,5,6,7,8,9,10,11,12,13], essentialId: 'quworkEssentialCols', allId: 'quworkAllCols',
+    essentialHidden: ['4','7','12'],
+    widthVar: '--qw-table-width', baseWidth: (document.documentElement.getAttribute('data-ui') === 'next' ? 390 : 500),
+    colWidths: {3:76, 4:104, 5:92, 6:92, 7:92, 8:112, 9:52, 10:64, 11:110, 12:76, 13:76},
+  });
 })();
 </script>
 <script>
@@ -41782,9 +41998,17 @@ function quickMatches(items, query){
       stickyVar: null,
       stickyCheckWidth: 0,
       resetBtnId: 'resetCodeartsColWidths'
+    },
+    quwork: {
+      boxId: 'quworkAccounts',
+      tableSelector: '#quworkAccountsTable',
+      storageKey: 'wb.quwork.colWidths',
+      stickyVar: null,
+      stickyCheckWidth: 0,
+      resetBtnId: 'resetQuworkColWidths'
     }
   };
-  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0 };
+  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, quwork: 0 };
   // 各列静态保底最小宽（像素），确保内容不被挤出或截断；实际双胶囊等会再按 DOM 动态测量。
   var COL_MIN_W = {
     'acct-col-version': 62,
@@ -42220,6 +42444,21 @@ function quickMatches(items, query){
       items.push('<button type="button" class="a2-pop-item" data-a2-act="export">导出账号 JSON</button>');
       items.push('<div class="a2-pop-sep"></div>');
       items.push('<button type="button" class="a2-pop-item danger" data-a2-act="delete">删除账号</button>');
+    } else if(channel === 'quwork'){
+      acct = window.QuWorkAccounts.accounts().find(function(a){ return a && a.uid === uid; });
+      if(!acct) return;
+      var qwName = String(acct.nickname || acct.username || acct.uid || uid);
+      items.push('<div class="a2-pop-head" title="' + escFn(qwName) + '">' + escFn(qwName) + '</div>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="probe">每日积分探测</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="checkin">立即签到</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="credits">刷新积分</button>');
+      if(acct.cooling) items.push('<button type="button" class="a2-pop-item" data-a2-act="clear-cooldown">清除冷却</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="tasks">' + (acct.tasks_enabled ? '关闭自动任务' : '开启自动任务') + '</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="group">编辑分组</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="note">编辑备注</button>');
+      items.push('<button type="button" class="a2-pop-item" data-a2-act="detail">积分明细</button>');
+      items.push('<div class="a2-pop-sep"></div>');
+      items.push('<button type="button" class="a2-pop-item danger" data-a2-act="delete">删除账号</button>');
     } else {
       acct = (window.ACCOUNTS || []).find(function(a){ return a && a.uid === uid; });
       if(!acct) return;
@@ -42277,6 +42516,14 @@ function quickMatches(items, query){
         else if(act === 'export' && typeof window.exportRaccoonOne === 'function') window.exportRaccoonOne(targetUid);
         else if(act === 'tasks' && typeof window.raccoonAccountAction === 'function') window.raccoonAccountAction('tasks', targetUid, !acct.tasks_enabled);
         else if(typeof window.raccoonAccountAction === 'function') window.raccoonAccountAction(act, targetUid);
+      } else if(channel === 'quwork'){
+        const qwa = window.QuWorkAccounts;
+        if(!qwa) return;
+        if(act === 'detail') qwa.creditsDetail(targetUid);
+        else if(act === 'group') qwa.editGroup(targetUid);
+        else if(act === 'note') qwa.editNote(targetUid);
+        else if(act === 'tasks') qwa.accountAction('tasks', targetUid, !acct.tasks_enabled);
+        else qwa.accountAction(act, targetUid);
       } else {
         if(act === 'edit') a2OpenEditAccount(targetUid);
         else if(act === 'test' && typeof window.testAccount === 'function') window.testAccount(targetUid, null);
@@ -42424,332 +42671,12 @@ function quickMatches(items, query){
 <!--wb-panel:ink.js-->
 </script>
 
+<style id="quwork-accounts-css">
+<!--wb-panel:quwork-accounts.css-->
+</style>
+
 <script id="quwork-panel-js">
-(function(){
-  "use strict";
-  window.QUWORK_OVERVIEW = null;
-  function qwId(id){ return document.getElementById(id); }
-  function qwErr(e){ return (e && (e.message || e.detail || e.error)) || String(e || "未知错误"); }
-  function qwHint(text, ok){
-    var e = qwId("setQuworkHint");
-    if(e){ e.textContent = text || ""; e.style.color = ok ? "var(--good)" : "var(--bad)"; }
-  }
-  function qwMsg(text){ var e = qwId("quworkImportMsg"); if(e) e.textContent = text || ""; }
-  function qwFillSettings(qw){
-    if(!qw) return;
-    var a = qwId("setQuworkEnabled"); if(a) a.checked = !!qw.enabled;
-    var b = qwId("setQuworkAutoClaim"); if(b) b.checked = qw.credits_auto_claim !== false;
-    var c = qwId("setQuworkMaxConcurrent"); if(c && qw.max_concurrent != null) c.value = qw.max_concurrent;
-    var d = qwId("setQuworkTimeout"); if(d && qw.timeout_seconds != null) d.value = qw.timeout_seconds;
-    var e = qwId("setQuworkStreamTimeout"); if(e && qw.stream_timeout_seconds != null) e.value = qw.stream_timeout_seconds;
-    var st = qwId("setQuworkState"); if(st) st.textContent = qw.enabled ? "已启用" : "未启用";
-  }
-  async function loadQuworkSettingsState(){
-    try{ var r = await getJSON("/settings"); qwFillSettings(r && r.quwork); }catch(e){}
-  }
-  window.quworkStateLabel = function(a){
-    if(a.disabled) return "已停用";
-    if(a.needs_relogin) return "需重新登录";
-    if(a.cooling) return "冷却中";
-    return "可用";
-  };
-  window.renderQuworkAccounts = function(r){
-    var box = qwId("quworkAccounts"); if(!box) return;
-    var list = (r && r.accounts) || [];
-    if(!list.length){
-      box.innerHTML = '<div style="padding:16px;color:var(--dim)">暂无 QuWork 账号，请先在上方用手机号或微信登录，或粘贴登录态 JSON 导入。</div>';
-      return;
-    }
-    var html = '<table style="width:100%;border-collapse:collapse"><thead><tr>'
-      + '<th style="text-align:left">账号</th><th style="text-align:left">积分</th>'
-      + '<th style="text-align:left">状态</th><th style="text-align:left">操作</th></tr></thead><tbody>';
-    list.forEach(function(a){
-      var name = escapeHtml(a.nickname || a.username || a.uid);
-      var uid = escapeHtml(a.uid);
-      var cred = a.credits && a.credits.remain != null ? escapeHtml(a.credits.remain) : "—";
-      var status = escapeHtml(window.quworkStateLabel(a));
-      html += '<tr><td>' + name + ' <span class="mono" style="color:var(--dim);font-size:11px">' + uid + '</span></td>'
-        + '<td>' + cred + '</td><td>' + status + '</td><td>'
-        + (a.disabled ? '<button class="sec mini" data-quwork-act="enable" data-uid="' + uid + '">启用</button>'
-                      : '<button class="sec mini" data-quwork-act="disable" data-uid="' + uid + '">停用</button>')
-        + ' <button class="sec mini" data-quwork-act="credits" data-uid="' + uid + '">刷新积分</button>'
-        + ' <button class="sec mini" data-quwork-act="checkin" data-uid="' + uid + '">签到</button>'
-        + '</td></tr>';
-    });
-    box.innerHTML = html + '</tbody></table>';
-    qwBindAccounts();
-  };
-  var qwBound = false;
-  function qwBindAccounts(){
-    var box = qwId("quworkAccounts"); if(!box || qwBound) return;
-    qwBound = true;
-    box.addEventListener("click", function(ev){
-      var btn = ev.target && ev.target.closest ? ev.target.closest("[data-quwork-act]") : null;
-      if(!btn) return;
-      window.quworkAccountAction(btn.getAttribute("data-quwork-act"), btn.getAttribute("data-uid"), btn);
-    });
-  }
-  window.loadQuworkOverview = async function(force){
-    var box = qwId("quworkAccounts");
-    try{
-      var r = await getJSON("/quwork/overview");
-      window.QUWORK_OVERVIEW = r;
-      var list = (r && r.accounts) || [];
-      var cnt = qwId("quworkAcctCount"); if(cnt) cnt.textContent = list.length ? " · " + list.length : "";
-      var en = qwId("quworkEnabledToggle"); if(en) en.checked = !!(r && r.enabled);
-      window.renderQuworkAccounts(r);
-      if(typeof window.updateUI === "function") window.updateUI();
-      return r;
-    }catch(e){
-      if(box) box.innerHTML = '<div style="padding:18px;color:var(--bad)">' + escapeHtml(qwErr(e)) + '</div>';
-      return null;
-    }
-  };
-  window.quworkAccountAction = async function(act, uid, btn){
-    if(btn) btn.disabled = true;
-    try{
-      if(act === "enable") await postJSON("/quwork/accounts/enable", {uid: uid});
-      else if(act === "disable") await postJSON("/quwork/accounts/disable", {uid: uid});
-      else if(act === "credits") await postJSON("/quwork/accounts/credits", {uid: uid});
-      else if(act === "checkin") await postJSON("/quwork/accounts/checkin", {uid: uid});
-      await window.loadQuworkOverview(true);
-    }catch(e){ toast(qwErr(e)); }
-    finally{ if(btn) btn.disabled = false; }
-  };
-  window.quworkImport = async function(btn){
-    var ta = qwId("quworkImportInput");
-    var text = ta ? ta.value.trim() : "";
-    if(!text){ qwMsg("请先粘贴网页版登录态 JSON"); return; }
-    if(btn) btn.disabled = true;
-    try{
-      var r = await postJSON("/quwork/accounts/import", {input: text});
-      if(r && r.ok){ qwMsg(""); if(ta) ta.value = ""; toast("QuWork 导入成功"); await window.loadQuworkOverview(true); }
-      else { qwMsg((r && r.errors && r.errors[0] && r.errors[0].error) || "QuWork 导入失败: "); }
-    }catch(e){ qwMsg(qwErr(e)); }
-    finally{ if(btn) btn.disabled = false; }
-  };
-  window.quworkSetEnabled = async function(on){
-    try{
-      await postJSON("/settings/save", {quwork: {enabled: !!on}});
-      toast(on ? "QuWork 出口已启用" : "QuWork 出口已停用");
-      var other = qwId("setQuworkEnabled"); if(other) other.checked = !!on;
-      await window.loadQuworkOverview(true);
-      await loadQuworkSettingsState();
-    }catch(e){ toast(qwErr(e)); }
-  };
-  window.refreshQuworkCredits = async function(btn){
-    if(btn) btn.disabled = true;
-    try{ await postJSON("/quwork/credits/refresh", {}); await window.loadQuworkOverview(true); }
-    catch(e){ toast(qwErr(e)); } finally{ if(btn) btn.disabled = false; }
-  };
-  window.quworkCheckinAll = async function(btn){
-    if(btn) btn.disabled = true;
-    try{ await postJSON("/quwork/accounts/checkin", {}); await window.loadQuworkOverview(true); }
-    catch(e){ toast(qwErr(e)); } finally{ if(btn) btn.disabled = false; }
-  };
-  window.saveQuworkSettings = async function(btn){
-    if(btn) btn.disabled = true;
-    try{
-      var payload = {
-        enabled: !!(qwId("setQuworkEnabled") || {}).checked,
-        credits_auto_claim: !!(qwId("setQuworkAutoClaim") || {}).checked,
-        max_concurrent: Number((qwId("setQuworkMaxConcurrent") || {}).value || 2),
-        timeout_seconds: Number((qwId("setQuworkTimeout") || {}).value || 30),
-        stream_timeout_seconds: Number((qwId("setQuworkStreamTimeout") || {}).value || 600)
-      };
-      var r = await postJSON("/settings/save", {quwork: payload});
-      if(r && r.quwork) qwFillSettings(r.quwork);
-      qwHint("QuWork 设置已保存", true);
-      await window.loadQuworkOverview(true);
-    }catch(e){ qwHint("QuWork 连接失败: " + qwErr(e), false); }
-    finally{ if(btn) btn.disabled = false; }
-  };
-  window.testQuworkConnection = async function(btn){
-    if(btn) btn.disabled = true;
-    try{ var r = await postJSON("/quwork/test", {}); qwHint("QuWork 连接正常 · " + ((r && r.accounts) || 0) + " 个账号", true); }
-    catch(e){ qwHint("QuWork 连接失败: " + qwErr(e), false); }
-    finally{ if(btn) btn.disabled = false; }
-  };
-
-  var qwLoginWx = {sid: "", gen: 0, active: false};
-  var qwLoginBindSid = "";
-  var qwLoginCodeTimer = null;
-  var qwLoginCurrentTab = "phone";
-
-  function qwLoginHintSet(text, kind){
-    var e = qwId("quworkLoginHint"); if(!e) return;
-    e.textContent = text || "";
-    e.style.color = kind === "ok" ? "var(--good)" : (kind === "error" ? "var(--bad)" : "var(--dim)");
-  }
-  function qwWechatHintSet(text, kind){
-    var e = qwId("quworkLoginWechatHint"); if(!e) return;
-    e.textContent = text || "";
-    e.style.color = kind === "ok" ? "var(--good)" : (kind === "error" ? "var(--bad)" : "var(--dim)");
-  }
-  function qwLoginShowTab(tab){
-    qwLoginCurrentTab = tab === "wechat" ? "wechat" : "phone";
-    var phoneBox = qwId("quworkLoginPhoneBox");
-    var wxBox = qwId("quworkLoginWechatBox");
-    if(phoneBox) phoneBox.style.display = qwLoginCurrentTab === "wechat" ? "none" : "";
-    if(wxBox) wxBox.style.display = qwLoginCurrentTab === "wechat" ? "" : "none";
-    var pbtn = qwId("quworkLoginTabPhone"), wbtn = qwId("quworkLoginTabWechat");
-    if(pbtn) pbtn.style.fontWeight = qwLoginCurrentTab === "phone" ? "700" : "500";
-    if(wbtn) wbtn.style.fontWeight = qwLoginCurrentTab === "wechat" ? "700" : "500";
-  }
-  function qwLoginBindHint(text){
-    var e = qwId("quworkLoginBindHint"); if(!e) return;
-    e.textContent = text || "";
-    e.style.display = text ? "" : "none";
-  }
-  function qwStopWechat(cancel){
-    qwLoginWx.gen += 1;
-    qwLoginWx.active = false;
-    var sid = qwLoginWx.sid;
-    qwLoginWx.sid = "";
-    if(cancel && sid) postJSON("/quwork/accounts/login/wechat/cancel", {session_id: sid}).catch(function(){});
-  }
-  window.quworkOpenLogin = function(tab){
-    if(qwLoginWx.active) qwStopWechat(true);
-    qwLoginBindSid = "";
-    qwLoginBindHint("");
-    qwLoginHintSet("");
-    var modal = qwId("quworkLoginModal"); if(modal) modal.classList.add("show");
-    var chosen = tab === "wechat" ? "wechat" : "phone";
-    qwLoginShowTab(chosen);
-    if(chosen === "wechat") window.quworkStartWechat();
-    else { var inp = qwId("quworkLoginPhoneInput"); if(inp && inp.focus) try{ inp.focus(); }catch(e){} }
-  };
-  window.quworkLoginTab = function(tab){
-    if(tab !== "wechat" && qwLoginWx.active) qwStopWechat(true);
-    qwLoginShowTab(tab);
-    if(tab === "wechat" && !qwLoginWx.active) window.quworkStartWechat();
-  };
-  window.quworkCloseLogin = function(){
-    qwStopWechat(true);
-    var modal = qwId("quworkLoginModal"); if(modal) modal.classList.remove("show");
-  };
-  function qwStartCodeCooldown(seconds){
-    var btn = qwId("quworkLoginSendCodeBtn"); if(!btn) return;
-    if(qwLoginCodeTimer){ clearInterval(qwLoginCodeTimer); qwLoginCodeTimer = null; }
-    var left = Math.max(1, Number(seconds) || 60);
-    function tick(){
-      if(left > 0){
-        btn.disabled = true;
-        btn.textContent = "重新发送 (" + left + ")";
-        left -= 1;
-      } else {
-        if(qwLoginCodeTimer){ clearInterval(qwLoginCodeTimer); qwLoginCodeTimer = null; }
-        btn.disabled = false;
-        btn.textContent = "获取验证码";
-      }
-    }
-    tick();
-    qwLoginCodeTimer = setInterval(tick, 1000);
-  }
-  window.quworkSendCode = async function(btn){
-    var inp = qwId("quworkLoginPhoneInput");
-    var phone = inp ? inp.value.trim() : "";
-    if(!/^1[3-9]\d{9}$/.test(phone)){ qwLoginHintSet("请输入正确的 11 位手机号", "error"); return; }
-    if(qwLoginCodeTimer) return;
-    if(btn) btn.disabled = true;
-    qwLoginHintSet("正在发送验证码…", "");
-    try{
-      var r = await postJSON("/quwork/accounts/login/sms/send", {phone: phone});
-      qwLoginHintSet(r && r.message ? r.message : "验证码已发送，请查收短信", "ok");
-      qwStartCodeCooldown(r && r.cooldown ? r.cooldown : 60);
-    }catch(e){ qwLoginHintSet(qwErr(e), "error"); if(btn && !qwLoginCodeTimer) btn.disabled = false; }
-  };
-  window.quworkPhoneLogin = async function(btn){
-    var pin = qwId("quworkLoginPhoneInput"), cin = qwId("quworkLoginCodeInput");
-    var phone = pin ? pin.value.trim() : "", code = cin ? cin.value.trim() : "";
-    if(!/^1[3-9]\d{9}$/.test(phone)){ qwLoginHintSet("请输入正确的 11 位手机号", "error"); return; }
-    if(!/^\d{4,8}$/.test(code)){ qwLoginHintSet("请输入正确的短信验证码", "error"); return; }
-    if(btn) btn.disabled = true;
-    qwLoginHintSet("正在登录…", "");
-    try{
-      var payload = {phone: phone, verification_code: code};
-      if(qwLoginBindSid) payload.wechat_session_id = qwLoginBindSid;
-      var r = await postJSON("/quwork/accounts/login/sms", payload);
-      qwLoginHintSet((r && r.message) || "登录成功，已加入账号池", "ok");
-      toast("QuWork 手机号登录成功");
-      qwLoginBindSid = "";
-      qwLoginBindHint("");
-      if(qwLoginWx.sid){ qwLoginWx.sid = ""; qwLoginWx.active = false; }
-      await window.loadQuworkOverview(true);
-      setTimeout(function(){ window.quworkCloseLogin(); }, 800);
-    }catch(e){ qwLoginHintSet(qwErr(e), "error"); }
-    finally{ if(btn) btn.disabled = false; }
-  };
-  async function qwPollWechat(gen){
-    if(gen !== qwLoginWx.gen || !qwLoginWx.active || !qwLoginWx.sid) return;
-    var r;
-    try{
-      r = await postJSON("/quwork/accounts/login/wechat/poll", {session_id: qwLoginWx.sid});
-    }catch(e){
-      if(gen === qwLoginWx.gen){
-        qwLoginWx.active = false;
-        qwWechatHintSet("微信扫码登录失败：" + qwErr(e), "error");
-      }
-      return;
-    }
-    if(gen !== qwLoginWx.gen) return;
-    var bad = r && (r.status === "error" || r.status === "expired");
-    qwWechatHintSet((r && r.message) || "等待扫码…", bad ? "error" : "");
-    if(r && r.status === "success"){
-      qwLoginWx.active = false;
-      qwLoginWx.sid = "";
-      toast("QuWork 微信登录成功");
-      await window.loadQuworkOverview(true);
-      window.quworkCloseLogin();
-      return;
-    }
-    if(r && r.status === "need_bind"){
-      qwLoginWx.active = false;
-      qwLoginBindSid = qwLoginWx.sid;
-      qwLoginBindHint("该微信尚未绑定 QuWork 账号，请输入手机号和验证码完成登录，登录后会自动绑定微信。");
-      qwLoginShowTab("phone");
-      var pin = qwId("quworkLoginPhoneInput"); if(pin && pin.focus) try{ pin.focus(); }catch(e){}
-      return;
-    }
-    if(r && (r.status === "pending" || r.status === "scanned")){
-      setTimeout(function(){ qwPollWechat(gen); }, 300);
-      return;
-    }
-    qwLoginWx.active = false;
-  }
-  window.quworkStartWechat = async function(btn){
-    if(btn) btn.disabled = true;
-    var oldSid = qwLoginWx.sid;
-    qwLoginWx.gen += 1;
-    var gen = qwLoginWx.gen;
-    qwLoginWx.active = false;
-    qwLoginWx.sid = "";
-    if(oldSid) postJSON("/quwork/accounts/login/wechat/cancel", {session_id: oldSid}).catch(function(){});
-    var img = qwId("quworkLoginQr");
-    if(img){ img.removeAttribute("src"); img.style.display = "none"; }
-    qwWechatHintSet("正在生成微信二维码…", "");
-    try{
-      var r = await postJSON("/quwork/accounts/login/wechat/start", {});
-      if(gen !== qwLoginWx.gen) return;
-      if(!r || !r.session_id || !r.qr_image_url) throw new Error("没有返回微信二维码");
-      qwLoginWx.sid = r.session_id;
-      qwLoginWx.active = true;
-      if(img){ img.src = r.qr_image_url; img.style.display = ""; }
-      qwWechatHintSet(r.message || "请用微信扫一扫，并在手机上确认登录", "");
-      setTimeout(function(){ qwPollWechat(gen); }, 0);
-    }catch(e){
-      qwLoginWx.active = false;
-      qwWechatHintSet("生成微信二维码失败：" + qwErr(e), "error");
-    }finally{ if(btn) btn.disabled = false; }
-  };
-  function qwInit(){
-    qwBindAccounts();
-    loadQuworkSettingsState();
-    if(window.VIEW_REALM === "quwork") window.loadQuworkOverview(true);
-  }
-  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", qwInit);
-  else qwInit();
-})();
+<!--wb-panel:quwork-accounts.js-->
 </script>
 
 </body>

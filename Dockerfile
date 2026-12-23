@@ -32,6 +32,7 @@ RUN apk add --no-cache tzdata ca-certificates &&     cp /usr/share/zoneinfo/${TZ
 COPY backend/wb_*.py frontend/dashboard.html ./
 COPY frontend/web/ ./web/
 COPY backend/wb_webgateway/ ./wb_webgateway/
+COPY backend/wb_quwork/ ./wb_quwork/
 COPY docker-entrypoint.sh /app/
 COPY --from=gateway /wb-gateway /app/bin/wb-gateway
 COPY --from=tls-bridge /wb-tls-bridge /app/bin/wb-tls-bridge

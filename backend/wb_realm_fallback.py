@@ -13,11 +13,13 @@ import re
 import threading
 import time
 
+import wb_realm_registry
 from wb_gateway_runtime import gateway_module, resolve_accounts_dir as _accounts_dir
 
 MAX_CHAIN_ENTRIES = 12
 MAX_CHAIN_LEN = 200
-_REALMS = ("intl", "cn", "codearts", "raccoon", "quwork")
+#: 回退链允许的出口来自登记表（intl, cn, codearts, raccoon, quwork）。
+_REALMS = wb_realm_registry.REALMS
 _SUFFIX_RE = re.compile(r"-\d{3,5}$")
 _lock = threading.Lock()
 _cache = {"key": None, "value": {}, "at": 0.0}

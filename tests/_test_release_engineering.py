@@ -60,6 +60,11 @@ class DockerTests(unittest.TestCase):
         text = read("Dockerfile")
         self.assertIn("COPY backend/wb_webgateway/ ./wb_webgateway/", text)
 
+    def test_quwork_package_is_copied_into_the_image(self):
+        # wb_quwork 是包而不是单文件；只 COPY backend/wb_*.py 会漏掉整个出口。
+        text = read("Dockerfile")
+        self.assertIn("COPY backend/wb_quwork/ ./wb_quwork/", text)
+
     def test_compose_supports_puid_pgid(self):
         text = read("docker-compose.yml")
         self.assertIn("${PUID:-", text)

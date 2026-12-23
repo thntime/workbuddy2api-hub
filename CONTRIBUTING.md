@@ -33,7 +33,7 @@
 
 | 内容 | 源码位置 |
 |---|---|
-| Python 后端与 Web 网关 | `backend/*.py`、`backend/wb_webgateway/` |
+| Python 后端与 Web 网关 | `backend/*.py`、`backend/wb_webgateway/`、`backend/wb_quwork/` |
 | 管理面板与静态资源 | `frontend/dashboard.html`、`frontend/web/` |
 | Go 网关 | `gateway/go.mod`、`gateway/cmd/wb-gateway/`，模块测试可在 `gateway/` 执行 `go test ./...` |
 | 新装数据与目录说明 | `data/accounts/`、`data/usage/`，各目录包含 `README.txt` |
