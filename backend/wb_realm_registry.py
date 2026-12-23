@@ -37,6 +37,8 @@ REALM_SPECS = (
               "raccoon_configured", 0),
     RealmSpec("quwork", "QuWork", True, True, True, False,
               "quwork_configured", 2),
+    RealmSpec("phanthy", "Phanthy", True, True, True, False,
+              "phanthy_configured", 3),
 )
 
 REALM_META = {spec.id: spec for spec in REALM_SPECS}

@@ -4,6 +4,7 @@ import time
 import wb_codearts
 import wb_raccoon
 import wb_quwork
+import wb_phanthy
 import wb_realm_fallback
 from wb_usage_events import codearts_blocked_response
 
@@ -494,6 +495,144 @@ class ProviderRoutes:
                              account=getattr(exc, "account_uid", None),
                              key=self._key_id(), realm="quwork")
             return self._anthropic_error(502, message, "api_error")
+        with upstream:
+            if want_stream:
+                return self._messages_stream_response(
+                    upstream, model, fp, account, t_start, base_body=chat_req,
+                    session_key=session_key, realm=served_realm, effort=effort)
+            return self._messages_nonstream_response(
+                upstream, model, fp, account, t_start, base_body=chat_req,
+                session_key=session_key, realm=served_realm, effort=effort)
+
+    # ------------------------------------------------------------------
+    # Phanthy（PhanthyCode 积分账号）出口
+    # ------------------------------------------------------------------
+    def _open_phanthy_chat(self, payload, session_key):
+        cfg = wb_phanthy.load_config(app.ACCOUNTS_DIR)
+        if not wb_phanthy.configured_config(cfg):
+            raise wb_phanthy.PhanthyBadRequest(
+                "Phanthy 出口未启用：请到设置页打开「启用 Phanthy 出口」。")
+        body = wb_phanthy.build_chat_body(payload, cfg)
+        stream, account, model = wb_phanthy.open_chat(
+            cfg, body, session_key, allowed_accounts=self._key_allowed_accounts())
+        return stream, account, model, ""
+
+    def _phanthy_error(self, model, exc, t_start, realm):
+        elapsed = int((time.time() - t_start) * 1000)
+        err_type = "invalid_request_error"
+        reset_at = None
+        if isinstance(exc, wb_phanthy.PhanthyBadRequest):
+            status = 400
+        elif isinstance(exc, wb_phanthy.PhanthyAuthError):
+            status = 502
+        elif isinstance(exc, (wb_phanthy.PhanthyNotFound, wb_phanthy.PhanthyConflict)):
+            status = 409
+        elif isinstance(exc, wb_phanthy.PhanthyBusy):
+            status, err_type = 429, "rate_limit_error"
+            reset_at = time.time() + 2
+        elif isinstance(exc, wb_phanthy.PhanthyUpstreamError) and exc.status == 429:
+            status, err_type = 429, "rate_limit_error"
+        elif isinstance(exc, wb_phanthy.PhanthyUpstreamError) and exc.status in (400, 422):
+            status = 400
+        elif isinstance(exc, wb_phanthy.PhanthyUpstreamError) and exc.status == 404:
+            status = 404
+        else:
+            status = 502
+        app.record_error(model, status, str(exc)[:200], elapsed_ms=elapsed,
+                         realm=realm, key=self._key_id())
+        return self._error(status, str(exc), err_type, reset_at=reset_at)
+
+    def _handle_phanthy_chat(self, payload, session_key, realm):
+        model = payload.get("model") or wb_phanthy.DEFAULT_MODEL
+        want_stream = bool(payload.get("stream"))
+        t_start = time.time()
+        fp = app._fp_with_unified(app.prompt_fingerprint(payload.get("messages")), self)
+        try:
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
+                payload, session_key=session_key, target_realm="phanthy",
+                allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                allowed_accounts=self._key_allowed_accounts(),
+                primary_opener=lambda: self._open_phanthy_chat(payload, session_key))
+        except wb_phanthy.PhanthyError as exc:
+            return self._phanthy_error(model, exc, t_start, realm)
+        except app.RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return app.upstream_failure_response(self, model, exc, t_start, self._key_id())
+        app.log("phanthy chat: model=%s stream=%s msgs=%d realm=%s key=%s"
+                % (model, want_stream, len(payload.get("messages") or []),
+                   served_realm, app.key_label(self._key_id()) or "-"))
+        with upstream:
+            if want_stream:
+                return self._chat_stream_response(upstream, model, fp, account, t_start,
+                                                  effort=effort, realm=served_realm)
+            return self._chat_nonstream_response(upstream, model, fp, account, t_start,
+                                                 effort=effort, realm=served_realm)
+
+    def _handle_phanthy_responses(self, chat_req, session_key, model, want_stream,
+                                  compaction, custom_names, request_meta, ns_map,
+                                  fp, t_start):
+        try:
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
+                chat_req, session_key=session_key, target_realm="phanthy",
+                allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                allowed_accounts=self._key_allowed_accounts(),
+                primary_opener=lambda: self._open_phanthy_chat(chat_req, session_key))
+        except wb_phanthy.PhanthyError as exc:
+            return self._phanthy_error(model, exc, t_start, "phanthy")
+        except app.RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return app.upstream_failure_response(self, model, exc, t_start, self._key_id())
+        with upstream:
+            if compaction:
+                return self._responses_compaction_response(
+                    upstream, model, fp, account, t_start, want_stream,
+                    session_key=session_key, realm=served_realm)
+            if want_stream:
+                return self._responses_stream_response(
+                    upstream, model, custom_names, request_meta, fp, account, t_start,
+                    ns_map, base_body=chat_req, session_key=session_key,
+                    realm=served_realm, effort=effort)
+            return self._responses_nonstream_response(
+                upstream, model, custom_names, request_meta, fp, account, t_start,
+                ns_map, base_body=chat_req, session_key=session_key,
+                realm=served_realm, effort=effort, allow_web_tools=False)
+
+    def _phanthy_anthropic_error(self, model, exc, t_start, realm):
+        reset_at = None
+        if isinstance(exc, wb_phanthy.PhanthyBadRequest):
+            status, etype = 400, "invalid_request_error"
+        elif isinstance(exc, (wb_phanthy.PhanthyNotFound, wb_phanthy.PhanthyConflict)):
+            status, etype = 409, "invalid_request_error"
+        elif isinstance(exc, wb_phanthy.PhanthyBusy):
+            status, etype = 429, "rate_limit_error"
+            reset_at = time.time() + 2
+        elif isinstance(exc, wb_phanthy.PhanthyUpstreamError) and exc.status == 429:
+            status, etype = 429, "rate_limit_error"
+        elif isinstance(exc, wb_phanthy.PhanthyUpstreamError) and exc.status in (400, 422):
+            status, etype = 400, "invalid_request_error"
+        else:
+            status, etype = 502, "api_error"
+        app.record_error(model, status, str(exc)[:200],
+                         elapsed_ms=int((time.time() - t_start) * 1000),
+                         realm=realm, key=self._key_id())
+        return self._anthropic_error(status, str(exc), etype, reset_at=reset_at)
+
+    def _handle_phanthy_messages(self, chat_req, session_key, model, want_stream,
+                                 fp, t_start):
+        try:
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
+                chat_req, session_key=session_key, target_realm="phanthy",
+                allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                allowed_accounts=self._key_allowed_accounts(),
+                primary_opener=lambda: self._open_phanthy_chat(chat_req, session_key))
+        except wb_phanthy.PhanthyError as exc:
+            return self._phanthy_anthropic_error(model, exc, t_start, "phanthy")
+        except app.RateLimited as exc:
+            return self._anthropic_rate_limited(exc)
+        except Exception as exc:
+            return self._anthropic_error(502, str(exc), "api_error")
         with upstream:
             if want_stream:
                 return self._messages_stream_response(

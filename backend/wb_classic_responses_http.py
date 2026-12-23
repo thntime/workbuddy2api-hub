@@ -60,7 +60,7 @@ class ResponsesRoutes:
         self._redact_session = redact_session
         if redact_session is not None:
             chat_req = redact_session.redact_payload(chat_req, route="chat")
-        if req_realm not in ("codearts", "raccoon", "quwork"):
+        if req_realm not in ("codearts", "raccoon", "quwork", "phanthy"):
             app._normalize_client_effort(self, chat_req)
         ns_map = chat_req.pop("_namespace_map", None)
         # Echo these back on the response object; see chat_to_response.
@@ -105,6 +105,10 @@ class ResponsesRoutes:
                     custom_names, request_meta, ns_map, fp, t_start)
             if req_realm == "quwork":
                 return self._handle_quwork_responses(
+                    chat_req, session_key, model, want_stream, compaction,
+                    custom_names, request_meta, ns_map, fp, t_start)
+            if req_realm == "phanthy":
+                return self._handle_phanthy_responses(
                     chat_req, session_key, model, want_stream, compaction,
                     custom_names, request_meta, ns_map, fp, t_start)
             upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(

@@ -1,3 +1,12 @@
+## v2.8.5.4 · Phanthy 第六出口（仅 Python 内核）
+
+- 新增 `realm=phanthy`（显示名 Phanthy，默认关闭）：账号登记表、设置薄包装、默认出口选择、API Key 绑定、模型目录、Chat / Responses / Messages 三类入口与互备路由接入。目录读 `/api/phanthy_code/models` 并校验 `schema_version=1`，缓存上下文/输出/倍率/思考档位；只有接口失败才退回静态目录。
+- 新增 `backend/wb_phanthy_crypto.py`（纯标准库 Ed25519、SPKI/PKCS8、base64url、installationId）与 `backend/wb_phanthy.py`：`phanthy-code-cli` OAuth PKCE S256 授权链接/回跳换票、凭据 JSON 导入、access token 单飞续期、每账号独立 identity/device/inference 三把密钥、设备注册、`desktop-inference-v2` 12 段签名、0.2.21 `task_quality` 对话前预检（校验 `schemaVersion=1` + `acknowledged`）、`request_not_authorized` 换票重签。400/404 不换号；401/402/403/429/5xx 走既有错误分类。
+- 余额读取 `wallet.availablePoints`；每日签到优先使用 `daily.server_date`（缺失时 UTC+8 日期），幂等键 `daily:<installationId>:<day>`，409 当已签；到账金额以领取前后钱包差核对，拿不到差值时保守记已领取不记历史奖励；签到失败不影响对话。已接 `wb_credit_sync`（余额差回填）与 `wb_scheduler`（到期自动签到），用量进入现有账本与按账号统计。
+- 看板新增右下角「Phanthy 接入」浮层：OAuth 链接/回跳粘贴、凭据导入、启停、默认出口、余额刷新、签到与账号操作；CSS/JS 内联在 `frontend/dashboard.html`，不增加新的前端资产文件。
+- 新增四套测试（`_test_phanthy_native.py`、`_test_phanthy_routing.py`、`_test_phanthy_credits.py`、`_test_phanthy_ui.js`）与 `_fake_phanthy.py` 假上游（真实验签、三类入口、签到幂等、UI 契约）。README 套件计数更新为 405（307 Python + 98 JS）。
+- 真账号验收受本机无 Phanthy 凭据阻塞，详见 `BLOCKED.md`；Go 内核与 `wb_deep_providers.py` 按任务书留待下一本。
+
 ## v2.8.5.3
 
 - **修复 Go provider 路径（CodeArts / Raccoon / QuWork）最近请求的推理强度、首字与速度为空**：

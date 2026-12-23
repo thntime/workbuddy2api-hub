@@ -170,6 +170,8 @@ wb_image_format.py
 wb_media_client.py
 wb_media_tasks.py
 wb_model_fallback.py
+wb_phanthy.py
+wb_phanthy_crypto.py
 wb_pool_media.py
 wb_pool_scope.py
 wb_pool_text.py

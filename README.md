@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.3-2496ED?style=flat-square" alt="Version 2.8.5.3"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.4-2496ED?style=flat-square" alt="Version 2.8.5.4"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -148,8 +148,9 @@ docker compose logs --tail=50 wb-proxy
 - **WorkBuddy（国际版 / 国内版）**：看板点「+ 添加账号 (OAuth)」浏览器登录入库，支持按账号绑定独立代理槽（HTTP / SOCKS5）。
 - **CodeArts / 小浣熊（Raccoon）**：在「设置 → 接入」开启开关后切到对应顶部视图导入；CodeArts 按 `/v1/models?realm=codearts` 返回的精确 ID 调用；小浣熊支持浏览器 OAuth、`auth.json` 扫描导入、Chat/Responses/Messages 对话及 `raccoon-image-gen` 生图/改图。
 - **多 API Key 权限**：在「设置 → API Key」可限制单个 Key 允许访问的出口、模型通配符（如 `deepseek*`）、指定账号及日/累计/并发上限。
-- **QuWork（第五出口，`realm=quwork`，默认关闭）**：在「设置 → QuWork 接入」打开「启用 QuWork 出口」并保存，然后切到顶部 QuWork 视图。在「QuWork 账号」下可以直接点「手机号登录」输入手机号和短信验证码，或点「微信扫码登录」用手机微信扫码并确认；成功后账号自动加入账号池（未绑定微信的账号会提示改用手机号验证码完成绑定）。也可以继续用浏览器登录 [quwork.cn/chat](https://quwork.cn/chat)，把 localStorage 里 `quwork-chat-auth` 的整段 JSON 粘进下方输入框点「导入账号」（不要用桌面客户端）。出口用网页登录态换取/自动续期模型 key，目录固定为 12 个模型（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5.3-flash`、`glm-5.2`、`kimi-k2.7-code`、`kimi-k3`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`MiniMax-M2.5`、`Doubao-Seed-2.0-Code`），支持 Chat / Responses / Messages 与思考档位；Python 与 Go 双内核均支持该出口目录、三协议、思考档位与互备模型表（Go 自 v2.8.5.2 起），Go 请求会记录推理强度、首字与速度。积分为 `points_entitlement.total_points`，每次请求的积分由余额差回填（Go 托管下需设 `WB_CREDIT_AUTO_SYNC=1`，以 `≈` 显示分摊估值），每日签到按 `next_refresh_at` 自动领取。仅文本/视觉对话，不含生图、视频、TTS、embedding。
+- **QuWork（第五出口，`realm=quwork`，默认关闭）**：在「设置 → QuWork 接入」打开「启用 QuWork 出口」并保存，然后切到顶部 QuWork 视图。在「QuWork 账号」下可以直接点「手机号登录」输入手机号和短信验证码，或点「微信扫码登录」用手机微信扫码并确认；成功后账号自动加入账号池（未绑定微信的账号会提示改用手机号验证码完成绑定）。也可以继续用浏览器登录 [quwork.cn/chat](https://quwork.cn/chat)，把 localStorage 里 `quwork-chat-auth` 的整段 JSON 粘进下方输入框点「导入账号」（不要用桌面客户端）。出口用网页登录态换取/自动续期模型 key，目录固定为 12 个模型（`deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5.3-flash`、`glm-5.2`、`kimi-k2.7-code`、`kimi-k3`、`qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-plus`、`MiniMax-M2.5`、`Doubao-Seed-2.0-Code`），支持 Chat / Responses / Messages 与思考档位；Python 与 Go 双内核均支持该出口目录、三协议、思考档位与互备模型表（Go 自 v2.8.5.2 起），Go 流式请求会记录推理强度、首字与速度（非流式不记首字/速度，与其他出口一致）。积分为 `points_entitlement.total_points`，每次请求的积分由余额差回填（Go 托管下需设 `WB_CREDIT_AUTO_SYNC=1`，以 `≈` 显示分摊估值），每日签到按 `next_refresh_at` 自动领取。仅文本/视觉对话，不含生图、视频、TTS、embedding。
   - 验证：`curl -H "Authorization: Bearer <你的Key>" "http://127.0.0.1:8788/v1/models?realm=quwork"` 应返回 12 个模型；再向 `/v1/chat/completions` 用 `model: deepseek-flash` 发一条短消息，流式与非流式各试一次；余额和签到可在 QuWork 视图里点「刷新积分」「签到」核对。
+- **Phanthy（第六出口，`realm=phanthy`，默认关闭，仅 Python 内核）**：点看板右下角「Phanthy 接入」打开开关；用「生成 OAuth 授权链接」在浏览器授权，完成后把地址栏完整回跳网址粘贴回来，或粘贴含 `refresh_token` 的凭据 JSON。每账号自动生成独立的 identity/device/inference 三把 Ed25519 密钥，按 `desktop-inference-v2` 签名调用上游。支持 Chat / Responses / Messages 的流式、非流式、工具与思考；余额口径为 `wallet.availablePoints`，不换算人民币；每日签到按 `daily.server_date` 与 `daily:<installationId>:<day>` 幂等键领取，重复或 409 记为已签。仅文本对话，不含生图、语音、embedding；Go 内核暂未接入该出口。
 
 ### 2. 客户端连接
 
@@ -180,7 +181,7 @@ docker compose logs --tail=50 wb-proxy
 | `WB_GATEWAY_ENGINE` | 留空 | `python` 或 `go`；显式设置将锁定面板内核切换 |
 | `WB_DEPLOY_MODE` | `lan` | `quick-deploy.sh` 部署模式：`lan` / `local` / `public` |
 | `WB_TLS_FINGERPRINT` | `auto` | 出站 TLS：`auto`（优先 Go/uTLS 桥，失败自动回退 Python）/`python`/`node` |
-| `WB_CREDIT_AUTO_SYNC` | `0` | 设为 `1` 开启请求后活跃账号余额防抖刷新（估值为 `≈` 标记） |
+| `WB_CREDIT_AUTO_SYNC` | `0` | 设为 `1` 开启请求后活跃账号余额防抖刷新；CodeArts/Raccoon/QuWork 无逐请求积分时按余额差与 Token 权重回填，面板以 `≈` 标记 |
 | `WB_ENABLE_ANTHROPIC_MESSAGES` | `0` | 设为 `1` 开启实验性 `/v1/messages` 协议转换 |
 | `WB_MAX_PAYLOAD_BYTES` | `16777216` | 单次请求体上限（字节，1–256 MB） |
 | `WB_CHAT_SLOT_WAIT` | `30` | 并发槽位排队等待秒数，超时返回 429 |
@@ -205,7 +206,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 401 个套件：304 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
+- 405 个套件：307 个 Python + 98 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---

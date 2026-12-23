@@ -93,6 +93,7 @@ import wb_client_aliases
 import wb_codearts
 import wb_raccoon
 import wb_quwork
+import wb_phanthy
 import wb_realm_fallback
 import wb_egress
 import wb_ipintel
@@ -239,7 +240,7 @@ from wb_management_pool import (
     _pool_views_ready, _ensure_pools, _bind_pools, _install_web_gateway, _pool_representative, pinned_ref,
     pinned_account, _credits_sweep_gap_seconds, _credits_sweep_begin, _credits_sweep_end, _credits_sweep,
     realm_state_file, _realm_selectable, realm_options, reconcile_codearts_realm, reconcile_raccoon_realm,
-    reconcile_quwork_realm,
+    reconcile_quwork_realm, reconcile_phanthy_realm,
     load_persisted_realm, save_persisted_realm, import_desktop_accounts, desktop_credential_scan,
     account_views, _finite_number, credit_balance_summary, _parse_stamp_epoch, _grant_status,
     _grant_actions, _grant_action, credit_grants, invalidate_tasks_cache, task_progress_counts,
@@ -474,7 +475,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.5.3"
+    server_version = "wb-proxy/2.8.5.4"
 
 
 def agents_module():
@@ -541,7 +542,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.5.3",
+        "version": "2.8.5.4",
         # 运行信息里的两行：项目名与更新源。两者原先只存在于前端读取端，
         # 后端从不返回，页面只能画成 "-"。
         "project": "WorkBuddy2API-Hub",

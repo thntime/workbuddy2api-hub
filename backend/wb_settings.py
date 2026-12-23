@@ -659,6 +659,22 @@ def quwork_configured(accounts_dir):
     return wb_quwork.configured(accounts_dir)
 
 
+def phanthy_config(accounts_dir):
+    """Phanthy 配置的薄包装，避免 wb_settings ↔ wb_phanthy 的模块级循环。"""
+    import wb_phanthy
+    return wb_phanthy.load_config(accounts_dir)
+
+
+def set_phanthy_config(accounts_dir, patch):
+    import wb_phanthy
+    return wb_phanthy.save_config(accounts_dir, patch)
+
+
+def phanthy_configured(accounts_dir):
+    import wb_phanthy
+    return wb_phanthy.configured(accounts_dir)
+
+
 def raccoon_config(accounts_dir):
     """小浣熊配置的薄包装，避免 wb_settings ↔ wb_raccoon 的模块级循环。"""
     import wb_raccoon

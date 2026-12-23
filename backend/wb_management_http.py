@@ -25,6 +25,7 @@ import wb_management_usage
 import wb_raccoon
 import wb_realm_registry
 import wb_quwork
+import wb_phanthy
 import wb_settings
 import wb_time
 import wb_upstream_pool
@@ -74,6 +75,9 @@ def _rotation_init_accounts(app, realm):
                 app.ACCOUNTS_DIR, trigger_auto=False).accounts)
         elif realm == "quwork":
             accounts = list(wb_quwork.pool_for(
+                app.ACCOUNTS_DIR, trigger_auto=False).accounts)
+        elif realm == "phanthy":
+            accounts = list(wb_phanthy.pool_for(
                 app.ACCOUNTS_DIR, trigger_auto=False).accounts)
     except Exception:
         accounts = []
@@ -962,7 +966,7 @@ class ManagementRoutes:
         # The view selector follows its own state, including ?view= overrides.
         realm = app.CURRENT_REALM
         realm_label = {"codearts": "CodeArts", "cn": "国内版", "raccoon": "小浣熊",
-                       "quwork": "QuWork"}.get(realm)
+                       "quwork": "QuWork", "phanthy": "Phanthy"}.get(realm)
         etag = None
         try:
             import wb_panel_assets
@@ -1182,6 +1186,10 @@ class ManagementRoutes:
                     return self._error(
                         400, "quwork realm is not configured; enable it in settings first",
                         "invalid_request_error")
+                if realm == "phanthy" and not app._realm_selectable("phanthy"):
+                    return self._error(
+                        400, "phanthy realm is not configured; enable it in settings first",
+                        "invalid_request_error")
                 # An older cached panel does not know this field at all, so a
                 # row that omits it keeps whatever is stored instead of
                 # silently dropping the restriction.
@@ -1350,6 +1358,9 @@ class ManagementRoutes:
     def _handle_quwork(self, path, payload):
         import wb_quwork
         return wb_quwork.handle_admin(app, self, path, payload)
+
+    def _handle_phanthy(self, path, payload):
+        return wb_phanthy.handle_admin(app, self, path, payload)
 
     def _handle_accounts(self, path, payload):
         return wb_management_accounts.accounts(app, self, path, payload)

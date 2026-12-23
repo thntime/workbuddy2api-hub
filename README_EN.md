@@ -15,7 +15,7 @@
 > **Risk Notice**: Since 2026-10-23, upstream has significantly tightened detection and blocking of unofficial clients. This project is strictly for protocol research and personal use. Prefer the official client, do not use your primary account, and do not share or resell access; all rate-limit or ban risks rest with the user.
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.3-2496ED?style=flat-square" alt="Version 2.8.5.3"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.5.4-2496ED?style=flat-square" alt="Version 2.8.5.4"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -144,8 +144,9 @@ docker compose logs --tail=50 wb-proxy
 ## 3. Accounts, Clients & Main Endpoints
 
 - **Onboarding**: Import WorkBuddy (Intl/CN), CodeArts, or Raccoon accounts via the dashboard (`+ Add Account`), bind optional HTTP/SOCKS5 proxy slots per account, and issue scoped API keys (realm, wildcard model allowlist, account allowlist, quotas).
-- **QuWork (fifth exit, `realm=quwork`, disabled by default)**: Enable it under Settings → QuWork, save, then switch to the QuWork view in the header. In the QuWork accounts section you can sign in directly with Phone login (phone number + SMS code) or WeChat QR code (scan and confirm on your phone); a successful sign-in adds the account to the pool automatically (an unlinked WeChat account prompts for phone verification to link it). You can also sign in at [quwork.cn/chat](https://quwork.cn/chat) in a browser, copy the whole `quwork-chat-auth` JSON from localStorage into the QuWork accounts box and press Import. The exit exchanges and automatically renews the web session model key. Its catalog is the fixed set of 12 models from the desktop plugin (`deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash`, `glm-5.3-flash`, `glm-5.2`, `kimi-k2.7-code`, `kimi-k3`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-plus`, `MiniMax-M2.5`, `Doubao-Seed-2.0-Code`) and supports Chat / Responses / Messages plus reasoning effort; both the Python and Go engines support this exit's catalog, three protocols, reasoning levels and unified-model table (Go since v2.8.5.2), and Go requests now record reasoning effort, TTFT and speed. Credits come from `points_entitlement.total_points`, per-request credit use is backfilled from balance deltas (with `WB_CREDIT_AUTO_SYNC=1` under managed Go, shown as a `≈` allocation estimate), and the daily check-in follows `next_refresh_at`. Text/vision chat only — no image generation, video, TTS or embeddings.
+- **QuWork (fifth exit, `realm=quwork`, disabled by default)**: Enable it under Settings → QuWork, save, then switch to the QuWork view in the header. In the QuWork accounts section you can sign in directly with Phone login (phone number + SMS code) or WeChat QR code (scan and confirm on your phone); a successful sign-in adds the account to the pool automatically (an unlinked WeChat account prompts for phone verification to link it). You can also sign in at [quwork.cn/chat](https://quwork.cn/chat) in a browser, copy the whole `quwork-chat-auth` JSON from localStorage into the QuWork accounts box and press Import. The exit exchanges and automatically renews the web session model key. Its catalog is the fixed set of 12 models from the desktop plugin (`deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash`, `glm-5.3-flash`, `glm-5.2`, `kimi-k2.7-code`, `kimi-k3`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-plus`, `MiniMax-M2.5`, `Doubao-Seed-2.0-Code`) and supports Chat / Responses / Messages plus reasoning effort; both the Python and Go engines support this exit's catalog, three protocols, reasoning levels and unified-model table (Go since v2.8.5.2), and Go streaming requests now record reasoning effort, TTFT and speed (non-streaming rows keep the existing no-TTFT/speed behavior, like other exits). Credits come from `points_entitlement.total_points`, per-request credit use is backfilled from balance deltas (with `WB_CREDIT_AUTO_SYNC=1` under managed Go, shown as a `≈` allocation estimate), and the daily check-in follows `next_refresh_at`. Text/vision chat only — no image generation, video, TTS or embeddings.
   - Check: `curl -H "Authorization: Bearer <your key>" "http://127.0.0.1:8788/v1/models?realm=quwork"` should list 12 models; then send a short `deepseek-flash` chat both streaming and non-streaming and use Refresh credits / Check in in the QuWork view to verify balance and check-in.
+- **Phanthy (sixth exit, `realm=phanthy`, disabled by default, Python kernel only)**: Open the floating **Phanthy** button in the dashboard to enable it. Generate the OAuth authorization link, finish in the browser, then paste the complete callback URL back; alternatively paste a credential JSON containing `refresh_token`. Each account gets its own identity/device/inference Ed25519 key triplet and signs upstream requests with `desktop-inference-v2`. Chat / Responses / Messages support streaming, non-streaming, tools and reasoning. Balance is `wallet.availablePoints` (never converted to CNY). Daily check-in uses `daily.server_date` and the `daily:<installationId>:<day>` idempotency key; duplicates and 409 count as already claimed. Text chat only (no image, speech or embeddings). The Go kernel does not expose this exit yet.
 - **Codex CLI**: Set `OPENAI_BASE_URL="http://127.0.0.1:8788/v1"` and `OPENAI_API_KEY`.
 - **Claude Code**: Start gateway with `WB_ENABLE_ANTHROPIC_MESSAGES=1`, then set `ANTHROPIC_BASE_URL="http://127.0.0.1:8788"` and `ANTHROPIC_API_KEY`.
 - **Claude Prefix Mapping & Reasoning Effort**: See **[docs/CLAUDE-DIRECT-AND-EFFORT.md](docs/CLAUDE-DIRECT-AND-EFFORT.md)**.
@@ -170,7 +171,7 @@ docker compose logs --tail=50 wb-proxy
 | `WB_GATEWAY_ENGINE` | Unset | `python` or `go` (locks panel switching when set) |
 | `WB_DEPLOY_MODE` | `lan` | `quick-deploy.sh` mode: `lan`, `local`, or `public` |
 | `WB_TLS_FINGERPRINT` | `auto` | `auto` (Go/uTLS bridge with Python fallback), `python`, or `node` |
-| `WB_CREDIT_AUTO_SYNC` | `0` | Set `1` to debounced-refresh active account balances (`≈` estimates) |
+| `WB_CREDIT_AUTO_SYNC` | `0` | Set `1` to debounced-refresh active account balances; for CodeArts/Raccoon/QuWork rows without per-request credit, the balance delta is allocated by token weight and shown as `≈` |
 | `WB_ENABLE_ANTHROPIC_MESSAGES` | `0` | Set `1` to enable experimental `/v1/messages` translation |
 | `WB_MAX_PAYLOAD_BYTES` | `16777216` | Max request body in bytes (1–256 MB) |
 | `WB_CHAT_SLOT_WAIT` | `30` | Max seconds waiting for a concurrency slot before returning `429` |
@@ -194,7 +195,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- **401 test suites**: 304 Python + 97 JS (`node` required on `PATH`).
+- **405 test suites**: 307 Python + 98 JS (`node` required on `PATH`).
 - Full release history: [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md).
 
 ---

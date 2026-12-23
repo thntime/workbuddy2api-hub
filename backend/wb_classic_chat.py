@@ -80,6 +80,11 @@ class ChatRoutes:
             if blocked:
                 return self._error(400, blocked, "invalid_request_error")
             return self._handle_quwork_chat(payload, session_key, req_realm)
+        if req_realm == "phanthy":
+            blocked = self._banned_model_error(payload.get("model")) or self._key_model_error(payload.get("model"))
+            if blocked:
+                return self._error(400, blocked, "invalid_request_error")
+            return self._handle_phanthy_chat(payload, session_key, req_realm)
         app._normalize_client_effort(self, payload)
         forwarded = app.build_upstream_body(payload)
         given = app.client_effort_of(payload) or payload.get("reasoning") \
@@ -183,12 +188,12 @@ class ChatRoutes:
                     upstream, model, fp, account, t_start, effort=effort,
                     # 回退到 CodeArts 之后没有「同号重连」这回事：realm 变了，
                     # 不能拿 CodeArts 的流去跟 WorkBuddy 的账号配对。
-                    reopen=None if served_realm in ("codearts", "raccoon", "quwork") else reopen_stream,
-                    reopen_other=None if served_realm in ("codearts", "raccoon", "quwork") else reopen_other_account,
+                    reopen=None if served_realm in ("codearts", "raccoon", "quwork", "phanthy") else reopen_stream,
+                    reopen_other=None if served_realm in ("codearts", "raccoon", "quwork", "phanthy") else reopen_other_account,
                     realm=served_realm)
             return self._chat_nonstream_response(
                 upstream, model, fp, account, t_start, effort=effort,
-                    reopen=None if served_realm in ("codearts", "raccoon", "quwork") else reopen_stream,
+                    reopen=None if served_realm in ("codearts", "raccoon", "quwork", "phanthy") else reopen_stream,
                 realm=served_realm)
 
     class _ChatDisconnect:
