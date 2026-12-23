@@ -299,8 +299,9 @@ def start_server(seed=None):
             "schema_version": 1, "default_model": "Phanthy-fast",
             "models": [{
                 "id": "Phanthy-fast", "label": "Phanthy Fast Dynamic",
-                "context_window_tokens": 123456, "max_output_tokens": 16000,
-                "capabilities": {"effort": True},
+                "context_window": 123456,
+                "limits": {"max_output_tokens": 16000},
+                "capabilities": {"reasoning_efforts": ["none", "low", "high", "max"]},
                 "pricing": {"input_credits_per_million_tokens": 3000},
             }],
         },

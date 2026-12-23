@@ -165,6 +165,8 @@ try:
     check("phanthy models return remote catalog and realm",
           st == 200 and mlist.get("realm") == "phanthy" and "Phanthy-fast" in ids
           and fast.get("context_window") == 123456
+          and fast.get("max_tokens") == 16000
+          and "off" in (fast.get("reasoning_efforts") or [])
           and (mlist.get("catalog") or {}).get("source") == "remote",
           (st, sorted(ids)))
     st, mall = call_json("GET", "/v1/models?realm=all", key=KEY)

@@ -152,6 +152,12 @@ try:
     first_ts = srv.state["requests"][-1]["headers"].get("X-Phanthy-Proof-Timestamp")
     check("proof headers include timestamp/nonce/signature",
           first_ts and srv.state["requests"][-1]["headers"].get("X-Phanthy-Proof-Signature"))
+    device_header = json.loads(P.pc.b64url_decode(
+        srv.state["requests"][-1]["headers"].get("X-Phanthy-Cli-Device") or ""))
+    check("x-phanthy-cli-device is a base64url virtual fingerprint JSON",
+          device_header.get("cliVersion") == "0.2.21"
+          and device_header.get("version") == 1
+          and device_header.get("platform") in ("win32", "linux", "darwin"), device_header)
 
     print("== request_not_authorized 换票重签 ==")
     srv.state["force_403_once"] = True
@@ -262,12 +268,31 @@ try:
                      {"role": "tool", "tool_call_id": "c1", "content": "now"}],
     }, cfg)
     check("system/tool blocks and thinking settings are converted",
-          converted.get("system") == "sys" and converted.get("max_tokens") == 100
+          converted.get("system") == [{"type": "text", "text": "sys",
+                                       "cache_control": {"type": "ephemeral"}}]
+          and converted.get("max_tokens") == 16000
           and converted.get("thinking") == {"type": "adaptive"}
           and converted.get("output_config") == {"effort": "high"}
           and any(b.get("type") == "tool_use" for b in converted["messages"][1]["content"])
           and any(b.get("type") == "tool_result" for b in converted["messages"][2]["content"]),
           converted)
+    check("last two messages receive ephemeral cache_control",
+          converted["messages"][-1]["content"][-1].get("cache_control") ==
+          {"type": "ephemeral"}
+          and converted["messages"][-2]["content"][-1].get("cache_control") ==
+          {"type": "ephemeral"}, converted["messages"][-2:])
+    off = P.build_chat_body({
+        "model": "Phanthy-fast", "reasoning_effort": "off",
+        "messages": [{"role": "user", "content": "hi"}],
+    }, cfg)
+    check("effort off removes thinking settings",
+          "thinking" not in off and "output_config" not in off, off)
+    med = P.build_chat_body({
+        "model": "Phanthy-fast", "reasoning_effort": "med",
+        "messages": [{"role": "user", "content": "hi"}],
+    }, cfg)
+    check("effort aliases normalize to the 0.2.21 vocabulary",
+          med.get("output_config") == {"effort": "medium"}, med)
 finally:
     srv.state.pop("register_conflict", None)
     stop_server(srv)

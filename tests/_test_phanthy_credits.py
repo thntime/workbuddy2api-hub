@@ -73,6 +73,9 @@ try:
     check("first checkin is claimed on server_date",
           out["ok"] and row["status"] == "claimed" and row["day"] == "2026-12-23",
           out)
+    check("claimed checkin schedules a future UTC+8 day boundary",
+          acct.next_checkin_at > time.time() and row.get("checked_at", 0) > 0,
+          (acct.next_checkin_at, row))
     claims = [r for r in state["requests"]
               if r["path"] == "/api/oauth/activities/daily-login/claim"]
     check("claim carries idempotency-key daily:<installationId>:<day>",

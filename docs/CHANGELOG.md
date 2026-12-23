@@ -1,3 +1,10 @@
+## v2.8.5.5 · Phanthy 真机目录、思考与签到排程修正
+
+- 按真实 `/api/phanthy_code/models` 的 `limits.max_output_tokens` 与 `capabilities.reasoning_efforts` 归一化模型目录：输出上限为 128000，思考档位保留并将 `none` 映射为现有网关的 `off`。真机 20 个模型与网关 `/v1/models?realm=phanthy` 的 id 集合完全一致，上下文与输出上限零差异。
+- 对齐 PhanthyCode 0.2.21：`max_tokens=min(目录输出上限,128000)`；system / messages 统一为 block 数组，前两条 system 与最后两条非 system 消息补 `cache_control`；有工具时默认 `tool_choice={"type":"auto"}`；`reasoning_effort` 的 `none/off/disabled` 不发送 `thinking`，`med` 归并为 `medium`；`x-phanthy-cli-device` 改为 base64url 的 `0.2.21` 虚拟设备指纹 JSON。
+- 签到结果补 `checked_at`，成功（claimed/done）后写 `next_checkin_at` 为下一个 UTC+8 零点，让 `wb_scheduler.run_due_checkins` 次日到点再自动领取；真机已验证当日自动签到 300 points、手动重复签到均 done 且钱包不再增加。
+- 真机验收：OAuth 登录成功；`/v1/models?realm=phanthy` 200（20 个）；Chat 流式 200 / non-stream 200 均为 `\n\nOK` 并带 usage、`finish_reason=stop` 与思考；Responses 200；开启 `WB_ENABLE_ANTHROPIC_MESSAGES=1` 后 Messages 200；面板余额 3300 等于 `wallet.availablePoints` 3300。
+
 ## v2.8.5.4 · Phanthy 第六出口（仅 Python 内核）
 
 - 新增 `realm=phanthy`（显示名 Phanthy，默认关闭）：账号登记表、设置薄包装、默认出口选择、API Key 绑定、模型目录、Chat / Responses / Messages 三类入口与互备路由接入。目录读 `/api/phanthy_code/models` 并校验 `schema_version=1`，缓存上下文/输出/倍率/思考档位；只有接口失败才退回静态目录。

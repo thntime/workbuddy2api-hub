@@ -722,7 +722,7 @@ class PhanthyAccount(object):
             "x-phanthy-project": "global",
             "x-phanthy-session": session_id,
             "x-phanthy-request": request_id,
-            "x-phanthy-cli-device": self.auth.get("installation_id") or "",
+            "x-phanthy-cli-device": self._cli_device_header(),
             "x-request-id": request_id,
             "x-claude-code-session-id": session_id,
             "x-phanthy-desktop-session": token,
@@ -730,6 +730,35 @@ class PhanthyAccount(object):
             "x-phanthy-proof-nonce": nonce,
             "x-phanthy-proof-signature": sig,
         }
+
+    def _cli_device_header(self):
+        """0.2.21 的 x-phanthy-cli-device：base64url(稳定虚拟设备指纹 JSON)。"""
+        now_ms = int(time.time() * 1000)
+        iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now_ms / 1000.0))
+        iso += ".%03dZ" % (now_ms % 1000)
+        platform = "win32" if os.name == "nt" else (
+            "darwin" if sys.platform == "darwin" else "linux")
+        iface = "en0" if platform == "darwin" else ("eth0" if platform == "linux" else "Ethernet")
+        loop = "lo0" if platform == "darwin" else ("lo" if platform == "linux" else "Loopback Pseudo-Interface 1")
+        payload = {
+            "version": 1, "collectedAt": iso, "cliVersion": "0.2.21",
+            "hostname": "DESKTOP-PHANTHY", "username": "user",
+            "platform": platform, "arch": "x64", "osRelease": "10.0.22631",
+            "ipCandidates": ["192.168.1.20", "192.168.1.0", "255.255.255.0", iface,
+                             "02:00:00:00:00:01", "127.0.0.1", "127.0.0.0",
+                             "127.0.0.1/8", "0.0.0.0", "192.168.1.1"],
+            "networkInterfaces": [
+                {"name": iface, "address": "192.168.1.20", "family": "IPv4",
+                 "internal": False, "cidr": "192.168.1.20/24", "netmask": "255.255.255.0",
+                 "mac": "02:00:00:00:00:01"},
+                {"name": loop, "address": "127.0.0.1", "family": "IPv4",
+                 "internal": True, "cidr": "127.0.0.1/8", "netmask": "255.0.0.0",
+                 "mac": "00:00:00:00:00:00"},
+            ],
+            "routes": ["0.0.0.0 0.0.0.0 192.168.1.1 192.168.1.20"],
+            "defaultGateway": "192.168.1.1",
+        }
+        return _b64(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
     def task_quality_preflight(self):
         """0.2.21 画像的对话前心跳；响应 schema 不对就中止本次对话。"""
@@ -1029,7 +1058,43 @@ def _session_id(uid, session_key=""):
     return "ses_" + "".join(out)
 
 
-def _chat_to_anthropic(payload):
+def _next_utc8_midnight(now=None):
+    now = time.time() if now is None else now
+    shifted = int(now + 8 * 3600)
+    return float((shifted // 86400 + 1) * 86400 - 8 * 3600)
+
+
+def _model_spec_for(config, model):
+    specs = _catalog_specs(config) if config else list(MODEL_SPECS)
+    low = str(model or "").lower()
+    for spec in specs:
+        if str(spec.get("id") or "").lower() == low:
+            return spec
+    return None
+
+
+def _requested_effort(payload):
+    """0.2.21 的 effort 词表：none/off/disabled 不发 thinking，其余按约定归一。"""
+    raw = payload.get("reasoning_effort")
+    if raw is None or raw == "":
+        reasoning = payload.get("reasoning")
+        if isinstance(reasoning, dict):
+            raw = reasoning.get("effort")
+    if raw is None:
+        return None
+    low = str(raw).strip().lower()
+    if not low or low in ("none", "off", "disabled"):
+        return None
+    if low in ("medium", "med"):
+        return "medium"
+    if low in ("xhigh", "extra_high"):
+        return "xhigh"
+    if low in ("low", "high", "max"):
+        return low
+    return "high"
+
+
+def _chat_to_anthropic(payload, config=None):
     if not isinstance(payload, dict):
         raise PhanthyBadRequest("请求体必须是 JSON 对象")
     messages_in = payload.get("messages")
@@ -1080,20 +1145,30 @@ def _chat_to_anthropic(payload):
                                "input": args if isinstance(args, dict) else {}})
         if not blocks:
             blocks = [{"type": "text", "text": ""}]
-        out.append({"role": role, "content": blocks if role == "assistant" else
-                    (blocks[0]["text"] if role == "user" and len(blocks) == 1 and
-                     blocks[0].get("type") == "text" else blocks)})
+        out.append({"role": role, "content": blocks})
     if not out:
         raise PhanthyBadRequest("messages 没有可用内容")
+    for msg in out[-2:]:
+        content = msg.get("content")
+        if isinstance(content, list) and content and isinstance(content[-1], dict):
+            content[-1].setdefault("cache_control", {"type": "ephemeral"})
+    model = str(payload.get("model") or DEFAULT_MODEL)
+    spec = _model_spec_for(config, model)
+    limit = int(spec.get("maxTokens") or 0) if spec else 0
+    if limit <= 0:
+        limit = 128000
     request = {
-        "model": str(payload.get("model") or DEFAULT_MODEL),
+        "model": model,
         "messages": out,
-        "max_tokens": int(payload.get("max_completion_tokens") or
-                          payload.get("max_tokens") or 8192),
+        "max_tokens": min(limit, 128000),
         "stream": True,
     }
     if system:
-        request["system"] = "\n\n".join(p for p in system if p)
+        sys_blocks = [{"type": "text", "text": p} for p in system if p]
+        for block in sys_blocks[:2]:
+            block["cache_control"] = {"type": "ephemeral"}
+        if sys_blocks:
+            request["system"] = sys_blocks
     for src, dst in (("temperature", "temperature"), ("top_p", "top_p"),
                      ("stop", "stop_sequences")):
         if payload.get(src) is not None:
@@ -1109,9 +1184,20 @@ def _chat_to_anthropic(payload):
                               "input_schema": fn.get("parameters") or {"type": "object", "properties": {}}})
         if converted:
             request["tools"] = converted
-    if payload.get("reasoning_effort"):
+            choice = payload.get("tool_choice")
+            if choice is None:
+                request["tool_choice"] = {"type": "auto"}
+            elif choice == "auto":
+                request["tool_choice"] = {"type": "auto"}
+            elif choice == "required":
+                request["tool_choice"] = {"type": "any"}
+            elif isinstance(choice, dict) and isinstance(choice.get("function"), dict):
+                request["tool_choice"] = {"type": "tool",
+                                          "name": str(choice["function"].get("name") or "")}
+    effort = _requested_effort(payload)
+    if effort is not None:
         request["thinking"] = {"type": "adaptive"}
-        request["output_config"] = {"effort": str(payload["reasoning_effort"])}
+        request["output_config"] = {"effort": effort}
     return request
 
 
@@ -1228,7 +1314,7 @@ class PhanthyStream(object):
 
 
 def build_chat_body(payload, config=None):
-    return _chat_to_anthropic(payload)
+    return _chat_to_anthropic(payload, config)
 
 
 def _client_chat_once(acct, body, config, requested_model, session_key=""):
@@ -1385,9 +1471,12 @@ def _normalize_catalog(body, now=None):
                 ctx = n
                 break
         out_max = 0
-        for key in ("max_output_tokens", "max_tokens", "maxTokens"):
+        limits = raw.get("limits") if isinstance(raw.get("limits"), dict) else {}
+        for source, key in ((limits, "max_output_tokens"), (limits, "output"),
+                            (raw, "max_output_tokens"), (raw, "max_tokens"),
+                            (raw, "maxTokens")):
             try:
-                n = int(raw.get(key) or 0)
+                n = int(source.get(key) or 0)
             except (TypeError, ValueError):
                 continue
             if n > 0:
@@ -1395,10 +1484,19 @@ def _normalize_catalog(body, now=None):
                 break
         caps = raw.get("capabilities") if isinstance(raw.get("capabilities"), dict) else {}
         efforts = []
-        if caps.get("effort") is True:
-            efforts = ["low", "high"]
-        if caps.get("max_effort") is True:
-            efforts = ["low", "medium", "high", "xhigh", "max"]
+        raw_efforts = caps.get("reasoning_efforts") or raw.get("reasoning_efforts")
+        if isinstance(raw_efforts, list):
+            for value in raw_efforts:
+                value = str(value).strip().lower()
+                if value == "none":
+                    value = "off"
+                if value and value not in efforts:
+                    efforts.append(value)
+        else:
+            if caps.get("effort") is True:
+                efforts = ["low", "high"]
+            if caps.get("max_effort") is True:
+                efforts = ["low", "medium", "high", "xhigh", "max"]
         inputs = raw.get("input_modalities")
         if not isinstance(inputs, list) or not inputs:
             inputs = ["text"]
@@ -1529,7 +1627,7 @@ def _checkin_one(acct, config, force_claim=True):
     day = str((daily or {}).get("server_date") or time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600)))
     already = bool((daily or {}).get("claimed")) or str(acct.auth.get("checked_in") or "") == day
     result = {"uid": acct.uid, "ok": True, "day": day, "status": "done" if already else "pending",
-              "credit": 0, "credit_verified": False}
+              "credit": 0, "credit_verified": False, "checked_at": time.time()}
     if not already and force_claim and config.get("credits_auto_claim", True):
         before = None
         try:
@@ -1567,6 +1665,8 @@ def _checkin_one(acct, config, force_claim=True):
             result["status"] = "done"
     acct.auth["checked_in"] = day
     acct.checkin = result
+    if result["status"] in ("claimed", "done"):
+        acct.next_checkin_at = _next_utc8_midnight()
     acct._save()
     return result
 
