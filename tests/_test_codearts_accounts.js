@@ -32,7 +32,13 @@ dom.installDom({
     if (!opts || !opts.method || opts.method === 'GET') GETS.push(String(url));
     let payload = {ok: true, message: '已删除 u1', online: true,
                    stats: {total: 2, healthy: 1}, accounts: [], models: []};
-    if (String(url).indexOf('/usage/by-account') >= 0) {
+    if (String(url).indexOf('/codearts/overview') >= 0) {
+      payload = {ok: true, stats: {total: 1, healthy: 1}, models: [], accounts: [
+        {uid: 'u-usage', nickname: '用量账号', disabled: false, cooling: false,
+         proxy_slot: '', note: '', tasks_enabled: true, token_remaining: '1h0m0s',
+         expires_at: '', active_concurrent: 0, max_concurrent: 5, checkin: null},
+      ]};
+    } else if (String(url).indexOf('/usage/by-account') >= 0) {
       payload = {accounts: [{account: 'u-usage', total_tokens: 4321, requests: 7, cached_tokens: 123}],
                  today: {'u-usage': {total_tokens: 88, requests: 2, cached_tokens: 5}}};
     }
@@ -157,6 +163,8 @@ assert.ok(evilHtml.includes("codeartsAccountAction('delete','xonmouseoveralert1'
     'CodeArts 刷新应拉 /codearts/overview');
   assert.ok(GETS.some(u => u.includes('/usage/by-account')),
     'CodeArts 刷新必须拉 /usage/by-account');
+  assert.ok(box.innerHTML.includes('data-sort="4321"'), '直达 CodeArts 视图应显示总用量 4321');
+  assert.ok(box.innerHTML.includes('data-sort="88"'), '直达 CodeArts 视图应显示今日用量 88');
 
   await api.codeartsAccountAction('delete', 'u1');
   const hit = POSTS.find(p => p.url.indexOf('/codearts/accounts/delete') >= 0);
