@@ -1,3 +1,9 @@
+## v2.8.6.4 · Playwright 与 Chromium 进入生产镜像
+
+- 生产基础镜像改为 Debian slim（Python 3.12），构建阶段安装 `playwright==1.62.0`、Chromium 151 及系统依赖；运行时不执行 pip。
+- 隔离容器验证：Playwright 导入、Chromium headless 启动、假站领取两测试均通过。真号领取仍受上游人机验证阻塞。
+- Go 网关构建在容器中预先 `go mod download` 并使用可达代理；全量 Python 403 passed、Go 四包测试通过。
+
 ## v2.8.6.3 · 三出口额度/签到加固与总览布局
 
 - 三出口按持久化积分快照把已知额度≤0的账号判为不可用，健康数、轮换与粘性选号不再命中；未知或过期快照不拦，回正恢复。

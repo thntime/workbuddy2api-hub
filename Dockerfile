@@ -20,15 +20,15 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -trimpath -ldflags="-s -w" -o /wb-gateway ./cmd/wb-gateway
 
 # WorkBuddy Multi-Account Reverse Proxy Gateway
-FROM python:3.11-alpine
+FROM python:3.12-slim
 
 # Set environment
 ENV PYTHONUNBUFFERED=1     HOST=0.0.0.0     PORT=8788     API_KEY=     TZ=Asia/Shanghai
 
 WORKDIR /app
 
-# Alpine timezone & certs
-RUN apk add --no-cache tzdata ca-certificates &&     cp /usr/share/zoneinfo/${TZ} /etc/localtime &&     echo "${TZ}" > /etc/timezone
+# Debian timezone & certs
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates &&     ln -snf /usr/share/zoneinfo/${TZ} /etc/localtime &&     echo "${TZ}" > /etc/timezone &&     rm -rf /var/lib/apt/lists/*
 
 # Copy application files. The gateway itself uses only the standard library;
 # PyYAML is installed below solely for the optional subscription bridge.
@@ -45,7 +45,10 @@ COPY tools/wb-tls-bridge/licenses/ /app/licenses/wb-tls-bridge/
 # The subscription bridge writes config.yaml for a mihomo instance that must
 # run on the host (or in another container). Persist its data and mount the
 # rendered config into that instance; see docs/SUBBRIDGE.md.
-RUN pip install --no-cache-dir PyYAML==6.0.3
+# Playwright + Chromium + system dependencies are installed at image build time.
+# Never pip-install a browser stack at runtime.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN pip install --no-cache-dir PyYAML==6.0.3 playwright==1.62.0 &&     python -m playwright install --with-deps chromium &&     rm -rf /var/lib/apt/lists/*
 
 # Create data directories
 RUN mkdir -p /app/accounts /app/usage /app/subbridge-data
