@@ -246,6 +246,7 @@ wb_webgateway/providers/local_engines.py
 wb_webgateway/providers/local_http.py
 wb_webgateway/providers/workbuddy.py
 
+web/automation-outlet-tabs.js
 web/go-policies.js
 web/ink.css
 web/ink.js

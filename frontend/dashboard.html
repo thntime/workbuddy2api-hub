@@ -13509,6 +13509,60 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div class="tw-page-desc">国际版每日签到、Buddy 加油站、成长任务与签到记录。</div>
     </div>
   </div>
+  <section id="automationOutletTabs" style="margin-bottom:18px">
+    <div class="tw-section-head">
+      <div class="tw-section-lead">
+        <h2 class="tw-section-title">自动化任务</h2>
+        <div class="tw-help-tight">按出口管理签到、随机窗口、低积分阈值与立即执行；运行记录使用统一下方记录。</div>
+      </div>
+    </div>
+    <div class="tw-inline-actions" role="tablist" aria-label="自动化任务出口" style="flex-wrap:wrap;gap:6px">
+      <button type="button" class="primary" data-automation-tab="workbuddy" role="tab" aria-selected="true" onclick="automationSwitchOutlet('workbuddy')">WorkBuddy</button>
+      <button type="button" class="sec" data-automation-tab="codearts" role="tab" aria-selected="false" onclick="automationSwitchOutlet('codearts')">CodeArts</button>
+      <button type="button" class="sec" data-automation-tab="raccoon" role="tab" aria-selected="false" onclick="automationSwitchOutlet('raccoon')">小浣熊</button>
+      <button type="button" class="sec" data-automation-tab="quwork" role="tab" aria-selected="false" onclick="automationSwitchOutlet('quwork')">QuWork</button>
+    </div>
+    <div data-automation-pane="workbuddy" style="margin-top:10px">
+      <div class="tw-help-tight">WorkBuddy 的每日签到与福利入口保留在下方的「每日任务」中。</div>
+    </div>
+    <div data-automation-pane="codearts" hidden style="margin-top:10px">
+      <div id="autoCodeartsSummary" class="tw-help-tight">状态加载中…</div>
+      <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px">
+        <label class="tw-check-row"><input id="autoCodeartsAutoCheckin" type="checkbox"> credits_auto_claim</label>
+        <button type="button" class="sec" onclick="automationSaveOutlet('codearts',this)">保存</button>
+        <button type="button" class="primary" onclick="automationRunOutlet('codearts',this)">立即执行</button>
+        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationRefreshOutlet('codearts')">刷新</button>
+        <span id="autoCodeartsHint" class="tw-inline-note"></span>
+      </div>
+    </div>
+    <div data-automation-pane="raccoon" hidden style="margin-top:10px">
+      <div id="autoRaccoonSummary" class="tw-help-tight">状态加载中…</div>
+      <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px">
+        <label class="tw-check-row"><input id="autoRaccoonAutoCheckin" type="checkbox"> credits_auto_claim</label>
+        <label class="tw-check-row">checkin_windows <input id="autoRaccoonWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoRaccoonWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
+        <label class="tw-check-row">low_credit_threshold <input id="autoRaccoonLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <button type="button" class="sec" onclick="automationSaveOutlet('raccoon',this)">保存</button>
+        <button type="button" class="primary" onclick="automationRunOutlet('raccoon',this)">立即执行</button>
+        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationRefreshOutlet('raccoon')">刷新</button>
+        <span id="autoRaccoonHint" class="tw-inline-note"></span>
+      </div>
+    </div>
+    <div data-automation-pane="quwork" hidden style="margin-top:10px">
+      <div id="autoQuworkSummary" class="tw-help-tight">状态加载中…</div>
+      <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px">
+        <label class="tw-check-row"><input id="autoQuworkAutoCheckin" type="checkbox"> credits_auto_claim</label>
+        <label class="tw-check-row">checkin_windows <input id="autoQuworkWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoQuworkWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
+        <label class="tw-check-row">low_credit_threshold <input id="autoQuworkLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <button type="button" class="sec" onclick="automationSaveOutlet('quwork',this)">保存</button>
+        <button type="button" class="primary" onclick="automationRunOutlet('quwork',this)">立即执行</button>
+        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationRefreshOutlet('quwork')">刷新</button>
+        <span id="autoQuworkHint" class="tw-inline-note"></span>
+      </div>
+    </div>
+  </section>
   <!-- 每日任务：国际版每日签到与国内版每日福利放在同一块，但每个动作仍有独立
        入口；一键执行每日任务只是把它们串起来，不改变单项语义。 -->
   <section id="sectionDailyTasks" style="margin-bottom:24px">
@@ -43133,6 +43187,15 @@ function quickMatches(items, query){
 
 <script id="quwork-panel-js">
 <!--wb-panel:quwork-accounts.js-->
+</script>
+<script>
+function automationSwitchOutlet(key){ return window.__automationSwitchOutletImpl ? window.__automationSwitchOutletImpl(key) : undefined; }
+function automationSaveOutlet(key, btn){ return window.__automationSaveOutletImpl ? window.__automationSaveOutletImpl(key, btn) : undefined; }
+function automationRunOutlet(key, btn){ return window.__automationRunOutletImpl ? window.__automationRunOutletImpl(key, btn) : undefined; }
+function automationRefreshOutlet(key){ return window.__automationRefreshOutletImpl ? window.__automationRefreshOutletImpl(key) : undefined; }
+</script>
+<script id="automation-outlet-tabs-js">
+<!--wb-panel:automation-outlet-tabs.js-->
 </script>
 
 </body>

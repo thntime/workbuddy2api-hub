@@ -1,3 +1,6 @@
+## v2.8.6.11 · 自动化任务增加四出口子页签
+
+- 任务与福利页新增 WorkBuddy / CodeArts / 小浣熊 / QuWork 子页签；CodeArts/小浣熊/QuWork 展示状态摘要，支持签到开关、随机窗口、低积分阈值保存、立即执行、刷新与打开运行记录。窗口和阈值复用 v2.8.6.10 的设置接口。旧设置入口暂保留。
 ## v2.8.6.10 · 签到窗口与低积分阈值可配置
 
 - `/settings` 回显并支持保存 `checkin_windows`（raccoon/quwork 开始与结束 HH:MM）和 `low_credit_threshold`（非负秒数阈值）；校验非法格式并立即生效。
