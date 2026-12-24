@@ -13529,6 +13529,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div id="autoCodeartsSummary" class="tw-help-tight">状态加载中…</div>
       <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px">
         <label class="tw-check-row"><input id="autoCodeartsAutoCheckin" type="checkbox"> credits_auto_claim</label>
+        <label class="tw-check-row">测试模型 <input id="autoCodeartsTestModel" type="text" placeholder="留空自动" class="tw-control tw-control-compact" style="width:150px"></label>
         <button type="button" class="sec" onclick="automationSelectAllOutlet('codearts')">全选</button>
         <button type="button" class="sec" onclick="automationPauseOutlet('codearts')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('codearts',this)">保存</button>
@@ -13544,6 +13545,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row"><input id="autoRaccoonAutoCheckin" type="checkbox"> credits_auto_claim</label>
         <label class="tw-check-row">checkin_windows <input id="autoRaccoonWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoRaccoonWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
         <label class="tw-check-row">low_credit_threshold <input id="autoRaccoonLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <label class="tw-check-row">测试模型 <input id="autoRaccoonTestModel" type="text" placeholder="留空自动" class="tw-control tw-control-compact" style="width:150px"></label>
         <button type="button" class="sec" onclick="automationSelectAllOutlet('raccoon')">全选</button>
         <button type="button" class="sec" onclick="automationPauseOutlet('raccoon')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('raccoon',this)">保存</button>
@@ -13559,6 +13561,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row"><input id="autoQuworkAutoCheckin" type="checkbox"> credits_auto_claim</label>
         <label class="tw-check-row">checkin_windows <input id="autoQuworkWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoQuworkWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
         <label class="tw-check-row">low_credit_threshold <input id="autoQuworkLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <label class="tw-check-row">测试模型 <input id="autoQuworkTestModel" type="text" placeholder="留空自动" class="tw-control tw-control-compact" style="width:150px"></label>
         <button type="button" class="sec" onclick="automationSelectAllOutlet('quwork')">全选</button>
         <button type="button" class="sec" onclick="automationPauseOutlet('quwork')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('quwork',this)">保存</button>
@@ -18073,6 +18076,10 @@ async function codeartsAccountAction(action, uid, extra, btn){
     if(!(await (typeof wbConfirm === 'function' ? wbConfirm("删除 CodeArts 账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。") : confirm("删除 CodeArts 账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")))) return;
   }
   const payload = {uid: uid};
+  if(action === "test"){
+    const tm = document.getElementById("autoCodeartsTestModel");
+    if(tm && String(tm.value || "").trim()) payload.model = String(tm.value).trim();
+  }
   if(action === "tasks") payload.enabled = !!extra;
   if(action === "note") payload.note = String(extra == null ? "" : extra);
   const isTextBtn = !!(btn && btn.classList && !btn.classList.contains("a2-more-btn") && !btn.classList.contains("a2-switch-btn"));
@@ -19196,6 +19203,10 @@ async function raccoonAccountAction(action, uid, extra, btn){
     if(!(await (typeof wbConfirm === 'function' ? wbConfirm("删除小浣熊账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。") : confirm("删除小浣熊账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")))) return;
   }
   const payload = {uid: uid};
+  if(action === "test"){
+    const tm = document.getElementById("autoRaccoonTestModel");
+    if(tm && String(tm.value || "").trim()) payload.model = String(tm.value).trim();
+  }
   if(action === "tasks") payload.enabled = !!extra;
   if(action === "note") payload.note = String(extra == null ? "" : extra);
   if(action === "group") payload.group = String(extra == null ? "" : extra);

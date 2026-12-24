@@ -694,7 +694,10 @@
       for(var i = 0; i < scope.uids.length; i++){
         var uid = scope.uids[i];
         try{
-          var r = await postJSON("/quwork/accounts/test", {uid: uid});
+          var qwTestModel = document.getElementById("autoQuworkTestModel");
+          var qwTestPayload = {uid: uid};
+          if(qwTestModel && String(qwTestModel.value || "").trim()) qwTestPayload.model = String(qwTestModel.value).trim();
+          var r = await postJSON("/quwork/accounts/test", qwTestPayload);
           results.push({uid: uid, ok: !!(r && r.ok), status: (r && r.ok) ? "ok" : "error", message: (r && r.message) || (r && r.ok ? "连接正常" : "测试失败")});
         }catch(e){
           results.push({uid: uid, ok: false, status: "error", message: qwErr(e)});
@@ -829,7 +832,10 @@
         r = await postJSON("/quwork/accounts/delete", {uid: uid});
         qwReport("删除账号", [{uid: uid, ok: !(r && r.ok === false), status: (r && r.ok === false) ? "error" : "ok", message: "已删除"}], {kind: "generic"});
       } else if(act === "test"){
-        r = await postJSON("/quwork/accounts/test", {uid: uid});
+        var qwTestModel = document.getElementById("autoQuworkTestModel");
+        var qwTestPayload = {uid: uid};
+        if(qwTestModel && String(qwTestModel.value || "").trim()) qwTestPayload.model = String(qwTestModel.value).trim();
+        r = await postJSON("/quwork/accounts/test", qwTestPayload);
         qwReport("账号测试", [{uid: uid, ok: !!(r && r.ok), status: (r && r.ok) ? "ok" : "error", message: (r && r.message) || (r && r.ok ? "连接正常" : "测试失败")}], {kind: "test"});
       } else if(act === "probe" || act === "checkin"){
         r = await postJSON("/quwork/accounts/" + act, {uid: uid});
