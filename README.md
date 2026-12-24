@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.6.1-2496ED?style=flat-square" alt="Version 2.8.6.1"></a>
+<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.6.2-2496ED?style=flat-square" alt="Version 2.8.6.2"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -211,6 +211,9 @@ python -X utf8 tests/run_all.py
 ---
 
 ### Unreleased
+
+- 修复 CodeArts 重新 OAuth 登录或刷新 token 成功后 `needs_relogin` 未写入 state.json，导致面板显示“正常”但 Go 网关仍返回 503 的问题；重新登录后内存与持久化失效标记一起清除，账号立即恢复选号。CodeArts 账号表新增「总用量」「今日用量」两列。
+- Fix the CodeArts 503 after OAuth re-login: a successful login or token refresh now persists `needs_relogin=false` to state.json, so the Go gateway admits the account again. The CodeArts account table now shows total and today's usage.
 
 - Go 内核下，CodeArts 账号的用量明细现在显示「平均速度」和「消耗积分」：平均速度按首个响应帧计时，消耗积分按账号累计 `package_credit_used` 的请求前后差值结算。仅对新增请求生效，历史行不回填。
 - With the Go engine, CodeArts usage rows now show average speed and consumed credits: speed is measured from the first response frame, and credits settle from the per-account cumulative `package_credit_used` delta around each request. Applies to new requests only; historical rows are unchanged.

@@ -1,3 +1,9 @@
+## v2.8.6.2 · CodeArts 重登状态修复与账号用量列
+
+- **修复 CodeArts 重新登录后仍 503**：OAuth 重登复用已有账号时 `CodeArtsPool.add()` 未清 `needs_relogin`/`auth_err_count`，`update_auth()` 刷新成功也未 `save_state()`；Go 网关只读 state.json，导致面板显示正常但请求报 `503 admission denied`。现在重登和刷新都会同步清除并持久化认证失效标记，同时保留 `manual_disabled`。
+- **CodeArts 账号表新增「总用量」「今日用量」两列**：复用 `/usage/by-account` 的 `total_tokens`/`requests`/`cached_tokens` 与 `today` 数据，支持排序、显示列和直达 CodeArts 视图加载；无用量显示「—」。
+- 回归：`_test_codearts_auth_recovery.py` 增加重登/刷新落盘断言，`_test_codearts_accounts.js` 增加两列渲染与 `/usage/by-account` 刷新断言；全量 402 passed / 0 failed / 0 skipped，Go 四包测试通过。
+
 ## v2.8.6.1 · 移除 Phanthy 出口
 
 - 因 PhanthyCode 账号封号，彻底移除 Phanthy 第六出口：Python / Go 内核、设置项、模型目录、API Key 绑定、面板入口、账号管理、签到与积分同步、测试、文档和打包清单全部删除；出口列表恢复为 `intl` / `cn` / `codearts` / `raccoon` / `quwork`。

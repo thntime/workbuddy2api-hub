@@ -23,13 +23,19 @@ assert.ok(script.includes("codeartsAccountAction(\\'delete\\'"),
 assert.ok(/confirm\("删除 CodeArts 账号/.test(script), '删除应有二次确认');
 
 let POSTS = [];
+let GETS = [];
 dom.installDom({
   confirm: () => true,
   fetch: (url, opts) => {
     const body = opts && opts.body ? JSON.parse(String(opts.body)) : {};
     if (opts && opts.method === 'POST') POSTS.push({url: String(url), body});
-    const payload = {ok: true, message: '已删除 u1', online: true,
-                     stats: {total: 2, healthy: 1}, accounts: [], models: []};
+    if (!opts || !opts.method || opts.method === 'GET') GETS.push(String(url));
+    let payload = {ok: true, message: '已删除 u1', online: true,
+                   stats: {total: 2, healthy: 1}, accounts: [], models: []};
+    if (String(url).indexOf('/usage/by-account') >= 0) {
+      payload = {accounts: [{account: 'u-usage', total_tokens: 4321, requests: 7, cached_tokens: 123}],
+                 today: {'u-usage': {total_tokens: 88, requests: 2, cached_tokens: 5}}};
+    }
     return Promise.resolve({
       status: 200, ok: true,
       json: () => Promise.resolve(payload),
@@ -49,6 +55,8 @@ try {
             codeartsCheckinAll: codeartsCheckinAll,
             codeartsSetProxy: codeartsSetProxy,
             refreshCodeartsCredits: refreshCodeartsCredits,
+            loadCodeartsOverview: loadCodeartsOverview,
+            setUsage: function(all, today){ USAGE_BY_ACCOUNT = all; USAGE_TODAY_BY_ACCOUNT = today; },
             setSlots: function(v){ PROXY_SLOTS = v; }};
   `)();
 } catch (e) {
@@ -96,6 +104,37 @@ assert.ok(box.innerHTML.includes('codeartsSetProxy'), '应显示出口选择器'
 assert.ok(box.innerHTML.includes('slot-1'), '出口选择器应包含已绑定槽位');
 assert.ok(box.innerHTML.includes('美国 住宅'), '出口选择器应显示槽位名称');
 
+// 总用量 / 今日用量两列：数据来自 /usage/by-account，按账号 UID 取值。
+assert.ok(box.innerHTML.includes('data-label="总用量"'), 'CodeArts 账号表缺少总用量列');
+assert.ok(box.innerHTML.includes('data-label="今日用量"'), 'CodeArts 账号表缺少今日用量列');
+api.setUsage(
+  {u1: {account: 'u1', requests: 3, total_tokens: 12345, cached_tokens: 1000}},
+  {u1: {requests: 1, total_tokens: 678, cached_tokens: 2}},
+);
+api.renderCodeartsAccounts({
+  stats: {total: 2, healthy: 1},
+  accounts: [
+    {uid: 'u1', nickname: '账号一', disabled: false, cooling: false,
+     proxy_slot: 'slot-1', note: '备注一', tasks_enabled: true,
+     token_remaining: '1h0m0s', expires_at: '', active_concurrent: 0,
+     max_concurrent: 5, checkin: null},
+    {uid: 'u2', nickname: '账号二', disabled: true, cooling: false,
+     reason: 'manual', token_remaining: '2h0m0s', expires_at: '',
+     active_concurrent: 0, max_concurrent: 5, checkin: null},
+  ],
+});
+const usageRows = box.innerHTML.split('<tr');
+const usageRow1 = usageRows.find(r => r.includes('账号一')) || '';
+const usageRow2 = usageRows.find(r => r.includes('账号二')) || '';
+assert.ok(usageRow1.includes('data-sort="12345"'), '账号一应显示总用量 12345');
+assert.ok(usageRow1.includes('data-sort="678"'), '账号一应显示今日用量 678');
+assert.ok(usageRow1.includes('data-tip="总请求 3 次 · 总 Token 12,345 · 总缓存 1,000"'),
+  '总用量悬浮应带请求数/Token/缓存');
+assert.ok(usageRow1.includes('data-tip="今日请求 1 次 · 今日 Token 678 · 今日缓存 2"'),
+  '今日用量悬浮应带请求数/Token/缓存');
+assert.ok(usageRow2.includes('acct-usage-empty'), '无用量账号应显示 —');
+assert.ok(!usageRow2.includes('data-sort="12345"'), '用量不能串到别的账号');
+
 // UID 来自服务端/上游，不能直接拼进 inline onclick 的 JS 字符串。HTML 转义
 // 不处理单引号，所以这里必须用只允许安全字符的 id 形态。
 api.renderCodeartsAccounts({
@@ -112,6 +151,13 @@ assert.ok(evilHtml.includes("codeartsAccountAction('delete','xonmouseoveralert1'
   'UID 应按安全字符集收敛后再拼进处理器');
 
 (async () => {
+  GETS = [];
+  await api.loadCodeartsOverview(true);
+  assert.ok(GETS.some(u => u.includes('/codearts/overview')),
+    'CodeArts 刷新应拉 /codearts/overview');
+  assert.ok(GETS.some(u => u.includes('/usage/by-account')),
+    'CodeArts 刷新必须拉 /usage/by-account');
+
   await api.codeartsAccountAction('delete', 'u1');
   const hit = POSTS.find(p => p.url.indexOf('/codearts/accounts/delete') >= 0);
   assert.ok(hit, '删除应 POST /codearts/accounts/delete');

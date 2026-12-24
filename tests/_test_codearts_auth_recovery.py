@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -183,10 +184,13 @@ try:
     acct.needs_relogin = True
     acct.last_error = "refresh_token 已失效"
     acct.auth_err_count = 3
+    pool.save_state()
     acct.update_auth(fresh_payload(acct.uid))
     check("状态已清除", acct.needs_relogin is False)
     check("计数已清零", acct.auth_err_count == 0)
     check("重新可用", acct.healthy() is True)
+    check("状态清理已落盘", durable_state(acct.uid).get("needs_relogin") is False)
+    check("计数清理已落盘", durable_state(acct.uid).get("auth_err_count") == 0)
 
     print("== 面板手动停用仍然优先 ==")
     pool.disable(acct.uid, "手动停用")
@@ -194,6 +198,27 @@ try:
     check("刷新不会解除手动停用", acct.disabled is True)
     check("手动停用标记保留", acct.manual_disabled is True)
     check("不参与选号", acct.healthy() is False)
+    check("刷新不解除手动停用的磁盘状态",
+          durable_state(acct.uid).get("disabled") is True)
+
+    print("== 同 UID 重新登录：内存与 state.json 的待重登都要清 ==")
+    pool, acct = seed_account(token="OLD-TOKEN")
+    acct.needs_relogin = True
+    acct.auth_err_count = 3
+    acct.last_error = "refresh_token 已失效"
+    pool.save_state()
+    check("前置：磁盘已是待重登",
+          durable_state(acct.uid).get("needs_relogin") is True)
+    session = types.SimpleNamespace(verifier="v-relogin", dpop_jwk={"kty": "OKP"})
+    C._save_login(cfg, session, fresh_payload(acct.uid, token="RELOGIN-TOKEN"))
+    acct = pool.get(acct.uid)
+    check("重登后内存清除待重登", acct.needs_relogin is False)
+    check("重登后磁盘清除待重登",
+          durable_state(acct.uid).get("needs_relogin") is False)
+    check("重登后内存清零认证错误计数", acct.auth_err_count == 0)
+    check("重登后磁盘清零认证错误计数",
+          durable_state(acct.uid).get("auth_err_count") == 0)
+    check("重登后能重新参与选号", acct.healthy() is True)
 
     print("== /health 计数 ==")
     pool.enable(acct.uid)

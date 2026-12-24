@@ -11856,6 +11856,8 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts table.codearts-table col.cc-credits{width:96px}
   #codeartsAccounts table.codearts-table col.cc-conc{width:44px}
   #codeartsAccounts table.codearts-table col.cc-checkin{width:56px}
+  #codeartsAccounts table.codearts-table col.cc-usage{width:84px}
+  #codeartsAccounts table.codearts-table col.cc-today{width:84px}
   #codeartsAccounts table.codearts-table col.cc-actions{width:236px}
   #codeartsAccounts .acct-check{padding-left:2px!important;padding-right:2px!important}
   #codeartsAccounts .acct-check input[type=checkbox]{width:16px;height:16px;vertical-align:middle;cursor:pointer}
@@ -11931,6 +11933,8 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts table.codearts-table col.cc-credits{width:116px}
   #codeartsAccounts table.codearts-table col.cc-conc{width:52px}
   #codeartsAccounts table.codearts-table col.cc-checkin{width:76px}
+  #codeartsAccounts table.codearts-table col.cc-usage{width:84px}
+  #codeartsAccounts table.codearts-table col.cc-today{width:84px}
   #codeartsAccounts table.codearts-table col.cc-actions{width:244px}
   #codeartsAccounts table.codearts-table td.cc-account{padding-left:10px!important;text-align:left}
   #codeartsAccounts .cc-name{color:var(--accent);font-size:13px;font-weight:600}
@@ -11988,7 +11992,9 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts.cc-hide-5 :is(col,th,td:not([colspan])):nth-child(5),
   #codeartsAccounts.cc-hide-6 :is(col,th,td:not([colspan])):nth-child(6),
   #codeartsAccounts.cc-hide-7 :is(col,th,td:not([colspan])):nth-child(7),
-  #codeartsAccounts.cc-hide-8 :is(col,th,td:not([colspan])):nth-child(8){display:none!important}
+  #codeartsAccounts.cc-hide-8 :is(col,th,td:not([colspan])):nth-child(8),
+  #codeartsAccounts.cc-hide-9 :is(col,th,td:not([colspan])):nth-child(9),
+  #codeartsAccounts.cc-hide-10 :is(col,th,td:not([colspan])):nth-child(10){display:none!important}
   html[data-ui="next"] #raccoonAccountsBody #chooseRaccoonCols,
   html[data-ui="next"] #codeartsAccountsSection #chooseCodeartsCols{display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.2}
   html[data-ui="next"] #raccoonAccountsBody #chooseRaccoonCols.is-custom,
@@ -17505,8 +17511,20 @@ window.REALM_OPTIONS = ["intl", "cn"];
 async function loadCodeartsOverview(force){
   const box = document.getElementById("codeartsAccounts");
   try{
-    const r = await getJSON("/codearts/overview");
+    const [r, byAcct] = await Promise.all([
+      getJSON("/codearts/overview"),
+      getJSON("/usage/by-account", POLL_READ).catch(function(){ return null; }),
+    ]);
     window.CODEARTS_OVERVIEW = r;
+    if(byAcct && Array.isArray(byAcct.accounts) && typeof USAGE_BY_ACCOUNT === "object"){
+      USAGE_BY_ACCOUNT = {};
+      byAcct.accounts.forEach(function(item){
+        if(item && item.account) USAGE_BY_ACCOUNT[item.account] = item;
+      });
+      if(typeof USAGE_TODAY_BY_ACCOUNT === "object"){
+        USAGE_TODAY_BY_ACCOUNT = (byAcct.today && typeof byAcct.today === "object") ? byAcct.today : {};
+      }
+    }
     await loadProxySlots();
     renderCodeartsCards(r);
     renderCodeartsAccounts(r);
@@ -17723,11 +17741,13 @@ function renderCodeartsAccounts(r){
   const allChecked = nSel > 0 && nSel === accounts.length;
   let html = '<div class="table-wrap"><table id="codeartsAccountsTable" class="codearts-table"><colgroup>'
     + '<col class="cc-check"><col class="cc-account"><col class="cc-status"><col class="cc-token"><col class="cc-egress">'
-    + '<col class="cc-credits"><col class="cc-conc"><col class="cc-checkin"><col class="cc-actions">'
+    + '<col class="cc-credits"><col class="cc-conc"><col class="cc-checkin"><col class="cc-usage"><col class="cc-today"><col class="cc-actions">'
     + '</colgroup>'
     + '<thead><tr>'
     + '<th class="acct-check" style="text-align:center"><input type="checkbox" id="codeartsSelAll" onchange="toggleCodeartsSelAll(this)"' + (allChecked ? ' checked' : '') + '></th>'
-    + '<th>账号</th><th>状态</th><th>Token</th><th>出口</th><th>积分</th><th>并发</th><th>签到</th><th>操作</th>'
+    + '<th>账号</th><th>状态</th><th>Token</th><th>出口</th><th>积分</th><th>并发</th><th>签到</th>'
+    + '<th style="text-align:center" title="历史累计 Token · 请求数 · 缓存">总用量</th>'
+    + '<th style="text-align:center" title="今日（本地 0 点起）Token · 请求数 · 缓存">今日用量</th><th>操作</th>'
     + '</tr></thead><tbody>';
   accounts.forEach(function(a){
     const uid = escapeHtml(a.uid || "");
@@ -17769,6 +17789,25 @@ function renderCodeartsAccounts(r){
     } else if(a.checkin && a.checkin.message){
       checkin = '<span style="font-size:10px;color:var(--dim);white-space:normal;word-break:break-all" title="' + escapeHtml(a.checkin.message) + '">' + escapeHtml(a.checkin.message) + '</span>';
     }
+    const usage = (typeof USAGE_BY_ACCOUNT === "object" && USAGE_BY_ACCOUNT && USAGE_BY_ACCOUNT[a.uid])
+      || {requests: 0, total_tokens: 0, cached_tokens: 0};
+    const todayUsage = (typeof USAGE_TODAY_BY_ACCOUNT === "object" && USAGE_TODAY_BY_ACCOUNT && USAGE_TODAY_BY_ACCOUNT[a.uid])
+      || {requests: 0, total_tokens: 0, cached_tokens: 0};
+    const usageCell = function(u, isToday){
+      const has = Number(u.total_tokens || 0) > 0 || Number(u.requests || 0) > 0;
+      if(!has) return '<span class="acct-usage-empty">—</span>';
+      return '<div class="acct-usage-stack">'
+        + '<div class="acct-usage-main"><b>' + fmtCompact(u.total_tokens || 0) + '</b><span class="acct-usage-unit">tok</span></div>'
+        + '<div class="acct-usage-sub">' + fmtCompact(u.requests || 0) + ' 次</div>'
+        + '</div>';
+    };
+    const usageTip = function(u, isToday){
+      const has = Number(u.total_tokens || 0) > 0 || Number(u.requests || 0) > 0;
+      if(!has) return isToday ? '今日暂无用量' : '暂无历史用量';
+      const pre = isToday ? '今日' : '总';
+      return pre + '请求 ' + fmt(u.requests || 0) + ' 次 · ' + pre + ' Token '
+        + fmt(u.total_tokens || 0) + ' · ' + pre + '缓存 ' + fmt(u.cached_tokens || 0);
+    };
     const row1 = [];
     if(a.disabled){
       row1.push('<button class="sec mini" onclick="codeartsAccountAction(\'enable\',\'' + uidSafe + '\')">启用</button>');
@@ -17806,6 +17845,10 @@ function renderCodeartsAccounts(r){
       + '<td style="text-align:center">' + credits + '</td>'
       + '<td style="text-align:center;white-space:nowrap">' + conc + '</td>'
       + '<td class="cc-checkin" style="text-align:center">' + checkin + '</td>'
+      + '<td style="text-align:center" data-label="总用量" data-sort="' + Number(usage.total_tokens || 0) + '"'
+      + ' data-tip="' + usageTip(usage, false) + '">' + usageCell(usage, false) + '</td>'
+      + '<td style="text-align:center" data-label="今日用量" data-sort="' + Number(todayUsage.total_tokens || 0) + '"'
+      + ' data-tip="' + usageTip(todayUsage, true) + '">' + usageCell(todayUsage, true) + '</td>'
       + '<td class="cc-actions">' + actionsHtml + '</td></tr>';
   });
   html += '</tbody></table></div>';
@@ -21924,7 +21967,7 @@ const SORT_COL_KINDS = {
   accounts:         [null, 'text', 'text', 'text', 'num', 'text', 'num', 'text', 'text', null, null, 'num', 'num', 'num', 'num', 'num', null],
   raccoonAccountsTable: [null, 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   quworkAccountsTable: [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
-  codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', null],
+  codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', 'num', 'num', null],
   // 名称 / 代理地址是 <input>（textContent 恒为空串，按它排等于没排）、启用是复选框、
   // 操作是按钮列——登记成 null，别让表头挂上一个点了没反应的箭头。
   slotList:         [null, null, 'text', null, 'num', null],
@@ -41958,6 +42001,8 @@ function groupLogAlerts(entries){
     <label><input type="checkbox" value="6" checked><span>积分</span></label>
     <label><input type="checkbox" value="7" checked><span>并发</span></label>
     <label><input type="checkbox" value="8" checked><span>签到</span></label>
+    <label><input type="checkbox" value="9" checked><span>总用量</span></label>
+    <label><input type="checkbox" value="10" checked><span>今日用量</span></label>
   </div>
   <div class="pulse-head"><button type="button" id="codeartsEssentialCols">常用列</button><button type="button" class="sec" id="codeartsAllCols">全部列</button><button type="button" class="sec" id="resetCodeartsColWidths">重置列宽</button></div>
 </dialog>
@@ -42315,10 +42360,10 @@ function quickMatches(items, query){
   setupColumnChooser({
     boxId: 'codeartsAccounts', dialogId: 'codeartsColumnDialog', btnId: 'chooseCodeartsCols',
     choicesId: 'codeartsColumnChoices', prefix: 'cc-hide-', storageKey: 'wb.codearts.hiddenColumns',
-    columns: [3,4,5,6,7,8], essentialId: 'codeartsEssentialCols', allId: 'codeartsAllCols',
+    columns: [3,4,5,6,7,8,9,10], essentialId: 'codeartsEssentialCols', allId: 'codeartsAllCols',
     essentialHidden: ['4','7','8'],
     widthVar: '--cc-table-width', baseWidth: (document.documentElement.getAttribute('data-ui') === 'next' ? 370 : 466),
-    colWidths: {3:84, 4:110, 5:136, 6:116, 7:52, 8:76},
+    colWidths: {3:84, 4:110, 5:136, 6:116, 7:52, 8:76, 9:84, 10:84},
   });
   setupColumnChooser({
     boxId: 'quworkAccounts', dialogId: 'quworkColumnDialog', btnId: 'chooseQuworkCols',

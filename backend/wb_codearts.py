@@ -672,12 +672,15 @@ class CodeArtsAccount(object):
         })
         self.auth = save_auth(self.pool.accounts_dir, self.auth)
         # 换到新凭证即证明认证链路可用：认证类标记一律清除（与手动停用无关）。
+        # Go 网关只读 state.json 做准入，所以清完必须立刻落盘；否则面板
+        # 显示正常、真实请求仍 503。
         self.needs_relogin = False
         self.auth_err_count = 0
         if not self.manual_disabled:
             self.disabled = False
             self.disabled_reason = ""
             self.last_error = ""
+        self.pool.save_state()
 
     # ---- 状态快照 ----
     def view(self):
@@ -975,6 +978,12 @@ class CodeArtsPool(object):
                         existing.last_error = ""
                         existing.err_count = 0
                         existing.cool_until = 0
+                    # 同 UID 的 OAuth 重登成功会用新凭据替换旧凭据；
+                    # 要连持久化的失效标记一起清，否则 Go 网关仍把它
+                    # 当作 needs_relogin 账号拒绝。手动停用仍由上面的
+                    # manual_disabled 分支保留。
+                    existing.needs_relogin = False
+                    existing.auth_err_count = 0
                     existing.models_fetched_at = 0
                     self.accounts[index] = existing
                     self.save_state()

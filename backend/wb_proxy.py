@@ -475,7 +475,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.6.1"
+    server_version = "wb-proxy/2.8.6.2"
 
 
 def agents_module():
@@ -542,7 +542,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.6.1",
+        "version": "2.8.6.2",
         # 运行信息里的两行：项目名与更新源。两者原先只存在于前端读取端，
         # 后端从不返回，页面只能画成 "-"。
         "project": "WorkBuddy2API-Hub",
