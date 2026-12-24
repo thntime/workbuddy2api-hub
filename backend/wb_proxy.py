@@ -375,7 +375,8 @@ from wb_classic_limits import (
     _dump_response_request_id, _dump_outbound_body, _dump_filename_part, _dump_write_bytes,
     _dump_write_json, maybe_dump_11_128, model_scoped_errors_penalize_account, looks_like_local_network,
     LocalNetworkError, exc_detail, credential_scope_phrase, rate_limit_code, rate_limit_is_soft_shape,
-    rate_limit_is_cap, rate_limit_is_credit_exhausted, rate_limit_is_account_level, _env_number,
+    rate_limit_is_cap, rate_limit_is_credit_exhausted, rate_limit_is_trial_not_activated,
+    rate_limit_is_account_level, _env_number,
     reset_restriction_state, restriction_hold_remaining, all_restriction_holds, clamp_restriction_holds,
     note_account_restriction, restriction_hold_message, _persist_restriction, restriction_is_account_level,
     _unescape_body, parse_rate_limit_reset, rate_limit_reset_at, _usable_reset_epoch, _iso_utc,
@@ -475,7 +476,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.5.8"
+    server_version = "wb-proxy/2.8.6.0"
 
 
 def agents_module():
@@ -542,7 +543,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.5.8",
+        "version": "2.8.6.0",
         # 运行信息里的两行：项目名与更新源。两者原先只存在于前端读取端，
         # 后端从不返回，页面只能画成 "-"。
         "project": "WorkBuddy2API-Hub",
