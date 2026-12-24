@@ -55,6 +55,8 @@ DEFAULTS = {
     "err_threshold": 3,
     "credits_auto_claim": True,
     "credits_auto_refresh": True,
+    "refresh_skew_seconds": 3600.0,
+    "hourly_limit": 0,
 }
 
 
@@ -162,6 +164,10 @@ def _normalize_config(raw, accounts_dir):
             raw.get("err_threshold"), DEFAULTS["err_threshold"], 1, 100),
         "credits_auto_claim": raw.get("credits_auto_claim", True) is not False,
         "credits_auto_refresh": raw.get("credits_auto_refresh", True) is not False,
+        "refresh_skew_seconds": _positive_float(
+            raw.get("refresh_skew_seconds"), DEFAULTS["refresh_skew_seconds"], 60.0, 172800.0),
+        "hourly_limit": _positive_int(
+            raw.get("hourly_limit"), 0, 0, 50),
         "accounts_dir": accounts_dir,
     }
 
@@ -411,6 +417,7 @@ class QuWorkAccount(object):
         self.tasks_enabled = True
         self.checkin = None
         self.next_checkin_at = 0.0
+        self.recent_requests = []
         self._lock = threading.RLock()
         self._refresh_lock = threading.RLock()
 
@@ -573,8 +580,15 @@ class QuWorkAccount(object):
             self.model_unusable.pop(str(model).strip().lower(), None)
 
     def record_request(self, now=None):
-        # 兼容通用出口的调用；本模块只保留 last_used。
-        self.last_used = time.time() if now is None else float(now)
+        now = time.time() if now is None else float(now)
+        self.last_used = now
+        self.recent_requests = [ts for ts in self.recent_requests if now - ts < 3600.0]
+        self.recent_requests.append(now)
+
+    def hourly_request_count(self, now=None):
+        now = time.time() if now is None else float(now)
+        self.recent_requests = [ts for ts in self.recent_requests if now - ts < 3600.0]
+        return len(self.recent_requests)
 
     def view(self):
         now = time.time()
@@ -993,7 +1007,9 @@ class QuWorkPool(object):
             cand = self.get(sticky_uid)
             if (cand and cand.healthy(now) and cand.has_model(model)
                     and cand.model_usable(model, now)
-                    and cand.active_concurrent < cand.max_concurrent):
+                    and cand.active_concurrent < cand.max_concurrent
+                    and (int(self.config.get("hourly_limit", 0) or 0) <= 0
+                         or cand.hourly_request_count(now) < int(self.config.get("hourly_limit", 0) or 0))):
                 sticky = cand
         if sticky is not None:
             return sticky
@@ -1005,6 +1021,8 @@ class QuWorkPool(object):
             and not a.reserve_hit()
             and a.active_concurrent < a.max_concurrent
             and a.model_usable(model, now)
+            and (int(self.config.get("hourly_limit", 0) or 0) <= 0
+                 or a.hourly_request_count(now) < int(self.config.get("hourly_limit", 0) or 0))
         ]
         capable = [a for a in candidates if a.has_model(model)]
         pool = capable or candidates
@@ -1032,6 +1050,7 @@ class QuWorkPool(object):
                 return False
             acct.active_concurrent += 1
             acct.last_used = time.time()
+            acct.record_request()
             return True
 
     def release(self, acct):
@@ -1228,7 +1247,8 @@ def ensure_access_token(acct, config=None, force=False):
         token = acct.access_token()
         if not token:
             raise QuWorkAuthError("QuWork 账号没有 access_token，请重新从网页登录态导入")
-        if not force and not acct.expiring_soon():
+        skew = float(cfg.get("refresh_skew_seconds", REFRESH_WINDOW_SECONDS))
+        if not force and not acct.expiring_soon(skew):
             return token
         try:
             new_token, expires_at, data = refresh_access_token(

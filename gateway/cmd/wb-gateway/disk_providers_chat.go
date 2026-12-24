@@ -59,6 +59,10 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 1 || c.maxConcurrent > 50 {
 			return c, errDiskPolicy
 		}
+		c.hourlyLimit = 0
+		if !cfg.read("hourly_limit", &c.hourlyLimit) || c.hourlyLimit < 0 || c.hourlyLimit > 50 {
+			return c, errDiskPolicy
+		}
 		base := os.Getenv("WB_QUWORK_LLM_BASE")
 		if base == "" {
 			base = "https://llm.quwork.cn"

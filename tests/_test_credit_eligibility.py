@@ -241,6 +241,19 @@ class CheckinScheduleTests(unittest.TestCase):
             self.assertEqual(S.set_low_credit_threshold(d, "quwork", 12.5), 12.5)
             self.assertEqual(S.low_credit_threshold(d, "quwork"), 12.5)
 
+    def test_quwork_refresh_skew_and_hourly_limit_roundtrip(self):
+        cfg = Q.save_config(self.dir, {"enabled": True, "hourly_limit": 1,
+                                       "refresh_skew_seconds": 120})
+        self.assertEqual(cfg["hourly_limit"], 1)
+        self.assertEqual(cfg["refresh_skew_seconds"], 120.0)
+        pool = Q.QuWorkPool(self.dir, cfg)
+        acct = pool.add({"uid": "q-limit", "access_token": "tok", "llm_token": "sk-1",
+                         "credit": 10.0, "credit_at": time.time()})
+        self.assertEqual(pool.pick(model="deepseek-flash").uid, "q-limit")
+        self.assertTrue(pool.acquire(acct))
+        pool.release(acct)
+        self.assertIsNone(pool.pick(model="deepseek-flash"))
+
     def test_codearts_test_account_does_real_model_request(self):
         pool = C.pool_for(self.dir, trigger_auto=False)
         acct = pool.add({"user_id": "c-probe", "cloud_dragon_token": "tok"})

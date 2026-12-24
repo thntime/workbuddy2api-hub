@@ -151,6 +151,7 @@ class Scheduler:
         # 22:00 一次，对华为 token 来说太稀；这里只刷新快过期的账号。
         self._last_codearts_keepalive = 0.0
         self._last_raccoon_keepalive = 0.0
+        self._last_quwork_credit_refresh = 0.0
         self.checkin_jitter_minutes = 0
         self._hour_jitter_map = {}
         # 启动后第一次巡检要补跑当天还没活跃的国际版账号：进程在时段内停过
@@ -286,6 +287,16 @@ class Scheduler:
                 except Exception as exc:
                     self.log(f"小浣熊定时保活异常: {exc}")
             if self.enabled:
+                if time.time() - getattr(self, "_last_quwork_credit_refresh", 0.0) >= 600:
+                    self._last_quwork_credit_refresh = time.time()
+                    try:
+                        import wb_quwork
+                        qdir = getattr(self.pool, "dir", "") or ""
+                        qcfg = wb_quwork.load_config(qdir) if qdir else {}
+                        if qcfg.get("enabled") and qcfg.get("credits_auto_refresh", True):
+                            wb_quwork.refresh_credits(qcfg)
+                    except Exception as exc:
+                        self.log(f"QuWork 定时刷新积分异常: {exc}")
                 try:
                     self._run_quwork_due()
                 except Exception as exc:
@@ -1027,7 +1038,7 @@ class Scheduler:
                 if not nxt:
                     nxt = (cs.tomorrow_slot(acct.uid, now, window)
                            if acct.checked_in_today(now)
-                           else cs.next_slot_after(acct.uid, now, window))
+                           else cs.initial_slot(acct.uid, now, window))
                 elif cs.is_midnight(nxt):
                     nxt = cs.slot_today(acct.uid, now, window)
                 acct.next_checkin_at = nxt

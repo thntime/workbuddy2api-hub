@@ -340,7 +340,7 @@ def run_due_checkins(accounts_dir):
             acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
             continue
         if not nxt:
-            nxt = cs.next_slot_after(acct.uid, now, window)
+            nxt = cs.initial_slot(acct.uid, now, window)
         elif cs.is_midnight(nxt):
             # 旧状态里是服务端零点刷新时间：换成当天该账号自己的随机时刻。
             nxt = cs.slot_today(acct.uid, now, window)

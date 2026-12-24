@@ -95,6 +95,18 @@ def slot_today(uid, now, window):
     return slot_for_date(uid, day, window)
 
 
+def initial_slot(uid, now, window):
+    """首次排程：窗口内且今天随机时刻已过 → 立刻补签；否则排下一天。"""
+    now = time.time() if now is None else float(now)
+    start, end = window
+    d = datetime.datetime.fromtimestamp(now, _BJ)
+    begin = datetime.datetime.combine(d.date(), datetime.time(start[0], start[1]), _BJ).timestamp()
+    finish = datetime.datetime.combine(d.date(), datetime.time(end[0], end[1]), _BJ).timestamp()
+    if begin <= now < finish:
+        return slot_today(uid, now, window)
+    return next_slot_after(uid, now, window)
+
+
 def tomorrow_slot(uid, now, window):
     day = datetime.datetime.fromtimestamp(time.time() if now is None else float(now), _BJ).date()
     return slot_for_date(uid, day + datetime.timedelta(days=1), window)
