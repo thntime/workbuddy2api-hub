@@ -9,8 +9,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /wb-tls-bridge .
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS gateway
 ARG TARGETOS
 ARG TARGETARCH
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY gateway/go.mod gateway/go.sum ./
+RUN go mod download
 COPY gateway/internal/ ./internal/
 COPY gateway/cmd/wb-gateway/*.go ./cmd/wb-gateway/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
