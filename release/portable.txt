@@ -125,6 +125,8 @@ wb_usage_snapshots.py
 wb_usage_windows.py
 
 wb_accounts.py
+wb_account_probe.py
+wb_checkin_schedule.py
 wb_data_backup.py
 wb_activity.py
 wb_agents.py

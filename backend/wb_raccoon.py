@@ -203,6 +203,7 @@ AUTH_COOLDOWN_MAX = 1800.0
 AUTH_ERR_CAP = 6
 ERROR_BODY_MAX = 256 * 1024
 IMAGE_BODY_LIMIT = 64 * 1024 * 1024
+CREDIT_SNAPSHOT_TTL = 6 * 3600.0
 
 _BEIJING_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -790,6 +791,7 @@ class RaccoonAccount(object):
         self.model_unusable = {}
         self.models_fetched_at = 0.0
         self.checkin = None
+        self.next_checkin_at = 0.0
         self.note = ""
         self.group = ""
         self.weight = 1
@@ -913,9 +915,32 @@ class RaccoonAccount(object):
             return False
         return avail <= rc
 
+    def credit_snapshot_at(self):
+        with self._lock:
+            raw = self.auth.get("credit_at_ts") or self.auth.get("credit_at")
+        if isinstance(raw, bool) or raw is None:
+            return 0.0
+        if isinstance(raw, (int, float)):
+            return float(raw)
+        try:
+            return datetime.datetime.fromisoformat(str(raw)).timestamp()
+        except (TypeError, ValueError):
+            return 0.0
+
+    def credit_exhausted(self, now=None):
+        """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
+        avail = self.available_credits()
+        if avail is None or avail > 0.0:
+            return False
+        at = self.credit_snapshot_at()
+        now = time.time() if now is None else float(now)
+        return at > 0.0 and now - at <= CREDIT_SNAPSHOT_TTL
+
     def healthy(self, now=None):
         now = time.time() if now is None else now
         if self.reserve_hit():
+            return False
+        if self.credit_exhausted(now):
             return False
         return ((not self.disabled) and (not self.needs_relogin)
                 and now >= self.cool_until)
@@ -1076,6 +1101,7 @@ class RaccoonAccount(object):
             "email": self.email,
             "credits": credits,
             "checkin": self.checkin,
+            "next_checkin_at": self.next_checkin_at or None,
             "disabled": self.disabled,
             "needs_relogin": bool(self.needs_relogin),
             "session_capped": bool(auth_copy.get("session_capped")),
@@ -1108,6 +1134,7 @@ class RaccoonAccount(object):
             "weight": int(self.weight or 1),
             "reserve_credits": self.reserve_credits,
             "reserve_hit": self.reserve_hit(),
+            "credit_exhausted": self.credit_exhausted(now),
             "disabled_models": list(self.disabled_models),
             "tasks_enabled": bool(self.tasks_enabled),
         }
@@ -1162,6 +1189,10 @@ class RaccoonPool(object):
             acct.tasks_enabled = bool(entry.get("tasks_enabled", True))
             if isinstance(entry.get("checkin"), dict):
                 acct.checkin = entry["checkin"]
+            try:
+                acct.next_checkin_at = float(entry.get("next_checkin_at") or 0)
+            except (TypeError, ValueError):
+                acct.next_checkin_at = 0.0
             accounts.append(acct)
         with self._lock:
             self.accounts = accounts
@@ -1198,10 +1229,13 @@ class RaccoonPool(object):
                 "reason": acct.disabled_reason,
                 "last_error": acct.last_error,
                 "checkin": acct.checkin,
+                "next_checkin_at": acct.next_checkin_at,
                 "note": acct.note,
                 "group": acct.group,
                 "weight": int(acct.weight or 1),
                 "reserve_credits": acct.reserve_credits,
+                "credits_remain": acct.available_credits(),
+                "credits_at": acct.credit_snapshot_at(),
                 "disabled_models": list(acct.disabled_models),
                 "tasks_enabled": bool(acct.tasks_enabled),
             })
@@ -1233,7 +1267,7 @@ class RaccoonPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = 0
+        total = healthy = disabled = cooling = relogin = exhausted = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -1244,6 +1278,8 @@ class RaccoonPool(object):
                 relogin += 1
             elif now < acct.cool_until:
                 cooling += 1
+            elif acct.credit_exhausted(now):
+                exhausted += 1
             else:
                 healthy += 1
         return {
@@ -1252,6 +1288,7 @@ class RaccoonPool(object):
             "disabled": disabled,
             "cooling": cooling,
             "needs_relogin": relogin,
+            "exhausted": exhausted,
         }
 
     def add(self, auth):
@@ -4007,7 +4044,9 @@ def fetch_balance(acct, cfg=None, timeout=15.0):
         acct.auth["credit_reward"] = reward
         acct.auth["credit_topup"] = topup
         acct.auth["credit_at"] = _beijing_iso()
+        acct.auth["credit_at_ts"] = time.time()
         acct.auth = save_auth(acct.pool.accounts_dir, acct.auth)
+    acct.pool.save_state()
     return {
         "remain": remain,
         "daily": daily,
@@ -4578,11 +4617,13 @@ def set_tasks_enabled(config, uid, enabled):
     return {"ok": True, "uid": uid, "tasks_enabled": bool(pool.get(uid).tasks_enabled)}
 
 
-def test_account(config, uid):
+def test_account(config, uid, model=""):
     pool = pool_for(config["accounts_dir"], trigger_auto=False)
     acct = pool.get(uid)
     if acct is None:
         raise RaccoonNotFound("account not found")
+    started = time.time()
+    chosen = ""
     try:
         _ensure_token(acct, config)
         _, _, _, prof = get_user_info(acct, config)
@@ -4595,16 +4636,43 @@ def test_account(config, uid):
         bal = fetch_balance(acct, config, timeout=15.0)
         pool.note_success(acct)
         invalidate_overview()
+        import wb_account_probe as probe
+        chosen = probe.choose_model(models, model) or ("" if model else DEFAULT_MODEL)
+        if not chosen:
+            return {"ok": False, "uid": acct.uid,
+                    "message": "账号目录没有可用测试模型"}
+        if acct.credit_exhausted():
+            return {"ok": False, "uid": acct.uid, "model": chosen,
+                    "credits": bal["remain"],
+                    "message": "额度已耗尽，未发起模型请求"}
+        body = {
+            "model": chosen, "stream": True, "max_tokens": 16,
+            "messages": [{"role": "user", "content": "只回复OK"}],
+        }
+        stream, _acct, used = open_chat(config, body, allowed_accounts={uid})
+        try:
+            ok, reply, _done = probe.consume_stream(stream)
+        finally:
+            stream.close()
+        if not ok:
+            return {"ok": False, "uid": acct.uid, "model": used,
+                    "message": "模型探活没有收到有效回复"}
+        invalidate_overview()
         return {
             "ok": True,
             "uid": acct.uid,
             "models": len(models),
             "credits": bal["remain"],
+            "model": used,
+            "reply": reply,
+            "elapsed_ms": int((time.time() - started) * 1000),
             "device_bound": prof.get("device_state") or "",
-            "message": "连接正常",
+            "message": "模型探活成功",
         }
     except RaccoonError as exc:
-        return {"ok": False, "uid": acct.uid, "message": str(exc)[:300]}
+        return {"ok": False, "uid": acct.uid, "model": chosen,
+                "elapsed_ms": int((time.time() - started) * 1000),
+                "message": str(exc)[:300]}
 
 
 def refresh_credits(config, uids=None):

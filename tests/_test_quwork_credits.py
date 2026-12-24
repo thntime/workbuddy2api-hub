@@ -181,8 +181,9 @@ class QuWorkCreditsTests(unittest.TestCase):
         self.assertGreaterEqual(state["claim_calls"], 1)
         acct = Q.pool_for(ACCOUNTS, trigger_auto=False).get("123")
         self.assertTrue(acct.checked_in_today())
-        self.assertGreater(acct.next_checkin_at, time.time() + 3600)
-        self.assertLess(acct.next_checkin_at, time.time() + 3800)
+        # 签到后下一次是次日随机窗口，不是服务端零点刷新时刻
+        self.assertGreater(acct.next_checkin_at, time.time() + 600)
+        self.assertLess(acct.next_checkin_at, time.time() + 36 * 3600)
 
         # 第二次：status 已经被假上游改成 claimed → already_claimed
         again = Q.checkin(cfg, "123")
@@ -553,11 +554,11 @@ class QuWorkCreditsTests(unittest.TestCase):
         self.assertTrue(a.healthy())
         self.assertEqual(pool.pick(model=model).uid, "123")
 
-        # 阈值为 0 = 不设保留线
+        # 阈值为 0 = 不设保留线；但已知零积分仍按新口径判不可用
         a.reserve_credits = 0
         a.auth["credit"] = 0.0
         self.assertFalse(a.reserve_hit())
-        self.assertTrue(a.healthy())
+        self.assertFalse(a.healthy())
 
         # 全部到线 -> 没有可选账号
         a.reserve_credits = 100.5

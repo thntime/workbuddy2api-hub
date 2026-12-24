@@ -153,7 +153,8 @@ def _route_delete(call):
 
 
 def _route_account_test(call):
-    return _json(call, test_account(call.cfg, _uid(call)))
+    return _json(call, test_account(
+        call.cfg, _uid(call), str(call.payload.get("model") or "")))
 
 
 def _route_note(call):

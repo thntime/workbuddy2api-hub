@@ -367,6 +367,11 @@ def _is_auth_error(exc):
 
 def open_chat(config, body, session_key=None, allowed_accounts=None):
     pool = pool_for(config["accounts_dir"])
+    try:
+        from .rewards import rescue_low_credit
+        rescue_low_credit(config, pool)
+    except Exception:
+        pass
     requested_model = str(body.get("model") or DEFAULT_MODEL)
     exclude = set()
     last_error = None

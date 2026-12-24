@@ -13,6 +13,7 @@ Usage (own account only):
         [--profile DIR] [--output FILE]
 """
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -54,6 +55,31 @@ PROFILES = (
         "is_mobile": True, "has_touch": True, "device_scale_factor": 2.75,
     },
 )
+
+
+def ensure_browser_profile(acct):
+    """每号固定一份浏览器画像，写进账号文件；重登/重启都复用。"""
+    with acct._lock:
+        current = acct.auth.get("browser_profile")
+        if isinstance(current, dict) and current.get("name"):
+            return current
+    digest = hashlib.sha256(("raccoon-browser|" + str(acct.uid)).encode("utf-8")).digest()
+    shape = dict(PROFILES[digest[0] % len(PROFILES)])
+    shape["viewport"] = dict(shape["viewport"])
+    if shape["is_mobile"]:
+        shape["viewport"]["width"] += digest[1] % 17
+        shape["viewport"]["height"] += digest[2] % 23
+    else:
+        shape["viewport"]["width"] = 1280 + (digest[1] % 240)
+        shape["viewport"]["height"] = 720 + (digest[2] % 160)
+    shape["name"] = "%s-%s" % (shape["name"], digest[:6].hex())
+    shape["seed"] = digest.hex()
+    shape["hardware_concurrency"] = 4 + (digest[3] % 9)
+    shape["device_memory"] = [4, 8, 16, 32][digest[4] % 4]
+    with acct._lock:
+        acct.auth["browser_profile"] = shape
+        acct.auth = R.save_auth(acct.pool.accounts_dir, acct.auth)
+    return shape
 
 
 class ClaimPageTimeout(Exception):
@@ -105,6 +131,18 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
         context = pw.chromium.launch_persistent_context(
             dir_path, headless=headless, executable_path=executable, **kwargs)
         page = context.pages[0] if context.pages else context.new_page()
+        try:
+            hw = int(shape.get("hardware_concurrency") or 0)
+            mem = int(shape.get("device_memory") or 0)
+            script = []
+            if hw:
+                script.append("Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>%d});" % hw)
+            if mem:
+                script.append("Object.defineProperty(navigator,'deviceMemory',{get:()=>%d});" % mem)
+            if script:
+                context.add_init_script("".join(script))
+        except Exception:
+            pass
         context.add_cookies([{
             "name": name, "value": account_token(acct),
             "domain": ".xiaohuanxiong.com", "path": "/",
@@ -257,7 +295,11 @@ def run(uid, accounts_dir, profile_dir, executable, headless, wait_human,
                       message="账号处于风控冷却期，未启动领取")
         _save(output, result)
         return result
-    shapes = list(profiles or PROFILES)
+    if profiles:
+        shapes = list(profiles)
+    else:
+        # 自动运行只用该账号持久化的唯一画像，不再依次轮换三套全局画像。
+        shapes = [ensure_browser_profile(acct)]
     for shape in shapes:
         attempt_out, session = _run_profile(
             uid, acct, profile_dir, executable, headless, shape, home_path,

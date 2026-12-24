@@ -12276,6 +12276,18 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
 <style>
 <!--wb-panel:ink.css-->
 </style>
+<style id="overview-default-exit-layout">
+  .overview-default-exit{display:block!important;width:100%!important;margin:0 0 12px!important}
+  .overview-default-exit .gw-realm-btns{display:flex!important;grid-template-columns:none!important;flex-wrap:wrap}
+  .overview-default-exit .gw-realm-btn{flex:1 1 130px}
+  html[data-ui="next"] .realm-cards-grid,.realm-cards-grid{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+  @media (max-width:1365px){
+    html[data-ui="next"] .realm-cards-grid,.realm-cards-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  }
+  @media (max-width:720px){
+    html[data-ui="next"] .realm-cards-grid,.realm-cards-grid{grid-template-columns:1fr!important}
+  }
+</style>
 </head>
 <body>
 <header>
@@ -12748,6 +12760,26 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div id="gatewayPageDesc" class="tw-page-desc">管理账号池与代理出口，查看当日调用量、估算花费、成功率、最近请求与网关模型清单。</div>
     </div>
   </div>
+  <!-- 网关默认出口：独占最上方一整行；出口卡另起一行。 -->
+  <div id="cardGatewayCtrl" class="realm-card gateway-ctrl overview-default-exit tw-cursor-default">
+    <div class="tw-card-kicker-row">
+      <span class="tw-kicker">网关默认出口</span>
+      <span id="activeGatewayKeyCount" class="badge ok mini">0 个 Key 生效</span>
+    </div>
+    <div class="tw-card-realm" hidden aria-hidden="true">
+      <span id="gatewayDot" class="dot"></span>
+      <span id="activeGatewayName" class="tw-active-realm">国际版 (Global)</span>
+    </div>
+    <div class="tw-mt-auto">
+      <div class="gw-realm-btns" id="gatewayRealmButtons" role="group" aria-label="切换网关默认出口">
+        <button type="button" class="gw-realm-btn active" data-gateway-opt="intl" onclick="setActiveGatewayRealm('intl')" aria-pressed="true">国际版</button>
+        <button type="button" class="gw-realm-btn" data-gateway-opt="cn" onclick="setActiveGatewayRealm('cn')" aria-pressed="false">国内版</button>
+        <button type="button" class="gw-realm-btn" data-gateway-opt="codearts" onclick="setActiveGatewayRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
+        <button type="button" class="gw-realm-btn" data-gateway-opt="raccoon" onclick="setActiveGatewayRealm('raccoon')" aria-pressed="false" hidden style="display:none">小浣熊</button>
+        <button type="button" class="gw-realm-btn" data-gateway-opt="quwork" onclick="setActiveGatewayRealm('quwork')" aria-pressed="false" hidden style="display:none">QuWork</button>
+      </div>
+    </div>
+  </div>
   <!-- 版本中枢控制栏 (三列等高对齐网格) -->
   <div class="realm-cards-grid">
     
@@ -12846,27 +12878,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <span id="tabQuworkKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
       <div class="credit-share" hidden aria-hidden="true"><span id="shareQuwork"></span></div>
-    </div>
-
-    <!-- 卡片 6: 网关出口控制 -->
-    <div id="cardGatewayCtrl" class="realm-card gateway-ctrl tw-cursor-default">
-      <div class="tw-card-kicker-row">
-        <span class="tw-kicker">网关默认出口</span>
-        <span id="activeGatewayKeyCount" class="badge ok mini">0 个 Key 生效</span>
-      </div>
-      <div class="tw-card-realm" hidden aria-hidden="true">
-        <span id="gatewayDot" class="dot"></span>
-        <span id="activeGatewayName" class="tw-active-realm">国际版 (Global)</span>
-      </div>
-      <div class="tw-mt-auto">
-        <div class="gw-realm-btns" id="gatewayRealmButtons" role="group" aria-label="切换网关默认出口">
-          <button type="button" class="gw-realm-btn active" data-gateway-opt="intl" onclick="setActiveGatewayRealm('intl')" aria-pressed="true">国际版</button>
-          <button type="button" class="gw-realm-btn" data-gateway-opt="cn" onclick="setActiveGatewayRealm('cn')" aria-pressed="false">国内版</button>
-          <button type="button" class="gw-realm-btn" data-gateway-opt="codearts" onclick="setActiveGatewayRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
-          <button type="button" class="gw-realm-btn" data-gateway-opt="raccoon" onclick="setActiveGatewayRealm('raccoon')" aria-pressed="false" hidden style="display:none">小浣熊</button>
-          <button type="button" class="gw-realm-btn" data-gateway-opt="quwork" onclick="setActiveGatewayRealm('quwork')" aria-pressed="false" hidden style="display:none">QuWork</button>
-        </div>
-      </div>
     </div>
 
   </div>
@@ -13197,7 +13208,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <div class="console-filterbar acct-filterbar" aria-label="小浣熊账号筛选">
       <input id="raccoonSearchFilter" class="console-search" type="search" placeholder="搜索昵称、备注、分组或 UID" aria-label="搜索账号" oninput="RACCOON_FILTERS.query=this.value;clearRaccoonSelection();RACCOON_PAGE=1;renderRaccoonAccounts(window.RACCOON_OVERVIEW)">
       <select id="raccoonStatusFilter" aria-label="账号状态" onchange="RACCOON_FILTERS.status=this.value;clearRaccoonSelection();RACCOON_PAGE=1;renderRaccoonAccounts(window.RACCOON_OVERVIEW)">
-        <option value="">全部状态</option><option value="healthy">可用</option><option value="cooling">冷却中</option><option value="attention">需关注</option><option value="non_renewable">需重新登录 / 不可续期</option><option value="disabled">本地停用</option>
+        <option value="">全部状态</option><option value="healthy">可用</option><option value="cooling">冷却中</option><option value="exhausted">额度耗尽</option><option value="attention">需关注</option><option value="non_renewable">需重新登录 / 不可续期</option><option value="disabled">本地停用</option>
       </select>
       <select id="raccoonGroupFilter" aria-label="账号分组" onchange="RACCOON_FILTERS.group=this.value;clearRaccoonSelection();RACCOON_PAGE=1;renderRaccoonAccounts(window.RACCOON_OVERVIEW)">
         <option value="">全部分组</option>
@@ -13289,6 +13300,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <option value="relogin">需重新登录</option>
         <option value="disabled">已停用</option>
         <option value="reserve">保留积分暂停</option>
+        <option value="exhausted">额度耗尽</option>
       </select>
       <select id="quworkGroupFilter" aria-label="账号分组" onchange="QuWorkAccounts.filterChange('group', this.value)">
         <option value="">全部分组</option>
@@ -17005,7 +17017,7 @@ window.QuWorkAccounts = window.QuWorkAccounts || {
   isLoaded: function(){ return false; },
   healthy: function(a){
     if(!a) return false;
-    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted) return false;
     return !String(a.last_error || a.reason || "").trim();
   },
   ensureLoaded: function(){ return Promise.resolve(null); },
@@ -18387,11 +18399,14 @@ function raccoonAccountMatchesFilters(a){
   }
   const st = RACCOON_FILTERS.status;
   if(st === "healthy"){
-    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.session_capped) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.session_capped || a.credit_exhausted) return false;
   } else if(st === "cooling"){
     if(a.disabled || !(a.cooling || (a.model_cooldowns && Object.keys(a.model_cooldowns).length))) return false;
+  } else if(st === "exhausted"){
+    if(!a.credit_exhausted) return false;
   } else if(st === "attention"){
     if(a.disabled || !(a.needs_relogin || a.cooling || a.reserve_hit || a.session_capped
+        || a.credit_exhausted
         || (a.model_cooldowns && Object.keys(a.model_cooldowns).length))) return false;
   } else if(st === "non_renewable"){
     if(!(a.needs_relogin || a.session_capped || !a.can_refresh)) return false;
@@ -18640,6 +18655,7 @@ function raccoonAccountRowHtml(a){
   else if(a.needs_relogin) status = '<span class="badge bad mini">需重新登录</span>';
   else if(a.reserve_hit) status = '<span class="badge warn mini" title="余额已降至保留积分阈值以下">保留积分暂停</span>';
   else if(a.cooling) status = '<span class="badge warn mini">冷却中</span>';
+  else if(a.credit_exhausted) status = '<span class="badge warn mini" title="积分已耗尽，刷新余额或签到到账后自动恢复">额度耗尽</span>';
   const mcKeys = a.model_cooldowns ? Object.keys(a.model_cooldowns) : [];
   if(!a.disabled && !a.needs_relogin && !a.cooling && mcKeys.length){
     const mcTip = mcKeys.map(k => k + " " + a.model_cooldowns[k] + "s").join(", ");

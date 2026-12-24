@@ -41,6 +41,7 @@ NAME = "QuWork"
 MAX_TOKEN_LENGTH = 8192
 REFRESH_WINDOW_SECONDS = 3600.0
 FALLBACK_TOKEN_TTL_MS = 2 * 3600 * 1000
+CREDIT_SNAPSHOT_TTL = 6 * 3600.0
 
 DEFAULTS = {
     "enabled": False,
@@ -457,11 +458,32 @@ class QuWorkAccount(object):
             return False
         return avail <= rc
 
+    def credit_snapshot_at(self):
+        with self._lock:
+            raw = self.auth.get("credit_at")
+        if isinstance(raw, bool) or raw is None:
+            return 0.0
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def credit_exhausted(self, now=None):
+        """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
+        avail = self.available_credits()
+        if avail is None or avail > 0.0:
+            return False
+        at = self.credit_snapshot_at()
+        now = time.time() if now is None else float(now)
+        return at > 0.0 and now - at <= CREDIT_SNAPSHOT_TTL
+
     def healthy(self, now=None):
         now = time.time() if now is None else now
         if self.reserve_hit():
             # 到了保留线的号不参与选号（含会话粘性），等余额刷新回升或人工
             # 调整阈值后自动恢复，不需要重启。
+            return False
+        if self.credit_exhausted(now):
             return False
         return ((not self.disabled) and (not self.needs_relogin) and now >= self.cool_until)
 
@@ -594,6 +616,7 @@ class QuWorkAccount(object):
             "weight": int(self.weight or 1),
             "reserve_credits": self.reserve_credits,
             "reserve_hit": self.reserve_hit(),
+            "credit_exhausted": self.credit_exhausted(now),
             "disabled_models": list(self.disabled_models),
             "tasks_enabled": bool(self.tasks_enabled),
             "access_token": _mask_token(auth.get("access_token") or ""),
@@ -699,6 +722,8 @@ class QuWorkPool(object):
                 "group": acct.group,
                 "weight": int(acct.weight or 1),
                 "reserve_credits": acct.reserve_credits,
+                "credits_remain": acct.available_credits(),
+                "credits_at": acct.credit_snapshot_at(),
                 "disabled_models": list(acct.disabled_models),
                 "tasks_enabled": bool(acct.tasks_enabled),
             }
@@ -721,7 +746,7 @@ class QuWorkPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = reserved = 0
+        total = healthy = disabled = cooling = relogin = reserved = exhausted = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -736,11 +761,13 @@ class QuWorkPool(object):
                 # 到了保留积分线的号不健康、不参与选号；单列计数，保证
                 # stats.healthy == 各号 healthy() 为 True 的数量。
                 reserved += 1
+            elif acct.credit_exhausted(now):
+                exhausted += 1
             else:
                 healthy += 1
         return {"total": total, "healthy": healthy, "disabled": disabled,
                 "cooling": cooling, "needs_relogin": relogin,
-                "reserved": reserved}
+                "reserved": reserved, "exhausted": exhausted}
 
     def add(self, auth):
         doc = _sanitize_auth_doc(auth)
@@ -1313,17 +1340,46 @@ def health(config, force=False):
             "accounts": len(pool.accounts)}
 
 
-def test_account(config, uid):
+def test_account(config, uid, model=""):
     directory = config.get("accounts_dir") if isinstance(config, dict) else config
     pool = pool_for(directory, trigger_auto=False)
     acct = pool.get(uid)
     if acct is None:
         raise QuWorkNotFound("QuWork 账号不存在")
+    started = time.time()
+    chosen = ""
     try:
         fetch_balance(acct, config)
-        return {"ok": True, "message": "连接正常", "credits": acct.available_credits()}
+        from .chat import MODEL_IDS, build_chat_body, open_chat
+        import wb_account_probe as probe
+        chosen = probe.choose_model(MODEL_IDS, model)
+        if not chosen:
+            return {"ok": False, "uid": acct.uid, "message": "账号没有可用测试模型"}
+        if acct.credit_exhausted():
+            return {"ok": False, "uid": acct.uid, "model": chosen,
+                    "credits": acct.available_credits(),
+                    "message": "额度已耗尽，未发起模型请求"}
+        body = build_chat_body({
+            "model": chosen, "stream": True, "max_tokens": 16,
+            "reasoning_effort": "off",
+            "messages": [{"role": "user", "content": "只回复OK"}],
+        }, config)
+        stream, acct, used = open_chat(config, body, allowed_accounts={uid})
+        try:
+            ok, reply, _done = probe.consume_stream(stream)
+        finally:
+            stream.close()
+        if not ok:
+            return {"ok": False, "uid": acct.uid, "model": used,
+                    "elapsed_ms": int((time.time() - started) * 1000),
+                    "message": "模型探活没有收到有效回复"}
+        return {"ok": True, "message": "模型探活成功", "uid": acct.uid,
+                "model": used, "reply": reply, "elapsed_ms": int((time.time() - started) * 1000),
+                "credits": acct.available_credits()}
     except Exception as exc:
-        return {"ok": False, "message": str(exc)[:200]}
+        return {"ok": False, "uid": getattr(acct, "uid", str(uid)),
+                "model": chosen, "elapsed_ms": int((time.time() - started) * 1000),
+                "message": str(exc)[:300]}
 
 
 def test(config):

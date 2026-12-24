@@ -130,6 +130,7 @@ REFRESH_SKEW = 1800.0
 OAUTH_TTL = 600.0
 #: 错误体读取上限。
 ERROR_BODY_MAX = 256 * 1024
+CREDIT_SNAPSHOT_TTL = 6 * 3600.0
 
 DEFAULTS = {
     "enabled": False,
@@ -622,6 +623,8 @@ class CodeArtsAccount(object):
         self._credit_sample_lock = threading.RLock()
         self._credit_settled_used = None
         self._credit_explicit_pending = 0.0
+        self._credit_remain = None
+        self._credit_at = 0.0
 
     def chat_base_url(self):
         return SNAP_HOST
@@ -707,6 +710,7 @@ class CodeArtsAccount(object):
             "user_name": self.nickname,
             "default_model": "",
             "credits": credits,
+            "credit_exhausted": self.credit_exhausted(now),
             "package": info.get("package_name") or "",
             "checkin": self.checkin,
             "disabled": self.disabled,
@@ -737,8 +741,17 @@ class CodeArtsAccount(object):
         刷新；把过期号直接过滤掉会让整池过期时一个号都选不到、也无法续期。
         """
         now = now or time.time()
+        if self.credit_exhausted(now):
+            return False
         return ((not self.disabled) and (not self.needs_relogin)
                 and now >= self.cool_until)
+
+    def credit_exhausted(self, now=None):
+        """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
+        if self._credit_remain is None or float(self._credit_remain) > 0.0:
+            return False
+        now = time.time() if now is None else float(now)
+        return self._credit_at > 0.0 and now - self._credit_at <= CREDIT_SNAPSHOT_TTL
 
     def checked_in_today(self, now=None):
         """Whether this account already completed a successful check-in today.
@@ -843,6 +856,16 @@ class CodeArtsPool(object):
                     ("manual", "手动", "停用", "disabled by operator"))
             acct.needs_relogin = bool(entry.get("needs_relogin"))
             acct.auth_err_count = int(entry.get("auth_err_count") or 0)
+            raw_credit = entry.get("credits_remain")
+            if raw_credit is not None and not isinstance(raw_credit, bool):
+                try:
+                    acct._credit_remain = float(raw_credit)
+                except (TypeError, ValueError):
+                    acct._credit_remain = None
+            try:
+                acct._credit_at = float(entry.get("credits_at") or 0.0)
+            except (TypeError, ValueError):
+                acct._credit_at = 0.0
             acct.note = str(entry.get("note") or "")[:200]
             acct.tasks_enabled = bool(entry.get("tasks_enabled", True))
             if isinstance(entry.get("checkin"), dict):
@@ -901,6 +924,8 @@ class CodeArtsPool(object):
                 "tasks_enabled": bool(acct.tasks_enabled),
                 "model_unusable": {mid: [reason, at]
                                    for mid, (reason, at) in acct.model_unusable.items()},
+                "credits_remain": acct._credit_remain,
+                "credits_at": acct._credit_at,
             })
         try:
             _atomic_write(self.state_file, items)
@@ -938,7 +963,7 @@ class CodeArtsPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = 0
+        total = healthy = disabled = cooling = relogin = exhausted = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -949,10 +974,13 @@ class CodeArtsPool(object):
                 relogin += 1
             elif now < acct.cool_until:
                 cooling += 1
+            elif acct.credit_exhausted(now):
+                exhausted += 1
             else:
                 healthy += 1
         return {"total": total, "healthy": healthy, "disabled": disabled,
-                "cooling": cooling, "needs_relogin": relogin}
+                "cooling": cooling, "needs_relogin": relogin,
+                "exhausted": exhausted}
 
     # ---- 增删启停 ----
     def add(self, auth):
@@ -3698,6 +3726,17 @@ def fetch_account_info(acct, timeout=15.0):
     }
     acct.info = info
     acct.info_fetched_at = time.time()
+    total_credit = credits.get("total")
+    if isinstance(total_credit, dict):
+        try:
+            acct._credit_remain = float(total_credit.get("remain") or 0.0)
+            acct._credit_at = time.time()
+        except (TypeError, ValueError):
+            pass
+    try:
+        acct.pool.save_state()
+    except Exception:
+        pass
     return info
 
 
@@ -3953,25 +3992,58 @@ def credit_detail(config, uid):
     }
 
 
-def test_account(config, uid):
+def test_account(config, uid, model=""):
     pool = pool_for(config["accounts_dir"])
     acct = pool.get(uid)
     if acct is None:
         raise CodeArtsNotFound("account not found")
+    started = time.time()
+    chosen = ""
     try:
         _ensure_token(acct)
         ensure_models(acct, force=True, timeout=15.0)
         info = fetch_account_info(acct, timeout=15.0)
         total = (info.get("credits") or {}).get("total") or {}
+        import wb_account_probe as probe
+        chosen = probe.choose_model(acct.models, model)
+        if not chosen and not model:
+            chosen = probe.choose_model(SEED_MODELS, "")
+        if not chosen:
+            return {"ok": False, "uid": uid, "message": "账号目录没有可用测试模型"}
+        if acct.credit_exhausted():
+            return {"ok": False, "uid": uid, "model": chosen,
+                    "credits": total.get("remain"),
+                    "message": "额度已耗尽，未发起模型请求"}
+        body = {
+            "model": chosen, "stream": True, "max_tokens": 16,
+            "messages": [{"role": "user", "content": "只回复OK"}],
+        }
+        stream, _acct, used = open_chat(config, body, allowed_accounts={uid})
+        try:
+            ok, reply, _done = probe.consume_stream(stream)
+        finally:
+            stream.close()
+        if not ok:
+            return {"ok": False, "uid": uid, "model": used,
+                    "message": "模型探活没有收到有效回复"}
         return {
             "ok": True,
             "uid": uid,
             "models": len(acct.models),
             "credits": total.get("remain"),
-            "message": "连接正常",
+            "model": used,
+            "reply": reply,
+            "elapsed_ms": int((time.time() - started) * 1000),
+            "message": "模型探活成功",
         }
     except CodeArtsError as exc:
-        return {"ok": False, "uid": uid, "message": str(exc)[:300]}
+        return {"ok": False, "uid": uid, "model": chosen,
+                "elapsed_ms": int((time.time() - started) * 1000),
+                "message": str(exc)[:300]}
+    except Exception as exc:
+        return {"ok": False, "uid": uid, "model": chosen,
+                "elapsed_ms": int((time.time() - started) * 1000),
+                "message": str(exc)[:300]}
 
 
 def apply_proxy_slots(accounts_dir, slots=None):

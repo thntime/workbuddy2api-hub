@@ -147,7 +147,8 @@ def codearts(app, handler, path, payload):
             result = wb_codearts.set_tasks_enabled(
                 cfg, uid, payload.get("enabled", True))
         elif path == "/codearts/accounts/test":
-            result = wb_codearts.test_account(cfg, uid)
+            result = wb_codearts.test_account(
+                cfg, uid, str(payload.get("model") or ""))
         elif path == "/codearts/accounts/enable":
             result = wb_codearts.enable(cfg, uid)
         elif path == "/codearts/accounts/disable":
@@ -363,7 +364,8 @@ def raccoon(app, handler, path, payload):
             return handler._json(200, wb_raccoon.set_tasks_enabled(
                 cfg, uid, payload.get("enabled", True)))
         if path == "/raccoon/accounts/test":
-            return handler._json(200, wb_raccoon.test_account(cfg, uid))
+            return handler._json(200, wb_raccoon.test_account(
+                cfg, uid, str(payload.get("model") or "")))
         if path == "/raccoon/accounts/enable":
             return handler._json(200, wb_raccoon.enable(cfg, uid))
         if path == "/raccoon/accounts/disable":

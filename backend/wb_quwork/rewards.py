@@ -8,6 +8,7 @@ wb_activity（写活动历史）。旧测试的 mock.patch.object(wb_quwork, "_d
 import json
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -41,6 +42,9 @@ REWARD_CLAIM_PATH = "/api/user/daily-reward/claim"
 CHECKIN_SLACK_SECONDS = 90.0
 CHECKIN_FALLBACK_SECONDS = 6 * 3600
 CHECKIN_MIN_SECONDS = 60.0
+_RESCUE_LOCKS = {}
+_RESCUE_LOCK = threading.Lock()
+_RESCUE_AFTER = {}
 
 # ---------------------------------------------------------------------------
 # 每日签到
@@ -274,6 +278,15 @@ def checkin_account(acct, config=None, timeout=20.0, trigger="scheduler"):
                 acct.auth["checked_in"] = _beijing_today()
         elif result["status"] == "already_claimed":
             acct.auth["checked_in"] = _beijing_today()
+        now = time.time()
+        directory = (cfg.get("accounts_dir") if isinstance(cfg, dict) else cfg) or ""
+        try:
+            import wb_checkin_schedule as cs
+            window = cs.get_window(directory, "quwork")
+            result["next_checkin_at"] = (cs.tomorrow_slot(acct.uid, now, window)
+                                         if result.get("ok") else now + 3600.0)
+        except Exception:
+            pass
         acct.checkin = dict(result)
         acct.next_checkin_at = float(result.get("next_checkin_at") or 0)
         acct.auth = save_auth(acct.pool.accounts_dir, acct.auth)
@@ -316,13 +329,23 @@ def run_due_checkins(accounts_dir):
         return 0
     pool = pool_for(accounts_dir, trigger_auto=False)
     now = time.time()
+    import wb_checkin_schedule as cs
+    window = cs.get_window(accounts_dir, "quwork")
     checked = 0
     for acct in list(pool.accounts):
         if acct.disabled or not acct.tasks_enabled:
             continue
-        if acct.checked_in_today() and not acct.next_checkin_at:
+        nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
+        if acct.checked_in_today() and not nxt:
+            acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
             continue
-        if acct.next_checkin_at and now < acct.next_checkin_at:
+        if not nxt:
+            nxt = cs.next_slot_after(acct.uid, now, window)
+        elif cs.is_midnight(nxt):
+            # 旧状态里是服务端零点刷新时间：换成当天该账号自己的随机时刻。
+            nxt = cs.slot_today(acct.uid, now, window)
+        acct.next_checkin_at = nxt
+        if now < nxt:
             continue
         try:
             res = checkin_account(acct, config=cfg, trigger="scheduler")
@@ -335,6 +358,40 @@ def run_due_checkins(accounts_dir):
             except Exception:
                 pass
     return checked
+
+
+def rescue_low_credit(config, pool, now=None):
+    """派发前兜底：已知余额≤阈值且今天未签的号，串行补签一次。"""
+    import wb_checkin_schedule as cs
+    directory = config.get("accounts_dir") if isinstance(config, dict) else config
+    now = time.time() if now is None else float(now)
+    threshold = cs.low_credit_threshold(directory, "quwork")
+    for acct in list(pool.accounts):
+        if acct.disabled or not acct.tasks_enabled or acct.checked_in_today(now):
+            continue
+        credit = acct.available_credits()
+        if credit is None or credit > threshold:
+            continue
+        key = (directory, acct.uid)
+        with _RESCUE_LOCK:
+            if _RESCUE_AFTER.get(key, 0) > now:
+                continue
+            lock = _RESCUE_LOCKS.setdefault(key, threading.Lock())
+        if not lock.acquire(False):
+            continue
+        try:
+            try:
+                checkin_account(acct, config=config, timeout=10.0, trigger="manual")
+                try:
+                    fetch_balance(acct, config, timeout=10.0)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+            with _RESCUE_LOCK:
+                _RESCUE_AFTER[key] = time.time() + 300.0
+        finally:
+            lock.release()
 
 
 def keepalive(config, uids=None):

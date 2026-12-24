@@ -290,6 +290,11 @@ class Scheduler:
                     self._run_quwork_due()
                 except Exception as exc:
                     self.log(f"QuWork 到点签到异常: {exc}")
+                try:
+                    # 小浣熊按账号自己的随机时刻到点执行；不再等整点批量签到。
+                    self._run_raccoon_checkin(True)
+                except Exception as exc:
+                    self.log(f"小浣熊到点签到异常: {exc}")
             # 每 30 秒检查一次当前整点
             now = time.localtime()
             cur_hour = now.tm_hour
@@ -801,7 +806,7 @@ class Scheduler:
             return False
         codearts_checkin_count = self._run_codearts_checkin(codearts_checkin)
         codearts_keepalive_count = self._run_codearts_keepalive(run_keepalive)
-        raccoon_checkin_count = self._run_raccoon_checkin(raccoon_checkin)
+        raccoon_checkin_count = self._run_raccoon_checkin(raccoon_checkin, force=force)
         raccoon_keepalive_count = self._run_raccoon_keepalive(run_keepalive)
         quwork_checkin_count = self._run_quwork_checkin(quwork_checkin)
         quwork_keepalive_count = self._run_quwork_keepalive(run_keepalive)
@@ -982,7 +987,7 @@ class Scheduler:
         return any(not acct.disabled and getattr(acct, "tasks_enabled", True)
                    for acct in pool.accounts)
 
-    def _run_raccoon_checkin(self, run_checkin):
+    def _run_raccoon_checkin(self, run_checkin, force=False):
         if not run_checkin:
             return 0
         directory = getattr(self.pool, "dir", "") or ""
@@ -1004,6 +1009,8 @@ class Scheduler:
         checked = 0
         attempted = 0
         now = time.time()
+        import wb_checkin_schedule as cs
+        window = cs.get_window(directory, "raccoon")
         accts = list(pool.accounts)
         random.shuffle(accts)
         for acct in accts:
@@ -1015,6 +1022,17 @@ class Scheduler:
                 continue
             if acct.checked_in_today(now):
                 continue
+            if hasattr(acct, "next_checkin_at"):
+                nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
+                if not nxt:
+                    nxt = (cs.tomorrow_slot(acct.uid, now, window)
+                           if acct.checked_in_today(now)
+                           else cs.next_slot_after(acct.uid, now, window))
+                elif cs.is_midnight(nxt):
+                    nxt = cs.slot_today(acct.uid, now, window)
+                acct.next_checkin_at = nxt
+                if not force and now < nxt:
+                    continue
             if attempted > 0:
                 delay = self._checkin_delay()
                 if delay > 0:
@@ -1044,6 +1062,17 @@ class Scheduler:
                     res.update(ok=False, status=out.get("stage") or "failed",
                                message=str(out.get("message") or
                                           out.get("error") or "官方页面领取未成功")[:300])
+            if hasattr(acct, "next_checkin_at"):
+                if res.get("ok"):
+                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
+                elif res.get("status") in ("claimable", "human_required", "action_required"):
+                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
+                else:
+                    acct.next_checkin_at = now + 3600.0
+                try:
+                    pool.save_state()
+                except Exception:
+                    pass
             if res.get("ok"):
                 checked += 1
                 self.log(f"✓ 小浣熊账号 [{uid8}] 每日积分已到账: "

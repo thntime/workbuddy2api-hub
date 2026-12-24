@@ -5,6 +5,7 @@
 _WECHAT_LOGINS / _WECHAT_LOGINS_LOCK 是进程内登录会话表，facade re-export 的
 是同一对象，测试对 Q._WECHAT_LOGINS 的原地 clear()/改条目仍生效。
 """
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from .accounts import (
     import_credentials,
     parse_credit,
     pool_for,
+    save_auth,
 )
 from .errors import (
     QuWorkBadRequest,
@@ -534,11 +536,13 @@ def phone_login(config, payload):
         # 只有刚才扫码确认为 need_bind 的会话才能提供绑定 token。
         if wechat_session.get("status") == "need_bind":
             wechat_token = str(wechat_session.get("wechat_token") or "")
+    device_identifier = hashlib.sha256(
+        ("quwork-device-v1|" + phone).encode("utf-8")).hexdigest()
     body = {
         "phone": phone,
         "verification_code": code,
         "platform": LOGIN_PHONE_PLATFORM,
-        "device_identifier": secrets.token_hex(32),
+        "device_identifier": device_identifier,
         "device_uuid": "",
         "channelId": LOGIN_CHANNEL_ID,
     }
@@ -547,6 +551,14 @@ def phone_login(config, payload):
     parsed = _login_api_post(LOGIN_PHONE_PATH, body)
     data = _login_data(parsed, "手机号登录失败")
     account = _complete_login_account(config, data, "phone")
+    try:
+        directory = config.get("accounts_dir") if isinstance(config, dict) else config
+        acct = pool_for(directory, trigger_auto=False).get(str(account.get("uid") or ""))
+        if acct is not None and acct.auth.get("device_identifier") != device_identifier:
+            acct.auth["device_identifier"] = device_identifier
+            acct.auth = save_auth(directory, acct.auth)
+    except Exception:
+        pass
     if wechat_session is not None:
         with _WECHAT_LOGINS_LOCK:
             if wechat_sid in _WECHAT_LOGINS:

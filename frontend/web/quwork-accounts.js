@@ -29,7 +29,7 @@
     wechat_required: "需绑微信", not_claimable: "不可领", claim_failed: "签到失败",
     error: "失败", unknown: "未知", exhausted: "已领完", sold_out: "已领完", no_stock: "已领完"};
   var QW_STATUS_LABEL = {disabled: "已停用", relogin: "需重新登录", cooling: "冷却中",
-    reserve: "保留积分暂停", error: "有错误", healthy: "可用"};
+    reserve: "保留积分暂停", exhausted: "额度耗尽", error: "有错误", healthy: "可用"};
   var QW_FILTERS = {query: "", status: "all", group: ""};
   var QW_USAGE_BY_ACCOUNT = {};
   var QW_USAGE_TODAY = {};
@@ -82,6 +82,7 @@
     if(a.needs_relogin) return "relogin";
     if(a.cooling) return "cooling";
     if(a.reserve_hit) return "reserve";
+    if(a.credit_exhausted) return "exhausted";
     if(String(a.last_error || a.reason || "").trim()) return "error";
     return "healthy";
   };
@@ -108,6 +109,7 @@
       var key = quworkAccountStateKey(a);
       if(st === "healthy"){ if(key !== "healthy") return false; }
       else if(st === "error"){ if(key !== "error") return false; }
+      else if(st === "exhausted"){ if(key !== "exhausted") return false; }
       else if(st !== key) return false;
     }
     if(f.group && String(a.group || "") !== f.group) return false;
@@ -1286,7 +1288,7 @@
   /* 账号健康口径：概览卡、pulse 健康图、控制台健康条共用同一判断。 */
   function quworkHealthy(a){
     if(!a) return false;
-    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted) return false;
     return !String(a.last_error || a.reason || "").trim();
   }
   function quworkSetFilters(patch){
