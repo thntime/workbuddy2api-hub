@@ -15,7 +15,6 @@ import wb_ledger
 import wb_pool_scope
 import wb_raccoon
 import wb_quwork
-import wb_phanthy
 import wb_settings
 import wb_update_request
 import wb_upstream_pool
@@ -84,7 +83,6 @@ def panel_options(app):
         "codearts": wb_codearts.masked_config(app.ACCOUNTS_DIR),
         "raccoon": wb_raccoon.masked_config(app.ACCOUNTS_DIR),
         "quwork": wb_quwork.masked_config(app.ACCOUNTS_DIR),
-        "phanthy": wb_phanthy.masked_config(app.ACCOUNTS_DIR),
         "daily_activity": wb_settings.daily_activity_enabled(app.ACCOUNTS_DIR),
         "intl_checkin": wb_settings.intl_checkin_enabled(app.ACCOUNTS_DIR),
         "daily_chat_web": wb_settings.daily_chat_web(app.ACCOUNTS_DIR),
@@ -1249,19 +1247,6 @@ def _upstreams_and_media(app, handler, payload, reply):
         if app.reconcile_quwork_realm():
             reply["warning"] = ("QuWork 出口已停用，默认出口已切回国际版；"
                                 "绑定 QuWork 的 Key 需要改绑后才能继续使用。")
-    if "phanthy" in payload:
-        raw = payload.get("phanthy")
-        if not isinstance(raw, dict):
-            return handler._error(400, "phanthy must be an object",
-                                  "invalid_request_error")
-        try:
-            wb_phanthy.save_config(app.ACCOUNTS_DIR, raw)
-        except ValueError as exc:
-            return handler._error(400, str(exc), "invalid_request_error")
-        reply["phanthy"] = wb_phanthy.masked_config(app.ACCOUNTS_DIR)
-        if app.reconcile_phanthy_realm():
-            reply["warning"] = ("Phanthy 出口已停用，默认出口已切回国际版；"
-                                "绑定 Phanthy 的 Key 需要改绑后才能继续使用。")
     if "model_fallback" in payload:
         raw = payload.get("model_fallback")
         try:

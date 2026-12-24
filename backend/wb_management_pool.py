@@ -21,7 +21,6 @@ import wb_pool_scope
 import wb_pool_text
 import wb_raccoon
 import wb_quwork
-import wb_phanthy
 import wb_realm_registry
 import wb_settings
 import wb_time
@@ -331,15 +330,6 @@ def reconcile_quwork_realm():
     return False
 
 
-def reconcile_phanthy_realm():
-    """Phanthy 被关闭后，把默认出口从 phanthy 收敛回 intl。"""
-    if app.CURRENT_REALM == "phanthy" and not app._realm_selectable("phanthy"):
-        app.save_persisted_realm("intl")
-        app.log("phanthy realm disabled; default exit reset to intl")
-        return True
-    return False
-
-
 def load_persisted_realm():
     path = app.realm_state_file()
     if os.path.isfile(path):
@@ -458,11 +448,6 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
         if wb_quwork.configured(app.ACCOUNTS_DIR):
             pool = wb_quwork.pool_for(app.ACCOUNTS_DIR, trigger_auto=False)
             accounts = [account for account in pool.accounts if not account.disabled]
-    elif realm == "phanthy":
-        accounts = []
-        if wb_phanthy.configured(app.ACCOUNTS_DIR):
-            pool = wb_phanthy.pool_for(app.ACCOUNTS_DIR, trigger_auto=False)
-            accounts = [account for account in pool.accounts if not account.disabled]
     else:
         accounts = [
             account for account in (app.POOL.accounts if app.POOL else [])
@@ -480,7 +465,7 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
             info = account.info or {}
             credits = ((info.get("credits") or {}).get("total") or {})
             updated_at = info.get("fetched_at")
-        elif realm in ("raccoon", "quwork", "phanthy"):
+        elif realm in ("raccoon", "quwork"):
             raw_c = account.auth.get("credit")
             credits = {"remain": raw_c} if raw_c is not None else {}
             updated_at = (account.auth.get("credit_at")

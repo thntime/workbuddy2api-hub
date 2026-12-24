@@ -83,7 +83,6 @@ type providerStream struct {
 	done, finished, seen bool
 	blocked              bool
 	status               int
-	phanthy              *phanthyStreamState
 }
 
 func newProviderStream(src io.Reader, realm, mime string) *providerStream {
@@ -231,9 +230,6 @@ func (p *providerStream) next() (providerObject, bool, error) {
 			if errorEvent && !codeArtsBlocked(obj) {
 				return nil, false, errProviderReply
 			}
-			if p.realm == "phanthy" && chatString(obj["type"]) == "message_stop" {
-				return obj, true, nil
-			}
 			return obj, false, nil
 		}
 		// Multi-line SSE data fields are joined with LF, never concatenated
@@ -247,9 +243,6 @@ func (p *providerStream) next() (providerObject, bool, error) {
 }
 
 func (p *providerStream) chunk(obj providerObject) (providerObject, bool, error) {
-	if p.realm == "phanthy" {
-		return p.phanthyChunk(obj)
-	}
 	var delta providerObject
 	var finish any
 	if choices := chatList(obj["choices"]); len(choices) > 0 {

@@ -69,10 +69,9 @@ CONFLICT_RULES = {
     "backend/wb_update_portable.py": [
         ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
     ],
-    # 这三个文件的冲突是「本地功能 + 上游新功能」并存，不能取单侧：
+    # 这两个文件的冲突是「本地功能 + 上游新功能」并存，不能取单侧：
     # 具体由 CONFLICT_MERGERS 里的专用函数逐块合并。
     "gateway/cmd/wb-gateway/deep_engine.go": [],
-    "gateway/cmd/wb-gateway/deep_provider.go": [],
     "tests/_test_expiring_priority.py": [],
 }
 
@@ -112,18 +111,6 @@ def _split_call_args(text):
         index += 1
     args.append(text[start:].strip())
     return args
-
-
-def _merge_deep_provider_conflict(ours, theirs):
-    """deep_provider.go：本地 phanthy 短路在前，上游 CodeArts timing 初始化在后。
-
-    ours 块在 `if realm == "phanthy" {` 的右花括号之前被切断；它后面跟着
-    上游 `if len(timing) > 0 ... {` 块，后者的右花括号仍是冲突块后的公共行。
-    这里补上本地 if 的右花括号，再接上游文本。
-    """
-    if "deepPhanthyProvider" not in ours or "providerTiming" not in theirs:
-        raise SystemExit("deep_provider.go 冲突形状已变化，需人工处理")
-    return ours + "\t}\n" + theirs
 
 
 def _merge_deep_engine_conflict(ours, theirs):
@@ -182,12 +169,11 @@ def _merge_expiring_priority_conflict(ours, theirs):
 
 CONFLICT_MERGERS = {
     "gateway/cmd/wb-gateway/deep_engine.go": _merge_deep_engine_conflict,
-    "gateway/cmd/wb-gateway/deep_provider.go": _merge_deep_provider_conflict,
     "tests/_test_expiring_priority.py": _merge_expiring_priority_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
-# 本地 deepWriter.onContent 已经为 Raccoon/QuWork/Phanthy 量到首字，这个语义
+# 本地 deepWriter.onContent 已经为 Raccoon/QuWork 量到首字，这个语义
 # 修正不在冲突块里，必须在合并后无条件重放，否则 QuWork 首字/速度遥测回归。
 PROVIDER_FIRST_ELSE_OLD = (
     "\t\t\t\t\tfirst = timing.first\n"
@@ -200,7 +186,7 @@ PROVIDER_FIRST_ELSE_OLD = (
 PROVIDER_FIRST_ELSE_NEW = (
     "\t\t\t\t\tfirst = timing.first\n"
     "\t\t\t\t\tproviderDone = timing.done\n"
-    '\t\t\t\t} else if a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy" {\n'
+    '\t\t\t\t} else if a.Realm == "raccoon" || a.Realm == "quwork" {\n'
     "\t\t\t\t\t// 本地 deepWriter.onContent 已在首个正文帧回填这些 Provider\n"
     "\t\t\t\t\t// 路径的 first；上游 timing 只覆盖 CodeArts，不能在这里清零。\n"
     "\t\t\t\t\tproviderDone = time.Time{}\n"
@@ -333,9 +319,8 @@ def resolve_conflict_text(path, text, version):
             lines = theirs.rstrip("\n").split("\n")
             if lines and re.match(r"^## v\d+\.\d+\.\d+$", lines[-1]):
                 base_version = lines[-1][len("## v"):]
-                # 本地发布版标题可能是 vX.Y.Z.0，也可能带后缀（如
-                # 「## v2.8.5.8 · Phanthy 缓存命中…」），都算同一上游版本的
-                # 四段式本地后继，避免留下上游的重复旧段标题。
+                # 本地发布版标题可能是 vX.Y.Z.0，也可能带说明后缀，都算同一
+                # 上游版本的四段式本地后继，避免留下上游的重复旧段标题。
                 if re.search(r"^## v%s\.\d+(?:\s|$)" % re.escape(base_version), ours, re.M):
                     lines.pop()
                     while lines and not lines[-1].strip():

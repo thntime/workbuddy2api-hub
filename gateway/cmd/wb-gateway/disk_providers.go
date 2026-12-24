@@ -66,7 +66,7 @@ func diskProviders(dir string, raw []byte, p *deepPolicy) error {
 	now := time.Now().Unix()
 	var candidates []dispatch.Account
 	var texts map[string]diskCredential
-	for _, realm := range []string{"codearts", "raccoon", "quwork", "phanthy", "embeddings"} {
+	for _, realm := range []string{"codearts", "raccoon", "quwork", "embeddings"} {
 		var cfg diskFields
 		var enabled bool
 		if !settings.read(realm, &cfg) || !cfg.read("enabled", &enabled) {

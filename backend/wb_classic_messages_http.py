@@ -59,7 +59,7 @@ class MessagesRoutes:
         self._redact_session = redact_session
         if redact_session is not None:
             chat_req = redact_session.redact_payload(chat_req, route="chat")
-        if req_realm not in ("codearts", "raccoon", "quwork", "phanthy"):
+        if req_realm not in ("codearts", "raccoon", "quwork"):
             app._normalize_client_effort(self, chat_req)
         model = chat_req.get("model") or "unknown"
         want_stream = bool(chat_req.get("stream"))
@@ -100,9 +100,6 @@ class MessagesRoutes:
                     chat_req, session_key, model, want_stream, fp, t_start)
             if req_realm == "quwork":
                 return self._handle_quwork_messages(
-                    chat_req, session_key, model, want_stream, fp, t_start)
-            if req_realm == "phanthy":
-                return self._handle_phanthy_messages(
                     chat_req, session_key, model, want_stream, fp, t_start)
             if web_meta and web_meta.get("multi"):
                 return self._messages_web_loop(

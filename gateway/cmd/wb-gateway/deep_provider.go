@@ -184,9 +184,6 @@ func parseProviderError(raw []byte) (code, msg string) {
 // pre-header errors. After the first byte, errors must not start another reply.
 func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string, timing ...*providerTiming) (usage map[string]any, status int, err error) {
 	realm := strings.ToLower(account.Realm)
-	if realm == "phanthy" {
-		return g.deepPhanthyProvider(w, r, account, route, body, model)
-	}
 	var pt *providerTiming
 	if len(timing) > 0 && realm == "codearts" && route != "embeddings" {
 		pt = timing[0]

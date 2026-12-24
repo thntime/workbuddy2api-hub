@@ -184,22 +184,6 @@ def serves(realm, model, allowed=None, allow_unknown=False):
                 for account in accounts)
         except Exception:
             return False
-    if realm == "phanthy":
-        phanthy = proxy.wb_phanthy
-        try:
-            config = phanthy.load_config(proxy.ACCOUNTS_DIR)
-            if not phanthy.configured_config(config):
-                return False
-            pool = phanthy.pool_for(config["accounts_dir"], trigger_auto=False)
-            with pool._lock:
-                accounts = list(pool.accounts)
-            return any(
-                (allowed is None or account.uid in allowed)
-                and account.healthy()
-                and account.has_model(model) and account.model_usable(model)
-                for account in accounts)
-        except Exception:
-            return False
     try:
         texts, _media = proxy._ensure_pools()
     except Exception:
@@ -377,12 +361,6 @@ def retryable(exc):
             return True
         if isinstance(exc, quwork.QuWorkUpstreamError):
             return int(getattr(exc, "status", 0) or 0) == 429
-    phanthy = getattr(proxy, "wb_phanthy", None)
-    if phanthy is not None:
-        if isinstance(exc, (phanthy.PhanthyBusy, phanthy.PhanthyUnavailable)):
-            return True
-        if isinstance(exc, phanthy.PhanthyUpstreamError):
-            return int(getattr(exc, "status", 0) or 0) == 429
     return isinstance(exc, RuntimeError) and str(exc).startswith("no usable account")
 
 
@@ -426,19 +404,6 @@ def _open_quwork(payload, session_key, allowed):
     return stream, account, ""
 
 
-def _open_phanthy(payload, session_key, allowed):
-    proxy = _proxy()
-    phanthy = proxy.wb_phanthy
-    config = phanthy.load_config(proxy.ACCOUNTS_DIR)
-    if not phanthy.configured_config(config):
-        raise phanthy.PhanthyBadRequest(
-            "Phanthy 出口未启用：请到设置页打开「启用 Phanthy 出口」。")
-    body = phanthy.build_chat_body(payload, config)
-    stream, account, _used = phanthy.open_chat(
-        config, body, session_key, allowed_accounts=allowed)
-    return stream, account, ""
-
-
 def open_cross_upstream(payload, session_key=None, target_realm=None,
                         allow_realm_fallback=True, allowed_accounts=None,
                         primary_opener=None, **kwargs):
@@ -470,12 +435,6 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                 return stream, account, effort, "quwork"
             stream, account, effort = _open_quwork(payload, session_key, allowed_accounts)
             return stream, account, effort, "quwork"
-        if realm == "phanthy":
-            if primary_opener is not None:
-                stream, account, _billed, effort = primary_opener()
-                return stream, account, effort, "phanthy"
-            stream, account, effort = _open_phanthy(payload, session_key, allowed_accounts)
-            return stream, account, effort, "phanthy"
         fallback_kwargs = dict(kwargs)
         if allowed_accounts is not None:
             fallback_kwargs["allowed_accounts"] = allowed_accounts
@@ -502,7 +461,7 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
             continue
         body = payload if model == requested else dict(payload, model=model)
         try:
-            if target in ("codearts", "raccoon", "quwork", "phanthy") and index == 0 and primary_opener is not None:
+            if target in ("codearts", "raccoon", "quwork") and index == 0 and primary_opener is not None:
                 stream, account, _billed, effort = primary_opener()
             elif target == "codearts":
                 stream, account, effort = _open_codearts(body, session_key, allowed_accounts)
@@ -510,8 +469,6 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                 stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)
             elif target == "quwork":
                 stream, account, effort = _open_quwork(body, session_key, allowed_accounts)
-            elif target == "phanthy":
-                stream, account, effort = _open_phanthy(body, session_key, allowed_accounts)
             else:
                 attempt_kwargs = dict(kwargs)
                 if allowed_accounts is not None:
@@ -523,7 +480,7 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                     body, session_key=session_key, target_realm=target,
                     allow_realm_fallback=(legacy_first if index == 0 else False),
                     **attempt_kwargs)
-            served = (target if target in ("codearts", "raccoon", "quwork", "phanthy")
+            served = (target if target in ("codearts", "raccoon", "quwork")
                       else str(getattr(account, "realm", "") or target))
             if index:
                 log("[realm-fallback] %s 限流，已改走 %s（%s → %s）"

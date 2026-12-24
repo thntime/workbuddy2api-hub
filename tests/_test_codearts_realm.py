@@ -45,8 +45,16 @@ check("unknown realm clears", entry["realm"] == "", entry)
 
 print("== realm registry ==")
 check("registry REALMS order",
-wb_realm_registry.REALMS == ("intl", "cn", "codearts", "raccoon", "quwork", "phanthy"),
+      wb_realm_registry.REALMS == ("intl", "cn", "codearts", "raccoon", "quwork"),
       wb_realm_registry.REALMS)
+check("Phanthy exit removed from registry",
+      "phanthy" not in wb_realm_registry.REALMS
+      and "phanthy" not in wb_settings.REALMS
+      and not hasattr(wb_settings, "phanthy_config")
+      and not hasattr(wb_proxy, "reconcile_phanthy_realm"))
+check("Phanthy backend modules removed",
+      not os.path.exists(os.path.join(ROOT, "backend", "wb_phanthy.py"))
+      and not os.path.exists(os.path.join(ROOT, "backend", "wb_phanthy_crypto.py")))
 check("wb_settings.REALMS derives from registry",
       wb_settings.REALMS == ("",) + wb_realm_registry.REALMS,
       wb_settings.REALMS)
@@ -58,7 +66,7 @@ check("realm fallback realms derive from registry",
       wb_realm_fallback._REALMS == wb_realm_registry.REALMS,
       wb_realm_fallback._REALMS)
 check("activity realms unchanged and from registry",
-wb_activity.REALMS == ("cn", "intl", "quwork", "phanthy")
+      wb_activity.REALMS == ("cn", "intl", "quwork")
       and wb_activity.REALMS == wb_realm_registry.ACTIVITY_REALMS,
       wb_activity.REALMS)
 check("registry capability flags",

@@ -29,8 +29,6 @@ def accounts(app, handler, path, payload):
         return handler._handle_raccoon(path, payload)
     if path.startswith("/quwork"):
         return handler._handle_quwork(path, payload)
-    if path.startswith("/phanthy"):
-        return handler._handle_phanthy(path, payload)
     if path == "/realm":
         # 默认出口切换不依赖账号池：池子不可用时仍然要能把出口改回来。
         return handler._route_realm(payload)
@@ -210,10 +208,6 @@ def realm(app, handler, payload):
     if new_realm == "quwork" and not app._realm_selectable("quwork"):
         return handler._error(
             400, "quwork realm is not configured; enable it in settings first",
-            "invalid_request_error")
-    if new_realm == "phanthy" and not app._realm_selectable("phanthy"):
-        return handler._error(
-            400, "phanthy realm is not configured; enable it in settings first",
             "invalid_request_error")
     app.save_persisted_realm(new_realm)
     return handler._json(200, {"ok": True, "current": app.CURRENT_REALM, "persisted": True})

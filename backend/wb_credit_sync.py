@@ -34,7 +34,6 @@ MIN_INTERVAL_BY_REALM = {
     "codearts": 60.0,
     "raccoon": 90.0,
     "quwork": 60.0,
-    "phanthy": 60.0,
 }
 MAX_PLAUSIBLE_DELTA = 5000.0
 
@@ -189,16 +188,6 @@ class CreditAutoSync:
                     self._baseline[("quwork", str(acct.uid))] = float(c)
         except Exception:
             pass
-        try:
-            import wb_phanthy
-            pool = wb_phanthy.pool_for(accounts_dir, trigger_auto=False)
-            for acct in list(getattr(pool, "accounts", []) or []):
-                c = getattr(acct, "auth", {}).get("credit") if isinstance(
-                    getattr(acct, "auth", None), dict) else None
-                if c is not None:
-                    self._baseline[("phanthy", str(acct.uid))] = float(c)
-        except Exception:
-            pass
 
     def _poll_events(self, now):
         path = self._ledger_path()
@@ -239,9 +228,9 @@ class CreditAutoSync:
                 self._pending[key] = entry
             else:
                 entry["last"] = now
-            if realm_s in ("codearts", "raccoon", "quwork", "phanthy") and float(credit or 0.0) > 0:
+            if realm_s in ("codearts", "raccoon", "quwork") and float(credit or 0.0) > 0:
                 entry["mixed"] = True
-            elif realm_s in ("codearts", "raccoon", "quwork", "phanthy"):
+            elif realm_s in ("codearts", "raccoon", "quwork"):
                 entry["items"].append(((eid, estimate_key(raw)), _event_weight(pt, ct_cache, ct_out)))
 
     def _due_keys(self, now):
@@ -256,7 +245,7 @@ class CreditAutoSync:
                 15.0,
                 1800.0,
             )
-            if realm_s in ("raccoon", "quwork", "phanthy") and min_iv < 60.0:
+            if realm_s in ("raccoon", "quwork") and min_iv < 60.0:
                 min_iv = 60.0
             last_ref = self._last_refresh.get(key, 0.0)
             if now - last_ref < min_iv:
@@ -334,19 +323,6 @@ class CreditAutoSync:
                     return False, None
                 wb_quwork.ensure_access_token(acct, cfg)
                 wb_quwork.fetch_balance(acct, cfg, timeout=15.0)
-                return True, acct.available_credits()
-            except Exception:
-                return False, None
-
-        if realm_s == "phanthy":
-            try:
-                import wb_phanthy
-                cfg = wb_phanthy.load_config(accounts_dir)
-                pool = wb_phanthy.pool_for(accounts_dir, trigger_auto=False)
-                acct = pool.get(uid_s)
-                if acct is None or getattr(acct, "disabled", False):
-                    return False, None
-                wb_phanthy.refresh_credits(cfg, [uid_s])
                 return True, acct.available_credits()
             except Exception:
                 return False, None
@@ -431,7 +407,7 @@ class CreditAutoSync:
             return
         if realm_s == "codearts":
             delta = metric - prev
-        elif realm_s in ("raccoon", "quwork", "phanthy"):
+        elif realm_s in ("raccoon", "quwork"):
             delta = prev - metric
         else:
             delta = 0.0

@@ -115,7 +115,7 @@ class RequestAuth:
             return ""
         if realm == "raccoon":
             return ""
-        if realm in ("quwork", "phanthy"):
+        if realm == "quwork":
             return ""
         owner = app.exclusive_realm(model)
         if not owner or owner == realm:
@@ -332,8 +332,6 @@ class RequestAuth:
         if path.startswith("/raccoon"):
             return True
         if path.startswith("/quwork"):
-            return True
-        if path.startswith("/phanthy"):
             return True
         return False
 

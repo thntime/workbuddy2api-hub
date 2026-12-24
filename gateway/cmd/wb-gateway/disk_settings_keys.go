@@ -22,7 +22,7 @@ func (m diskFields) read(name string, dest any) bool {
 
 func diskRealm(s string) bool {
 	switch s {
-	case "cn", "intl", "codearts", "raccoon", "quwork", "phanthy":
+	case "cn", "intl", "codearts", "raccoon", "quwork":
 		return true
 	}
 	return false

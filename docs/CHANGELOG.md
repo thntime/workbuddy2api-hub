@@ -1,3 +1,8 @@
+## v2.8.6.1 · 移除 Phanthy 出口
+
+- 因 PhanthyCode 账号封号，彻底移除 Phanthy 第六出口：Python / Go 内核、设置项、模型目录、API Key 绑定、面板入口、账号管理、签到与积分同步、测试、文档和打包清单全部删除；出口列表恢复为 `intl` / `cn` / `codearts` / `raccoon` / `quwork`。
+- 线上同步清理：删除 Phanthy 专用 API Key、`settings.phanthy`、`unified_models` 的 Phanthy 映射与 `accounts/phanthy/` 账号凭据；其它出口与在用 Key 保持不变。
+
 ## v2.8.6.0
 - **修复「网关模型清单」空数组 `selected_models: []` 阻塞 `/v1/models` 返回**：未勾选任何模型时视为不限制、默认全放行，仅在勾选了部分模型时启用白名单过滤。
 - **新增国际版 `HTTP 429 / 14017` 按需自动激活（Python + Go 双内核）**：仅在国际版触发 `429 / 14017`（试用未激活）时自动走注册地区完善与海外试用激活链路并领取一次性试用包（默认 `SG`，可通过 `WB_INTL_ACTIVATE_REGION` 覆盖，同账号 10 分钟冷却、单请求最多重试 1 次）。
@@ -11,52 +16,6 @@
   - `#218`（@daviesjoin-afk）修正 CodeArts OAuth 中转错误映射、重复回调幂等与多标签会话回退；
   - `#219`（@daviesjoin-afk）Go 内核 CodeArts 用量明细支持平均速度与消耗积分差值结算；
   - `#221`（@juersss）修复 Go 策略每 30 秒重建导致 `X-Conversation-ID` 随机变更、prompt 缓存概率性失效，并对齐 Python 会话亲和键继承。
-
-## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度
-
-- **修复 Phanthy 缓存命中始终显示 0**：Go 与 Python 的 Anthropic SSE 适配器原先只读取 `message_start.input_tokens` 和 `message_delta.output_tokens`，忽略上游在 `message_delta` 返回的 `input_tokens` / `cache_read_input_tokens` / `cache_creation_input_tokens`（以及 `billing_usage.openai_usage` 中的 `prompt_tokens` 与 `cached_tokens`）。现在统一回传 `cached_tokens`、`prompt_cache_hit_tokens`、`cache_read_input_tokens`、`prompt_cache_write_tokens` 与 `prompt_tokens_details.cached_tokens`，并用最终未缓存输入 + 缓存读写得到正确的 `prompt_tokens` / `total_tokens`；Chat 流式与非流式、Responses、Messages 共用同一 usage 汇总，看板的缓存命中与缓存 token 统计恢复。真机同前缀连续请求验证：上游 `cache_read_input_tokens` 8000，旧适配器记 0。
-- **账号页信息密度优化（仅桌面端）**：压缩 WorkBuddy 与 Phanthy 账号区页头、筛选条、工具栏和表头留白，WorkBuddy 账号行高约 70px → 57px、操作按钮 24px 仍可点；Phanthy 账号表改用具名列宽（`pa-col-*`）替代内联 36px/300px 固定宽度，操作按钮不换行，行高约 71px → 45px，且当昵称就是邮箱时不再重复显示同一邮箱行。移动端 ≤640px 的卡片布局、列显示开关与排序不变。`_test_phanthy_ui.js` 扩到 70 checks。
-- 验证：`go test -count=1 ./...` 四包全绿（新增 `TestDeepProviderPhanthyCacheUsage` 覆盖 Chat 流式/非流式、Responses、Messages 的 cache read/write 字段）；`tests/_test_phanthy_routing.py` 30 checks 全过（新增 Python 缓存 usage 回归）；`tests/_test_phanthy_ui.js` 70 checks、账号页/移动端/小浣熊 UI 回归通过。
-
-## v2.8.5.7 · Go 内核 Phanthy 推理出口
-
-- Go `engine=go` 现在接受 `realm=phanthy` 的 API Key、默认出口/优先级/互备链和 `unified_models` 映射；修复该 Key 造成 `--check-config` 返回 `auth` 并让整个 Go policy 不可用的问题。同一 `api_keys` + `phanthy.enabled=true` 的隔离 fixture，旧 v2.8.5.6 镜像返回 `{"ok":false,"reason":"auth"}`，新二进制返回 `{"ok":true}`。
-- 新增 Go 原生 Phanthy provider：读取账号文件的三把 Ed25519 密钥与 `accounts/phanthy/catalog.json` 的 20 条目录，按 `desktop-device-v1` / `v1` / `desktop-inference-v2` canonical 签名，执行 access token 刷新、设备注册、`activities/summary`、`task_quality` 预检；请求体转换对齐 Python 的 system/messages cache_control、`max_tokens`、工具、tool_choice 和 thinking 档位。Chat / Responses / Messages 的流式、非流式、工具与思考均经统一翻译层输出，usage 结算不变。
-- `401` / `403` / `429` 可换号重试；Phanthy 403 `request_not_authorized` 会先强刷 inference token 再重签一次；缺凭据返回语义化错误，不把上游/签名异常变成 500，也不把 token 写入日志或错误文本。刷新/注册结果原子写回账号文件；新增同步 `diskWatcher` reload hook，使刚发生 token 刷新后的下一请求立即使用新 policy，不再等一秒轮询或被 `current=false` 误拒。
-- `wb_deep_providers.accounts()` 为 managed policy 快照新增安全的 Phanthy `signing` 投影（仅所需密钥/时钟字段）和完整 20 条 live catalog，不改变 OAuth、签到、余额等 Python 管理面；`tests/_test_phanthy_go_export.py` 覆盖该投影。
-- 新增 Phanthy 专属 Go 测试（磁盘 policy/目录/元数据、真实 Ed25519 假上游、三协议流式非流式、思考/工具、token 刷新/注册持久化、同步 reload、401/403/429 换号、缺凭据/错误语义）与 Python 快照测试。全量 `go test -count=1 ./...` 四个包全绿；全量 Python `tests/run_all.py --jobs 4` 406 passed / 0 failed / 0 skipped。
-
-## v2.8.5.6 · Phanthy 主面板入口与安全清理
-
-### Phanthy 主面板入口（仅 Python 内核）
-
-- 将 Phanthy 从右下角浮层迁入主面板并删除旧 `phanthyOpenBtn`/`phanthyModal`：总览卡片、三个 realm 菜单、网关默认出口、`switchViewRealm('phanthy')` / `?view=phanthy`、`isExternalView` 隐藏 WorkBuddy 区、30s/visibility 刷新全部接通；默认仍关闭，停用隐藏入口，全部视图包含 Phanthy。
-- 账号页新增与 QuWork 同级的 `phanthyAccountsSection`（仅 phanthy/all 显示）：搜索、状态筛选、显示列、多选、批量/单行测试、启停、签到、刷新余额、保活、清冷却、删除、逐项成功/失败反馈；OAuth 生成链接 + 完整回跳粘贴 + 含 refresh_token 的凭据 JSON 导入都在此区。新增 `frontend/web/phanthy-accounts.css` / `.js`，dashboard 只保留 wb-panel 标记，portable 清单同步。
-- 接入页模型调用 Key 的固定出口下拉/徽章改由 `REALM_META` 派生；启用后出现「固定 Phanthy 出口」，停用后已绑定 Key 仍保留绑定。模型目录显示真实 PhanthyCode 目录（20 条，含上下文/输出上限/思考档位），切走不串。用量页补 `data-realm=phanthy`、白名单、sync 显隐，并修复「用量明细 → 按账号」把所有非国际版标成国内版的问题（改由 `realmShortLabel` 渲染 Phanthy 徽章）。
-- 设置 → 集成与限额新增「Phanthy 接入」section（唯一启用开关，自动签到、自动刷新余额、并发、管理超时、流式超时），保存 `settings.phanthy` 并回显；分组计数自动更新。互备模型表增加 Phanthy 列（仅启用显示）并补齐 colgroup/th、行构建、读取和保存映射。
-- `_test_phanthy_ui.js` 扩展为 66 checks：按生产约定展开 CSS/JS，在 VM 执行真实模块，覆盖设置回填/保存、筛选/显示列/多选、OAuth、凭据导入、逐项反馈、可见性联动与用量账号标签；QuWork 既有测试未改。
-- 回归：`run_all.py phanthy` 4 passed；`run_all.py --jobs 4` 405 passed / 0 failed / 0 skipped。反证：临时删 `REALM_ORDER.push('phanthy');` 使 UI 测试红，原样恢复后 66 checks 绿；隔离 8799 真账号验证总览、账号、设置启停/回显、模型目录 20 条、用量过滤与账号标签、互备表及已绑定 Key 的停用保留。互备表实测：临时加 `phanthy-ui-alias` → `deepseek-v4.1-flash-1017` 并启用后 reload 保留，`/v1/models?realm=phanthy` 从 20 变 21 并出现该统一名，`resolve_exit_model` 返回目标 id；验完已恢复空表/关闭。
-
-### 安全清理
-
-- 移除更新检查与 Windows 便携更新器中的内置 GitHub 只读令牌。`GITHUB_TOKEN` 现在是唯一可选凭据：未设置时匿名请求，公开仓库可匿名读取 Releases，并保留 API 低配额失败后改走网页端点的回退。相应测试改为断言默认匿名、未配置时不发送 `Authorization`，且源码不再包含内嵌 token。
-
-## v2.8.5.5 · Phanthy 真机目录、思考与签到排程修正
-
-- 按真实 `/api/phanthy_code/models` 的 `limits.max_output_tokens` 与 `capabilities.reasoning_efforts` 归一化模型目录：输出上限为 128000，思考档位保留并将 `none` 映射为现有网关的 `off`。真机 20 个模型与网关 `/v1/models?realm=phanthy` 的 id 集合完全一致，上下文与输出上限零差异。
-- 对齐 PhanthyCode 0.2.21：`max_tokens=min(目录输出上限,128000)`；system / messages 统一为 block 数组，前两条 system 与最后两条非 system 消息补 `cache_control`；有工具时默认 `tool_choice={"type":"auto"}`；`reasoning_effort` 的 `none/off/disabled` 不发送 `thinking`，`med` 归并为 `medium`；`x-phanthy-cli-device` 改为 base64url 的 `0.2.21` 虚拟设备指纹 JSON。
-- 签到结果补 `checked_at`，成功（claimed/done）后写 `next_checkin_at` 为下一个 UTC+8 零点，让 `wb_scheduler.run_due_checkins` 次日到点再自动领取；真机已验证当日自动签到 300 points、手动重复签到均 done 且钱包不再增加。
-- 真机验收：OAuth 登录成功；`/v1/models?realm=phanthy` 200（20 个）；Chat 流式 200 / non-stream 200 均为 `\n\nOK` 并带 usage、`finish_reason=stop` 与思考；Responses 200；开启 `WB_ENABLE_ANTHROPIC_MESSAGES=1` 后 Messages 200；面板余额 3300 等于 `wallet.availablePoints` 3300。
-
-## v2.8.5.4 · Phanthy 第六出口（仅 Python 内核）
-
-- 新增 `realm=phanthy`（显示名 Phanthy，默认关闭）：账号登记表、设置薄包装、默认出口选择、API Key 绑定、模型目录、Chat / Responses / Messages 三类入口与互备路由接入。目录读 `/api/phanthy_code/models` 并校验 `schema_version=1`，缓存上下文/输出/倍率/思考档位；只有接口失败才退回静态目录。
-- 新增 `backend/wb_phanthy_crypto.py`（纯标准库 Ed25519、SPKI/PKCS8、base64url、installationId）与 `backend/wb_phanthy.py`：`phanthy-code-cli` OAuth PKCE S256 授权链接/回跳换票、凭据 JSON 导入、access token 单飞续期、每账号独立 identity/device/inference 三把密钥、设备注册、`desktop-inference-v2` 12 段签名、0.2.21 `task_quality` 对话前预检（校验 `schemaVersion=1` + `acknowledged`）、`request_not_authorized` 换票重签。400/404 不换号；401/402/403/429/5xx 走既有错误分类。
-- 余额读取 `wallet.availablePoints`；每日签到优先使用 `daily.server_date`（缺失时 UTC+8 日期），幂等键 `daily:<installationId>:<day>`，409 当已签；到账金额以领取前后钱包差核对，拿不到差值时保守记已领取不记历史奖励；签到失败不影响对话。已接 `wb_credit_sync`（余额差回填）与 `wb_scheduler`（到期自动签到），用量进入现有账本与按账号统计。
-- 看板新增右下角「Phanthy 接入」浮层：OAuth 链接/回跳粘贴、凭据导入、启停、默认出口、余额刷新、签到与账号操作；CSS/JS 内联在 `frontend/dashboard.html`，不增加新的前端资产文件。
-- 新增四套测试（`_test_phanthy_native.py`、`_test_phanthy_routing.py`、`_test_phanthy_credits.py`、`_test_phanthy_ui.js`）与 `_fake_phanthy.py` 假上游（真实验签、三类入口、签到幂等、UI 契约）。README 套件计数更新为 405（307 Python + 98 JS）。
-- 真账号验收受本机无 Phanthy 凭据阻塞，详见 `BLOCKED.md`；Go 内核与 `wb_deep_providers.py` 按任务书留待下一本。
-
 ## v2.8.5.3
 
 - **修复 Go provider 路径（CodeArts / Raccoon / QuWork）最近请求的推理强度、首字与速度为空**：
@@ -213,7 +172,7 @@
 
 ## v2.7.7.2
 
-- 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载只读取可选的 `GITHUB_TOKEN` 环境变量，未设置时匿名，无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
+- 设置页移除「GitHub 访问令牌」输入框与保存按钮；更新检查和 Release 资产下载改用系统内置的只读 GitHub 令牌（`GITHUB_TOKEN` 环境变量仍优先），无需也不允许在面板配置。移除 `update_check_token` 设置项及相关接口。
 
 ## v2.7.7.1
 

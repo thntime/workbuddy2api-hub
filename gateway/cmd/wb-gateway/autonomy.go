@@ -126,7 +126,7 @@ func (a *autonomy) capture(p *deepPolicy) {
 		source := localSource(p, account)
 		sub := ""
 		switch source.realm {
-		case "codearts", "raccoon", "quwork", "phanthy":
+		case "codearts", "raccoon", "quwork":
 			sub = source.realm
 		case "cn", "intl":
 		default:

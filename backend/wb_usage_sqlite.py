@@ -535,7 +535,7 @@ def recent(db, state, realm, filters, cap, page, limit):
     for raw, _ in rows:
         row = json.loads(raw)
         fill_rates(row)
-        if row.get("realm") in ("codearts", "raccoon", "quwork", "phanthy") and not row.get("credit"):
+        if row.get("realm") in ("codearts", "raccoon", "quwork") and not row.get("credit"):
             estimate_targets.append((row, raw))
         page_rows.append(row)
     if estimate_targets:

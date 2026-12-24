@@ -87,27 +87,12 @@ type deepEngine struct {
 	pool                  *dispatch.Pool
 	rescue                *contentRescueMemory
 	policy                atomic.Pointer[deepPolicy]
-	localReload           func(time.Time) bool
 	blocked               atomic.Bool
 	active                atomic.Int64
 	settled               atomic.Int64
 	standalone            bool
 	legacyLimitEventsPath string
 	codeArtsCredit        *codeArtsCreditTracker
-}
-
-// reloadDeepPolicy 让 managed 与 autonomous 两条路径在等待队列看到过期
-// snapshot 时都能向唯一的 diskWatcher 同步要新 policy。Phanthy 的 token
-// 刷新会原子写回账号文件；如果只能等下个一秒 tick，紧随其后的请求会被
-// current=false 误拒。diskWatcher 自己串行化并重新校验 revision。
-func (g *gateway) reloadDeepPolicy(now time.Time) bool {
-	if g.panel != nil && g.panel.watcher != nil {
-		return g.panel.watcher.reload(now)
-	}
-	if g.deep != nil && g.deep.localReload != nil {
-		return g.deep.localReload(now)
-	}
-	return false
 }
 
 func openDeep(file, epoch string) (*deepEngine, error) {
@@ -639,7 +624,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		nativeError(streamWriter{w}, bucket, code, false, msg)
 	}
 	valid := p.current()
-	if !valid && g.reloadDeepPolicy(time.Now()) {
+	if !valid && g.panel != nil && g.panel.watcher.reload(time.Now()) {
 		p = d.policy.Load()
 		valid = p.current()
 	}
@@ -737,10 +722,6 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			routeLower(r.Header.Get("X-Realm")) == "quwork" || routeLower(r.URL.Query().Get("realm")) == "quwork" {
 			requested = "deepseek-flash"
 		}
-		if key, ok := dispatch.RouteKey(p.Config, secret); ok && key.Realm == "phanthy" ||
-			routeLower(r.Header.Get("X-Realm")) == "phanthy" || routeLower(r.URL.Query().Get("realm")) == "phanthy" {
-			requested = "Phanthy-fast"
-		}
 		body["model"] = requested
 	}
 	model := requested
@@ -797,9 +778,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	rebuild:
 		latest := d.policy.Load()
 		if latest == p && !p.current() {
-			if !retriedStale {
+			if !retriedStale && g.panel != nil {
 				retriedStale = true
-				g.reloadDeepPolicy(time.Now())
+				g.panel.watcher.reload(time.Now())
 				latest = d.policy.Load()
 			}
 			if !latest.current() {
@@ -871,7 +852,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				if len(a.Models) == 0 {
 					continue
 				}
-			} else if !chat && (a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy") {
+			} else if !chat && (a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork") {
 				continue
 			}
 			if _, held := d.restricted.Load(a.UID); held {
@@ -883,9 +864,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			beforeFilter := len(cfg.Accounts)
 			cfg = p.local.filter(p, cfg)
 			if beforeFilter > 0 && len(cfg.Accounts) == 0 {
-				if !retriedStale {
+				if !retriedStale && g.panel != nil {
 					retriedStale = true
-					if g.reloadDeepPolicy(time.Now()) {
+					if g.panel.watcher.reload(time.Now()) {
 						if newP := d.policy.Load(); newP != p && newP.current() {
 							goto rebuild
 						}
@@ -1072,7 +1053,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
 		}
-		provider := a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy" || routeName == "embeddings"
+		provider := a.Realm == "codearts" || a.Realm == "raccoon" || a.Realm == "quwork" || routeName == "embeddings"
 		var plan nativePlan
 		if chat && !provider {
 			if p.ReplacePrompt {
@@ -1207,7 +1188,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					// Use the latest CodeArts attempt's timing, not a failed attempt's.
 					first = timing.first
 					providerDone = timing.done
-				} else if a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy" {
+				} else if a.Realm == "raccoon" || a.Realm == "quwork" {
 					// 本地 deepWriter.onContent 已在首个正文帧回填这些 Provider
 					// 路径的 first；上游 timing 只覆盖 CodeArts，不能在这里清零。
 					providerDone = time.Time{}
@@ -1245,8 +1226,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					status = 502
 				}
 				retry5xx := p.RetryTransient && chat && (status == 500 || status == 502 || status == 503 || status == 504)
-				phanthyAuthRetry := a.Realm == "phanthy" && (status == 401 || status == 403)
-				if provider && !blocked && (status == 429 || retry5xx || phanthyAuthRetry) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
+				if provider && !blocked && (status == 429 || retry5xx) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 					input.Exclude = append(input.Exclude, a.UID)
 					last = lease
 					lease.Release(status)

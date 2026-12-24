@@ -39,7 +39,7 @@ func (g *gateway) serveCompat(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	p := d.policy.Load()
-	if !p.current() && g.reloadDeepPolicy(time.Now()) {
+	if !p.current() && g.panel != nil && g.panel.watcher.reload(time.Now()) {
 		p = d.policy.Load()
 	}
 	if !p.current() {

@@ -79,11 +79,11 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("- upstream release", out)
 
     def test_changelog_conflict_keeps_suffixed_local_heading_without_stale_base(self):
-        # v2.8.5.8 的标题带后缀「· Phanthy …」；上游新段末尾又带回旧版
+        # v2.8.5.8 的标题带说明后缀；上游新段末尾又带回旧版
         # `## v2.8.5` 标题，不能把它留下变成空段，也不能删本地四段式标题。
         text = (
             "<<<<<<< HEAD\n"
-            "## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度\n"
+            "## v2.8.5.8 · 账号页信息密度\n"
             "=======\n"
             "## v2.8.6\n\n"
             "- upstream release\n\n"
@@ -94,34 +94,11 @@ class ConflictResolutionTests(unittest.TestCase):
         )
         out = S.resolve_conflict_text("docs/CHANGELOG.md", text, "2.8.6")
         self.assertIn("## v2.8.6.0\n", out)
-        self.assertIn("## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度\n", out)
+        self.assertIn("## v2.8.5.8 · 账号页信息密度\n", out)
         self.assertNotRegex(out, r"(?m)^## v2\.8\.5$")
         self.assertLess(out.index("## v2.8.6.0"), out.index("## v2.8.5.8"))
         self.assertIn("- upstream release", out)
         self.assertIn("- shared body", out)
-
-    def test_deep_provider_conflict_keeps_local_phanthy_and_upstream_timing(self):
-        text = (
-            "\trealm := strings.ToLower(account.Realm)\n"
-            "<<<<<<< HEAD\n"
-            '\tif realm == "phanthy" {\n'
-            "\t\treturn g.deepPhanthyProvider(w, r, account, route, body, model)\n"
-            "=======\n"
-            "\tvar pt *providerTiming\n"
-            '\tif len(timing) > 0 && realm == "codearts" && route != "embeddings" {\n'
-            "\t\tpt = timing[0]\n"
-            ">>>>>>> v2.8.6\n"
-            "\t}\n"
-        )
-        out = S.resolve_conflict_text(
-            "gateway/cmd/wb-gateway/deep_provider.go", text, "2.8.6"
-        )
-        self.assertIn('if realm == "phanthy" {', out)
-        self.assertIn("return g.deepPhanthyProvider(", out)
-        self.assertIn("\t}\n\tvar pt *providerTiming\n", out)
-        self.assertIn("pt = timing[0]\n\t}\n", out)
-        self.assertEqual(out.count("{"), out.count("}"))
-        self.assertNotIn("<<<<<<<", out)
 
     def test_deep_engine_conflict_keeps_oncontent_and_provider_done(self):
         text = (
@@ -417,10 +394,8 @@ class LocalSemanticFixTests(unittest.TestCase):
             self.assertEqual(again, [])
             with io.open(path, encoding="utf-8") as handle:
                 merged = handle.read()
-            self.assertIn(
-                'a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy"',
-                merged,
-            )
+            self.assertIn('a.Realm == "raccoon" || a.Realm == "quwork"', merged)
+            self.assertNotIn("phanthy", merged)
             self.assertIn("first = timing.first", merged)
             self.assertEqual(merged.count("first = 0"), 1)
 

@@ -76,7 +76,7 @@ func scanRevision(dir string, cache map[string]diskEntry) ([32]byte, error) {
 	}
 	h := sha256.New()
 	seen := map[string]bool{}
-	for _, sub := range []string{"", "raccoon", "codearts", "quwork", "phanthy"} {
+	for _, sub := range []string{"", "raccoon", "codearts", "quwork"} {
 		base := filepath.Join(dir, sub)
 		if _, e := os.Lstat(base); sub != "" && os.IsNotExist(e) {
 			continue
@@ -405,7 +405,6 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	g.deep.standalone = true
 	g.deep.resident = true
 	w := diskWatcher{dir: accounts, engine: g.deep}
-	g.deep.localReload = w.reload
 	if !w.readyPolicy() {
 		return errDiskPolicy
 	}

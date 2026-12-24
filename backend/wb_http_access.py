@@ -23,7 +23,7 @@ def initialize(runtime):
     # /v1/usage reports account-level spend and is gated by the panel session.
     app.MANAGEMENT_PATH_PREFIXES = ("/v1/usage", "/usage", "/accounts", "/settings",
                                 "/tasks", "/scheduler", "/panel", "/logs",
-        "/codearts", "/raccoon", "/quwork", "/phanthy")
+                                "/codearts", "/raccoon", "/quwork")
     app._lock = threading.Lock()
     app._login_lock = threading.Lock()
     app._live_usage = app._LiveUsage()

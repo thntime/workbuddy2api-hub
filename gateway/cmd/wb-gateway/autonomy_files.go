@@ -22,41 +22,24 @@ type diskCredential struct {
 	RefreshRevoked                            bool
 	LastAuthError                             string
 	ExpiresAt                                 json.RawMessage
-	RestrictedUntil                           float64
-	CooldownUntil                             float64
-	CooldownUntilSnake                        float64 `json:"cooldown_until"`
+	RestrictedUntil, CooldownUntil            float64
 	Weight                                    int
 	DisabledModels                            []string
-	DisabledModelsSnake                       []string `json:"disabled_models"`
 	ModelCaps                                 map[string]struct {
 		Reset  float64
 		Tokens int64
 	}
-	UserID             string `json:"user_id"`
-	CloudToken         string `json:"cloud_dragon_token"`
-	AccessKey          string `json:"access_key_id"`
-	SecretKey          string `json:"secret_access_key"`
-	Expiration         string
-	RaccoonToken       string          `json:"access_token"`
-	RaccoonExpires     json.RawMessage `json:"expires_at"`
-	LLMToken           string          `json:"llm_token"`
-	SnakeProxySlot     string          `json:"proxy_slot"`
-	ClientDeviceID     string          `json:"client_device_id"`
-	Capped             bool            `json:"session_capped"`
-	Disabled           bool            `json:"disabled"`
-	ManualDisabled     bool            `json:"manual_disabled"`
-	RefreshToken       string          `json:"refresh_token"`
-	PhanthyScope       string          `json:"account_scope"`
-	IdentitySeed       string          `json:"identity_seed"`
-	DeviceSeed         string          `json:"device_seed"`
-	InferenceSeed      string          `json:"inference_seed"`
-	IdentityPublic     string          `json:"identity_public"`
-	DevicePublic       string          `json:"device_public"`
-	InferencePublic    string          `json:"inference_public"`
-	InstallationID     string          `json:"installation_id"`
-	RegisteredAt       float64         `json:"registered_at"`
-	InferenceToken     string          `json:"inference_token"`
-	InferenceExpiresAt float64         `json:"inference_expires_at"`
+	UserID         string `json:"user_id"`
+	CloudToken     string `json:"cloud_dragon_token"`
+	AccessKey      string `json:"access_key_id"`
+	SecretKey      string `json:"secret_access_key"`
+	Expiration     string
+	RaccoonToken   string          `json:"access_token"`
+	RaccoonExpires json.RawMessage `json:"expires_at"`
+	LLMToken       string          `json:"llm_token"`
+	SnakeProxySlot string          `json:"proxy_slot"`
+	ClientDeviceID string          `json:"client_device_id"`
+	Capped         bool            `json:"session_capped"`
 }
 
 func readCredentials(dir, provider string) map[string]diskCredential {
@@ -106,16 +89,6 @@ func readCredentials(dir, provider string) map[string]diskCredential {
 			if d.ProxySlot == "" {
 				d.ProxySlot = d.SnakeProxySlot
 			}
-		case "phanthy":
-			if d.AccessToken == "" {
-				d.AccessToken = strings.TrimPrefix(d.RaccoonToken, "Bearer ")
-			}
-			if len(d.ExpiresAt) == 0 {
-				d.ExpiresAt = d.RaccoonExpires
-			}
-			if d.UID == "" {
-				d.UID = d.PhanthyScope
-			}
 		default:
 			if d.UID == "" {
 				if staticKey(d.AccessToken) {
@@ -125,12 +98,6 @@ func readCredentials(dir, provider string) map[string]diskCredential {
 					d.UID, _ = tokenClaims(d.AccessToken)
 				}
 			}
-		}
-		if d.CooldownUntilSnake > d.CooldownUntil {
-			d.CooldownUntil = d.CooldownUntilSnake
-		}
-		if len(d.DisabledModelsSnake) > 0 {
-			d.DisabledModels = append(d.DisabledModels, d.DisabledModelsSnake...)
 		}
 		d.UID = strings.TrimSpace(d.UID)
 		if d.UID == "" {
@@ -228,15 +195,6 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 		// Python 的 chat 路径只要 llm_token 存在就直接使用，不因 access_token
 		// 到期而停聊；因此这里也不把 access_token 的 expires_at 作为租约期限。
 		expires = 0
-	case "phanthy":
-		token = strings.TrimSpace(d.AccessToken)
-		if d.Disabled || d.ManualDisabled ||
-			token == "" || !matchCredential(a.Headers, "Authorization", "Bearer "+token) ||
-			!phanthyDiskSigningMatches(d, a.Signing) {
-			return empty, false
-		}
-		// access/inference token 都由 Go provider 按需刷新，账号健康不看短命 token 的到期。
-		expires = 0
 	default:
 		if d.explicitlyRevoked() || d.Realm != "" && d.Realm != id.realm || staticKey(token) && id.realm != "cn" {
 			return empty, false
@@ -245,7 +203,7 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 			return empty, false
 		}
 	}
-	if id.realm != "codearts" && id.realm != "phanthy" {
+	if id.realm != "codearts" {
 		if token == "" || !matchCredential(a.Headers, "Authorization", "Bearer "+token) {
 			return empty, false
 		}
@@ -255,7 +213,7 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 			expires = exp
 		}
 	}
-	if expires < 0 || a.Expires < 0 || expires == 0 && !staticKey(token) && id.realm != "quwork" && id.realm != "phanthy" {
+	if expires < 0 || a.Expires < 0 || expires == 0 && !staticKey(token) && id.realm != "quwork" {
 		return empty, false
 	}
 	if a.Expires > 0 && (expires == 0 || a.Expires < expires) {

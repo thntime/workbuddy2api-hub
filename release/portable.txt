@@ -170,8 +170,6 @@ wb_image_format.py
 wb_media_client.py
 wb_media_tasks.py
 wb_model_fallback.py
-wb_phanthy.py
-wb_phanthy_crypto.py
 wb_pool_media.py
 wb_pool_scope.py
 wb_pool_text.py
@@ -255,8 +253,6 @@ web/kernel.js
 web/monitor.html
 web/quwork-accounts.css
 web/quwork-accounts.js
-web/phanthy-accounts.css
-web/phanthy-accounts.js
 web/selftest.css
 web/selftest.html
 web/selftest.js
