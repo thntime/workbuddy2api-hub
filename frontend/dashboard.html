@@ -13529,6 +13529,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div id="autoCodeartsSummary" class="tw-help-tight">状态加载中…</div>
       <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px">
         <label class="tw-check-row"><input id="autoCodeartsAutoCheckin" type="checkbox"> credits_auto_claim</label>
+        <button type="button" class="sec" onclick="automationSelectAllOutlet('codearts')">全选</button>
+        <button type="button" class="sec" onclick="automationPauseOutlet('codearts')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('codearts',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('codearts',this)">立即执行</button>
         <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
@@ -13542,6 +13544,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row"><input id="autoRaccoonAutoCheckin" type="checkbox"> credits_auto_claim</label>
         <label class="tw-check-row">checkin_windows <input id="autoRaccoonWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoRaccoonWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
         <label class="tw-check-row">low_credit_threshold <input id="autoRaccoonLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <button type="button" class="sec" onclick="automationSelectAllOutlet('raccoon')">全选</button>
+        <button type="button" class="sec" onclick="automationPauseOutlet('raccoon')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('raccoon',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('raccoon',this)">立即执行</button>
         <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
@@ -13555,6 +13559,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row"><input id="autoQuworkAutoCheckin" type="checkbox"> credits_auto_claim</label>
         <label class="tw-check-row">checkin_windows <input id="autoQuworkWindowStart" type="time" value="08:00" class="tw-control tw-control-compact"> ~ <input id="autoQuworkWindowEnd" type="time" value="22:00" class="tw-control tw-control-compact"></label>
         <label class="tw-check-row">low_credit_threshold <input id="autoQuworkLowThreshold" type="number" min="0" step="1" value="0" class="tw-control tw-control-compact" style="width:80px"></label>
+        <button type="button" class="sec" onclick="automationSelectAllOutlet('quwork')">全选</button>
+        <button type="button" class="sec" onclick="automationPauseOutlet('quwork')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('quwork',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('quwork',this)">立即执行</button>
         <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
@@ -43193,6 +43199,8 @@ function automationSwitchOutlet(key){ return window.__automationSwitchOutletImpl
 function automationSaveOutlet(key, btn){ return window.__automationSaveOutletImpl ? window.__automationSaveOutletImpl(key, btn) : undefined; }
 function automationRunOutlet(key, btn){ return window.__automationRunOutletImpl ? window.__automationRunOutletImpl(key, btn) : undefined; }
 function automationRefreshOutlet(key){ return window.__automationRefreshOutletImpl ? window.__automationRefreshOutletImpl(key) : undefined; }
+function automationSelectAllOutlet(key){ return window.__automationSelectAllOutletImpl ? window.__automationSelectAllOutletImpl(key) : undefined; }
+function automationPauseOutlet(key){ return window.__automationPauseOutletImpl ? window.__automationPauseOutletImpl(key) : undefined; }
 </script>
 <script id="automation-outlet-tabs-js">
 <!--wb-panel:automation-outlet-tabs.js-->

@@ -124,6 +124,20 @@
   window.__automationRunOutletImpl = window.automationRunOutlet;
   window.automationRefreshOutlet = async function(key){ await loadOverview(key); };
   window.__automationRefreshOutletImpl = window.automationRefreshOutlet;
+  window.__automationSelectAllOutletImpl = function(key){
+    try{
+      if(key === "codearts" && typeof window.toggleCodeartsSelAll === "function") window.toggleCodeartsSelAll({checked:true});
+      else if(key === "raccoon" && typeof window.toggleRaccoonSelAll === "function") window.toggleRaccoonSelAll({checked:true});
+      else if(key === "quwork" && window.QuWorkAccounts && window.QuWorkAccounts.toggleSelAll) window.QuWorkAccounts.toggleSelAll({checked:true});
+      setHint(key, "已全选当前筛选结果", true);
+    }catch(e){ setHint(key, "全选失败："+(e.message||e), false); }
+  };
+  window.__automationPauseOutletImpl = async function(key){
+    var cb = byId("auto"+keyPart(key)+"AutoCheckin");
+    if(cb) cb.checked = false;
+    await saveOutlet(key, null);
+    if(settings && settings[key]) settings[key].credits_auto_claim = false;
+  };
   window.automationSwitchOutlet = async function(key){
     activeOutlet = key || "workbuddy";
     document.querySelectorAll("#automationOutletTabs [data-automation-tab]").forEach(function(b){
