@@ -19,6 +19,13 @@
     var c = qwId("setQuworkMaxConcurrent"); if(c && qw.max_concurrent != null) c.value = qw.max_concurrent;
     var d = qwId("setQuworkTimeout"); if(d && qw.timeout_seconds != null) d.value = qw.timeout_seconds;
     var e = qwId("setQuworkStreamTimeout"); if(e && qw.stream_timeout_seconds != null) e.value = qw.stream_timeout_seconds;
+    [["setQuworkBusyWait","busy_wait_seconds"],["setQuworkModelUnusableTTL","model_unusable_ttl_seconds"],
+     ["setQuworkSoftCooldown","soft_cooldown_seconds"],["setQuworkErrCooldown","err_cooldown_seconds"],
+     ["setQuworkErrThreshold","err_threshold"],["setQuworkRefreshSkew","refresh_skew_seconds"],
+     ["setQuworkHourlyLimit","hourly_limit"]].forEach(function(pair){
+      var el=qwId(pair[0]); if(el && qw[pair[1]]!=null) el.value=qw[pair[1]];
+    });
+    var ar=qwId("setQuworkAutoRefresh"); if(ar) ar.checked=qw.credits_auto_refresh!==false;
     var st = qwId("setQuworkState"); if(st) st.textContent = qw.enabled ? "已启用" : "未启用";
   }
   async function loadQuworkSettingsState(){
@@ -1091,7 +1098,15 @@
         credits_auto_claim: !!(qwId("setQuworkAutoClaim") || {}).checked,
         max_concurrent: Math.max(1, Math.min(50, Number((qwId("setQuworkMaxConcurrent") || {}).value) || 2)),
         timeout_seconds: Number((qwId("setQuworkTimeout") || {}).value || 30),
-        stream_timeout_seconds: Number((qwId("setQuworkStreamTimeout") || {}).value || 600)
+        stream_timeout_seconds: Number((qwId("setQuworkStreamTimeout") || {}).value || 600),
+        busy_wait_seconds: Number((qwId("setQuworkBusyWait") || {}).value || 0),
+        model_unusable_ttl_seconds: Number((qwId("setQuworkModelUnusableTTL") || {}).value || 0),
+        soft_cooldown_seconds: Number((qwId("setQuworkSoftCooldown") || {}).value || 0),
+        err_cooldown_seconds: Number((qwId("setQuworkErrCooldown") || {}).value || 0),
+        err_threshold: Number((qwId("setQuworkErrThreshold") || {}).value || 3),
+        credits_auto_refresh: !!(qwId("setQuworkAutoRefresh") || {}).checked,
+        refresh_skew_seconds: Number((qwId("setQuworkRefreshSkew") || {}).value || 3600),
+        hourly_limit: Number((qwId("setQuworkHourlyLimit") || {}).value || 0)
       };
       var r = await postJSON("/settings/save", {quwork: payload});
       if(r && r.quwork) qwFillSettings(r.quwork);

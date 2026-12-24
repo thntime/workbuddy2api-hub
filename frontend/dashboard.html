@@ -14594,6 +14594,38 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="tw-field-label">流式超时（秒）</div>
           <input id="setQuworkStreamTimeout" type="number" min="1" max="3600" value="600" class="tw-control tw-control-compact">
         </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">busy_wait_seconds</div>
+          <input id="setQuworkBusyWait" type="number" min="0" max="120" step="0.1" value="10" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">model_unusable_ttl_seconds</div>
+          <input id="setQuworkModelUnusableTTL" type="number" min="0" max="86400" value="1800" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">429 软冷却（秒，0 = 不冷却）</div>
+          <input id="setQuworkSoftCooldown" type="number" min="0" max="3600" value="60" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">错误冷却（秒，0 = 不冷却）</div>
+          <input id="setQuworkErrCooldown" type="number" min="0" max="86400" value="600" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">连续错误阈值（次）</div>
+          <input id="setQuworkErrThreshold" type="number" min="1" max="100" value="3" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">refresh_skew_seconds</div>
+          <input id="setQuworkRefreshSkew" type="number" min="60" max="172800" value="3600" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">hourly_limit</div>
+          <input id="setQuworkHourlyLimit" type="number" min="0" max="50" value="0" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">credits_auto_refresh</div>
+          <label class="tw-check"><input id="setQuworkAutoRefresh" type="checkbox" checked> 启用</label>
+        </div>
       </div>
       <div class="tw-form-actions tw-mt-3">
         <button onclick="QuWorkAccounts.saveSettings(this)">保存 QuWork 设置</button>
