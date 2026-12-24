@@ -413,6 +413,11 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
         except QuWorkUpstreamError as exc:
             pool.release(acct)
             status = int(getattr(exc, "status", 0) or 0)
+            text = str(exc).lower()
+            if status == 429 and any(k in text for k in (
+                    "insufficient", "余额不足", "积分不足", "额度不足", "余额耗尽",
+                    "积分耗尽", "额度已用完", "quota_exceeded")):
+                acct.mark_credit_exhausted()
             if status == 429:
                 pool.note_error(acct, str(exc), soft=True)
             elif status in (401, 403):

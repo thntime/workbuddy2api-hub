@@ -1028,6 +1028,19 @@ class RaccoonAccount(object):
         except (TypeError, ValueError):
             return None
 
+    def mark_credit_exhausted(self, now=None):
+        """上游明确判额度耗尽：写入零额度快照，6 小时过期后允许探活恢复。"""
+        now = time.time() if now is None else float(now)
+        with self._lock:
+            self.auth["credit"] = 0.0
+            self.auth["credit_at_ts"] = now
+            self.auth["credit_at"] = _beijing_iso()
+            self.auth = save_auth(self.pool.accounts_dir, self.auth)
+        try:
+            self.pool.save_state()
+        except Exception:
+            pass
+
     def set_model_cooldown(self, model, delay, now=None):
         mid = str(model or "").strip().lower()
         if not mid or delay <= 0:
@@ -3739,6 +3752,7 @@ def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=
         except RaccoonUpstreamError as exc:
             is_rate = exc.code != "CREDIT_EXHAUSTED" and exc.status == 429
             if exc.code == "CREDIT_EXHAUSTED":
+                acct.mark_credit_exhausted()
                 cooldown = float(config.get("credit_cooldown_seconds", CREDIT_COOLDOWN))
                 pool.note_error(acct, str(exc), soft=True, cooldown=cooldown)
             elif is_rate:

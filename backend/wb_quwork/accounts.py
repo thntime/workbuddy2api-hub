@@ -504,6 +504,18 @@ class QuWorkAccount(object):
         except (TypeError, ValueError):
             return None
 
+    def mark_credit_exhausted(self, now=None):
+        """上游明确判额度耗尽：写入零额度快照，6 小时过期后允许探活恢复。"""
+        now = time.time() if now is None else float(now)
+        with self._lock:
+            self.auth["credit"] = 0.0
+            self.auth["credit_at"] = now
+            self.auth = save_auth(self.pool.accounts_dir, self.auth)
+        try:
+            self.pool.save_state()
+        except Exception:
+            pass
+
     def consume_credit(self, amount):
         try:
             number = float(amount or 0)

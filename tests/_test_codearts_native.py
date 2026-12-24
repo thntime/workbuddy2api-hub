@@ -751,6 +751,10 @@ try:
     state.chat_error = None
     state.chat_error_remaining = -1
     pool.clear_cooldown("u1")
+    # 新的额度门控会把上游耗尽写成 6 小时零快照；恢复测试夹具，后续用例继续用这个号。
+    acct._credit_remain = None
+    acct._credit_at = 0.0
+    pool.save_state()
 
     embedded_credit = C.CodeArtsStream(
         io.BytesIO(b'data: {"error_code":"CREDIT_EXHAUSTED",'

@@ -754,6 +754,15 @@ class CodeArtsAccount(object):
         now = time.time() if now is None else float(now)
         return self._credit_at > 0.0 and now - self._credit_at <= CREDIT_SNAPSHOT_TTL
 
+    def mark_credit_exhausted(self, now=None):
+        """上游明确判额度耗尽：写入零额度快照，6 小时过期后允许探活恢复。"""
+        self._credit_remain = 0.0
+        self._credit_at = time.time() if now is None else float(now)
+        try:
+            self.pool.save_state()
+        except Exception:
+            pass
+
     def checked_in_today(self, now=None):
         """Whether this account already completed a successful check-in today.
 
@@ -3207,6 +3216,7 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
                 continue
             soft = (exc.status == 429 or "429" in str(exc.code or ""))
             if exc.code == "CREDIT_EXHAUSTED":
+                acct.mark_credit_exhausted()
                 cooldown = pool.config.get(
                     "credit_cooldown_seconds",
                     DEFAULTS["credit_cooldown_seconds"])

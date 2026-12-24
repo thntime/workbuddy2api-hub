@@ -150,6 +150,21 @@ class CreditEligibilityTests(unittest.TestCase):
         self.assertTrue(zero.healthy())
         self.assertEqual(pool.pick(model="m").uid, "c-zero")
 
+    def test_upstream_exhaustion_marks_zero_snapshot_for_all_realms(self):
+        q, qa = self._qw_pool()
+        qa.auth["credit"], qa.auth["credit_at"] = 50.0, time.time()
+        qa.mark_credit_exhausted()
+        self.assertFalse(qa.healthy())
+        self.assertIsNone(q.pick(model="deepseek-flash"))
+        r, ra = self._raccoon_pool()
+        ra.auth["credit"], ra.auth["credit_at"] = 50.0, R._beijing_iso()
+        ra.mark_credit_exhausted()
+        self.assertFalse(ra.healthy())
+        c, ca = self._codearts_pool()
+        ca._credit_remain, ca._credit_at = 50.0, time.time()
+        ca.mark_credit_exhausted()
+        self.assertFalse(ca.healthy())
+
 
 class _ProbeStream:
     closed = False
