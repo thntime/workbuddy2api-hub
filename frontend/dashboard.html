@@ -19437,7 +19437,10 @@ async function raccoonTestAll(btn){
   if(!scope.uids.length){ toast("当前没有可测试的小浣熊账号", "warn"); return; }
   if(btn) btn.disabled = true;
   try{
-    const r = await postJSON("/raccoon/accounts/test-all", {uids: scope.uids});
+    const tm = document.getElementById("autoRaccoonTestModel");
+    const testPayload = {uids: scope.uids};
+    if(tm && String(tm.value || "").trim()) testPayload.model = String(tm.value).trim();
+    const r = await postJSON("/raccoon/accounts/test-all", testPayload);
     toast((r && r.message) || "批量测试完成", (r && r.failed) ? "warn" : "ok");
     await loadRaccoonOverview(true);
   }catch(e){

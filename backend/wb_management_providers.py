@@ -333,7 +333,8 @@ def raccoon(app, handler, path, payload):
                 return handler._error(400, "uids required", "invalid_request_error")
             return handler._json(200, wb_raccoon.remove_many(cfg, uids))
         if path == "/raccoon/accounts/test-all":
-            return handler._json(200, wb_raccoon.test_many(cfg, uids=uids))
+            return handler._json(200, wb_raccoon.test_many(
+                cfg, uids=uids, model=str(payload.get("model") or "").strip()))
         if path == "/raccoon/accounts/auto-assign-slots":
             return handler._json(200, wb_raccoon.auto_assign_slots(cfg, uids=uids))
         if not uid:

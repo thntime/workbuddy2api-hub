@@ -4831,7 +4831,7 @@ def remove_many(config, uids):
     }
 
 
-def test_many(config, uids=None):
+def test_many(config, uids=None, model=""):
     pool = pool_for(config["accounts_dir"], trigger_auto=False)
     uid_set = _normalize_uids(uids)
     targets = [
@@ -4843,7 +4843,7 @@ def test_many(config, uids=None):
     failed = 0
     for uid in targets:
         try:
-            r = test_account(config, uid)
+            r = test_account(config, uid, model=model)
         except RaccoonError as exc:
             r = {"ok": False, "uid": uid, "message": str(exc)[:200]}
         results.append(r)
