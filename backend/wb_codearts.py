@@ -18,6 +18,7 @@
 """
 
 import datetime
+import contextlib
 import http.client
 import io
 import json
@@ -2492,6 +2493,56 @@ class CodeArtsStream(object):
         yield b"data: [DONE]\n\n"
 
 
+@contextlib.contextmanager
+def _refresh_file_lock(acct):
+    """跨进程串行化一次性 refresh_token：同一 UID 同时只允许一个刷新者。"""
+    folder = os.path.join(accounts_path(acct.pool.accounts_dir), ".locks")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "codearts-%s.refresh.lock" % _auth_filename(acct.uid)[9:-5])
+    handle = open(path, "a+b")
+    try:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    continue
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        handle.close()
+
+
+def _read_auth_file(acct):
+    path = acct.auth.get("_path") or os.path.join(
+        accounts_path(acct.pool.accounts_dir), _auth_filename(acct.uid))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
 def _ensure_token(acct, force=False, failed_token=None):
     """保证账号手上有一张当前可用的访问凭证。
 
@@ -2510,20 +2561,31 @@ def _ensure_token(acct, force=False, failed_token=None):
                 return
         elif not acct.expiring_soon() and not acct.expired():
             return
-        try:
-            token = refresh_token_for(acct.auth, proxy=acct.proxy)
-        except CodeArtsAuthError as exc:
-            # refresh_token 本身被上游拒绝：这张凭证只能靠重新走一次浏览器
-            # OAuth 才能救。标记成 needs_relogin 而不是 disabled——后者表示
-            # 操作员「手动停用」的意图，两者不能混。
-            acct.needs_relogin = True
-            acct.pool.note_auth_failure(acct, str(exc))
-            raise
-        except CodeArtsError:
-            if force or acct.expired():
+        with _refresh_file_lock(acct):
+            # 另一个进程可能刚刷新过：拿锁后先重读磁盘，已换过就直接用。
+            disk = _read_auth_file(acct)
+            if disk and (disk.get("cloud_dragon_token") != acct.auth.get("cloud_dragon_token")
+                         or disk.get("refresh_token") != acct.auth.get("refresh_token")):
+                acct.auth.update(disk)
+                if (failed_token and acct.auth.get("cloud_dragon_token") != failed_token
+                        and not acct.expired()):
+                    return
+                if not force and not acct.expiring_soon() and not acct.expired():
+                    return
+            try:
+                token = refresh_token_for(acct.auth, proxy=acct.proxy)
+            except CodeArtsAuthError as exc:
+                # refresh_token 本身被上游拒绝：这张凭证只能靠重新走一次浏览器
+                # OAuth 才能救。标记成 needs_relogin 而不是 disabled——后者表示
+                # 操作员「手动停用」的意图，两者不能混。
+                acct.needs_relogin = True
+                acct.pool.note_auth_failure(acct, str(exc))
                 raise
-            return
-        acct.update_auth(token)
+            except CodeArtsError:
+                if force or acct.expired():
+                    raise
+                return
+            acct.update_auth(token)
 
 
 def _model_unavailable_reason(message):

@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -240,6 +241,45 @@ class CheckinScheduleTests(unittest.TestCase):
             self.assertEqual(S.get_window(d, "raccoon"), ((9, 30), (21, 15)))
             self.assertEqual(S.set_low_credit_threshold(d, "quwork", 12.5), 12.5)
             self.assertEqual(S.low_credit_threshold(d, "quwork"), 12.5)
+
+    def test_codearts_cross_process_refresh_single_writer(self):
+        pool = C.pool_for(self.dir, trigger_auto=False)
+        acct = pool.add({"user_id": "c-refresh", "cloud_dragon_token": "old",
+                         "refresh_token": "rt-old",
+                         "expiration": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                     time.gmtime(time.time() + 3600))})
+        acct.auth = C.save_auth(self.dir, acct.auth)
+        pool2 = C.CodeArtsPool(self.dir, C.load_config(self.dir))
+        acct2 = pool2.get("c-refresh")
+        calls = []
+
+        def fake_refresh(auth, **kwargs):
+            calls.append(auth.get("refresh_token"))
+            time.sleep(0.3)
+            return {"user_id": "c-refresh", "refresh_token": "rt-new",
+                    "credentials": {"security_token": "new", "access_key_id": "ak",
+                                    "secret_access_key": "sk",
+                                    "expiration": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                                time.gmtime(time.time() + 7200))}}
+
+        errors = []
+
+        def run(a):
+            try:
+                C._ensure_token(a, force=True, failed_token="old")
+            except Exception as exc:
+                errors.append(exc)
+
+        with mock.patch.object(C, "refresh_token_for", side_effect=fake_refresh):
+            ts = [threading.Thread(target=run, args=(a,)) for a in (acct, acct2)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(calls, ["rt-old"])
+        self.assertEqual(acct.auth.get("cloud_dragon_token"), "new")
+        self.assertEqual(acct2.auth.get("cloud_dragon_token"), "new")
 
     def test_quwork_refresh_skew_and_hourly_limit_roundtrip(self):
         cfg = Q.save_config(self.dir, {"enabled": True, "hourly_limit": 1,
