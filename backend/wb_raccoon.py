@@ -3662,6 +3662,10 @@ def _rate_retry_backoff(attempt):
 
 def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=""):
     pool = pool_for(config["accounts_dir"])
+    try:
+        rescue_low_credit(config, pool)
+    except Exception:
+        pass
     requested_model = str(body.get("model") or DEFAULT_MODEL)
     exclude = set()
     last_error = None
@@ -4243,6 +4247,51 @@ def checkin_account(acct, cfg=None, timeout=15.0):
         return _checkin_account(acct, cfg=cfg, timeout=timeout)
     finally:
         lock.release()
+
+
+_LOW_CREDIT_LOCKS = {}
+_LOW_CREDIT_LOCK = threading.Lock()
+_LOW_CREDIT_AFTER = {}
+
+
+def rescue_low_credit(config, pool, now=None):
+    """派发前兜底：余额已知≤阈值且今天未签的小浣熊账号串行补签一次。"""
+    import wb_checkin_schedule as cs
+    directory = config.get("accounts_dir") if isinstance(config, dict) else ""
+    now = time.time() if now is None else float(now)
+    threshold = cs.low_credit_threshold(directory, "raccoon")
+    for acct in list(pool.accounts):
+        if acct.disabled or not getattr(acct, "tasks_enabled", True) or acct.checked_in_today(now):
+            continue
+        credit = acct.available_credits()
+        if credit is None or credit > threshold:
+            continue
+        key = (directory, acct.uid)
+        with _LOW_CREDIT_LOCK:
+            if _LOW_CREDIT_AFTER.get(key, 0) > now:
+                continue
+            lock = _LOW_CREDIT_LOCKS.setdefault(key, threading.Lock())
+        if not lock.acquire(False):
+            continue
+        try:
+            try:
+                res = checkin_account(acct, cfg=config, timeout=10.0)
+                if (not res.get("ok") and res.get("status") == "claimable"
+                        and config.get("daily_claim_browser", False)):
+                    import wb_raccoon_claim_agent as claim_agent
+                    out = claim_agent.claim_uid(config, acct.uid)
+                    if out and out.get("ok"):
+                        checkin_account(acct, cfg=config, timeout=10.0)
+                try:
+                    fetch_balance(acct, config, timeout=10.0)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+            with _LOW_CREDIT_LOCK:
+                _LOW_CREDIT_AFTER[key] = time.time() + 300.0
+        finally:
+            lock.release()
 
 
 def _checkin_account(acct, cfg=None, timeout=15.0):

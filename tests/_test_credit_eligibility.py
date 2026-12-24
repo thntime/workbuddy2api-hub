@@ -333,6 +333,29 @@ class BrowserProfileTests(unittest.TestCase):
             R.invalidate_pool(d)
             pool2 = R.pool_for(d, trigger_auto=False)
             self.assertEqual(pool2.get("r-one").auth["browser_profile"], pa)
+class LowCreditRescueTests(unittest.TestCase):
+    def test_raccoon_low_credit_rescue_runs_once_and_skips_signed(self):
+        class A:
+            uid = "r-low"
+            disabled = False
+            tasks_enabled = True
+            checked = False
+            def checked_in_today(self, now=None):
+                return self.checked
+            def available_credits(self):
+                return 0.0
+        a = A()
+        pool = type("P", (), {"accounts": [a]})()
+        with mock.patch.object(R, "checkin_account", return_value={"ok": False, "status": "not_claimable"}) as chk, \
+             mock.patch.object(R, "fetch_balance", return_value={"remain": 0.0}) as bal:
+            R.rescue_low_credit({"accounts_dir": "low-credit-test", "daily_claim_browser": False}, pool)
+            R.rescue_low_credit({"accounts_dir": "low-credit-test", "daily_claim_browser": False}, pool)
+        self.assertEqual(chk.call_count, 1)
+        self.assertEqual(bal.call_count, 1)
+        a.checked = True
+        with mock.patch.object(R, "checkin_account") as chk2:
+            R.rescue_low_credit({"accounts_dir": "low-credit-test", "daily_claim_browser": False}, pool)
+        self.assertEqual(chk2.call_count, 0)
 
 
 if __name__ == "__main__":
