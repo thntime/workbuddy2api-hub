@@ -13534,7 +13534,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button type="button" class="sec" onclick="automationPauseOutlet('codearts')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('codearts',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('codearts',this)">立即执行</button>
-        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationShowRecords('codearts')">运行记录</button>
         <button type="button" class="sec" onclick="automationRefreshOutlet('codearts')">刷新</button>
         <span id="autoCodeartsHint" class="tw-inline-note"></span>
       </div>
@@ -13550,7 +13550,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button type="button" class="sec" onclick="automationPauseOutlet('raccoon')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('raccoon',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('raccoon',this)">立即执行</button>
-        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationShowRecords('raccoon')">运行记录</button>
         <button type="button" class="sec" onclick="automationRefreshOutlet('raccoon')">刷新</button>
         <span id="autoRaccoonHint" class="tw-inline-note"></span>
       </div>
@@ -13566,9 +13566,15 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button type="button" class="sec" onclick="automationPauseOutlet('quwork')">暂停自动签到</button>
         <button type="button" class="sec" onclick="automationSaveOutlet('quwork',this)">保存</button>
         <button type="button" class="primary" onclick="automationRunOutlet('quwork',this)">立即执行</button>
-        <button type="button" class="sec" onclick="openActivityHistory()">运行记录</button>
+        <button type="button" class="sec" onclick="automationShowRecords('quwork')">运行记录</button>
         <button type="button" class="sec" onclick="automationRefreshOutlet('quwork')">刷新</button>
         <span id="autoQuworkHint" class="tw-inline-note"></span>
+      </div>
+    </div>
+    <div id="automationRecordsModal" hidden role="dialog" aria-modal="true" aria-labelledby="automationRecordsTitle" style="position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);align-items:center;justify-content:center">
+      <div style="width:min(900px,92vw);max-height:84vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px">
+        <div class="tw-section-head"><strong id="automationRecordsTitle">运行记录</strong><button type="button" class="sec" onclick="automationCloseRecords()">关闭</button></div>
+        <div id="automationRecordsBody" class="tw-help-tight" style="white-space:pre-wrap">加载中…</div>
       </div>
     </div>
   </section>
@@ -43215,6 +43221,8 @@ function automationRunOutlet(key, btn){ return window.__automationRunOutletImpl 
 function automationRefreshOutlet(key){ return window.__automationRefreshOutletImpl ? window.__automationRefreshOutletImpl(key) : undefined; }
 function automationSelectAllOutlet(key){ return window.__automationSelectAllOutletImpl ? window.__automationSelectAllOutletImpl(key) : undefined; }
 function automationPauseOutlet(key){ return window.__automationPauseOutletImpl ? window.__automationPauseOutletImpl(key) : undefined; }
+function automationShowRecords(key){ return window.__automationShowRecordsImpl ? window.__automationShowRecordsImpl(key) : undefined; }
+function automationCloseRecords(){ return window.__automationCloseRecordsImpl ? window.__automationCloseRecordsImpl() : undefined; }
 </script>
 <script id="automation-outlet-tabs-js">
 <!--wb-panel:automation-outlet-tabs.js-->

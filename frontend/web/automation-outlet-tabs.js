@@ -138,6 +138,30 @@
     await saveOutlet(key, null);
     if(settings && settings[key]) settings[key].credits_auto_claim = false;
   };
+  window.__automationShowRecordsImpl = async function(key){
+    var modal = byId("automationRecordsModal");
+    var body = byId("automationRecordsBody");
+    var title = byId("automationRecordsTitle");
+    if(!modal || !body) return;
+    var label = {codearts:"CodeArts", raccoon:"小浣熊", quwork:"QuWork"}[key] || key;
+    if(title) title.textContent = "运行记录 · " + label;
+    body.textContent = "加载中…";
+    modal.hidden = false; modal.style.display = "flex";
+    await loadOverview(key);
+    var accounts = ((overviewOf(key) || {}).accounts) || [];
+    if(!accounts.length){ body.textContent = "暂无账号，无运行记录。"; return; }
+    var lines = accounts.map(function(a){
+      var c = a.checkin || {};
+      var name = a.nickname || a.name || a.uid || "";
+      var result = c && Object.keys(c).length ? ((c.ok === false ? "失败" : "成功") + (c.checked_at ? (" · " + c.checked_at) : "") + (c.message ? (" · " + c.message) : "")) : "暂无签到结果";
+      var next = a.next_checkin_at ? (" · 下次 " + fmtTime(a.next_checkin_at)) : "";
+      return name + "：" + result + next;
+    });
+    body.textContent = lines.join("\n");
+  };
+  window.__automationCloseRecordsImpl = function(){
+    var modal = byId("automationRecordsModal"); if(modal){ modal.hidden = true; modal.style.display = ""; }
+  };
   window.automationSwitchOutlet = async function(key){
     activeOutlet = key || "workbuddy";
     document.querySelectorAll("#automationOutletTabs [data-automation-tab]").forEach(function(b){
