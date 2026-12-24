@@ -1,3 +1,10 @@
+## v2.8.6.3 · 三出口额度/签到加固与总览布局
+
+- 三出口按持久化积分快照把已知额度≤0的账号判为不可用，健康数、轮换与粘性选号不再命中；未知或过期快照不拦，回正恢复。
+- 三出口「测试」改为真实最小模型 chat 探活；QuWork/小浣熊增加按账号随机签到窗口，QuWork 增加低积分补签、自动积分刷新、刷新提前量与 hourly_limit；Raccoon 浏览器画像按账号固化。
+- CodeArts 刷新加入跨进程文件锁与持锁后重读；总览默认出口置顶独占一行，五张出口卡在宽屏一排、中屏两列、窄屏单列。
+- 回归：全量 Python 403 passed / 0 failed / 0 skipped，Go 四包测试通过。
+
 ## v2.8.6.2 · CodeArts 重登状态修复与账号用量列
 
 - **修复 CodeArts 重新登录后仍 503**：OAuth 重登复用已有账号时 `CodeArtsPool.add()` 未清 `needs_relogin`/`auth_err_count`，`update_auth()` 刷新成功也未 `save_state()`；Go 网关只读 state.json，导致面板显示正常但请求报 `503 admission denied`。现在重登和刷新都会同步清除并持久化认证失效标记，同时保留 `manual_disabled`。
