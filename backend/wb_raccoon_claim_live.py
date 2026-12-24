@@ -129,7 +129,7 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
         if proxy_cfg:
             kwargs["proxy"] = proxy_cfg
         context = pw.chromium.launch_persistent_context(
-            dir_path, headless=headless, executable_path=executable, **kwargs)
+            dir_path, headless=headless, executable_path=(executable or None), **kwargs)
         page = context.pages[0] if context.pages else context.new_page()
         try:
             hw = int(shape.get("hardware_concurrency") or 0)

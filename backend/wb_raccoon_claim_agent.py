@@ -49,7 +49,8 @@ def _claim_via_subprocess(directory, uid, headless, profiles=None):
     agent_path = os.path.abspath(os.path.realpath(__file__))
     args = [DEFAULT_PYTHON, "-u", agent_path,
             "--accounts-dir", directory, "--uids", str(uid), "--output", path,
-            "--profile", DEFAULT_PROFILE_ROOT, "--executable", DEFAULT_EXECUTABLE]
+            "--profile", os.path.join(directory, "raccoon-claim-profile"),
+            "--executable", DEFAULT_EXECUTABLE]
     if profiles:
         args.extend(["--profiles", ",".join(p["name"] for p in profiles)])
     if headless:
@@ -185,7 +186,8 @@ def _claim_in_process(directory, uid, headless, profiles):
         previous[key] = os.environ.get(key)
         os.environ[key] = value
     try:
-        result = run(uid, directory, DEFAULT_PROFILE_ROOT, DEFAULT_EXECUTABLE,
+        result = run(uid, directory, os.path.join(directory, "raccoon-claim-profile"),
+                     DEFAULT_EXECUTABLE,
                      headless=headless, wait_human=False, output="",
                      profiles=profiles)
         if result.get("ok"):

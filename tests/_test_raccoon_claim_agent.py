@@ -98,6 +98,33 @@ class ClaimAgentTests(unittest.TestCase):
             L.make_session(acct, directory, True, "/browser")
         self.assertEqual(seen["proxy"], {"server": "http://127.0.0.1:13130"})
 
+    def test_empty_executable_uses_bundled_chromium(self):
+        acct = types.SimpleNamespace(proxy="", access_token=lambda: "token")
+        seen = {}
+        class Context:
+            pages = [object()]
+            def add_init_script(self, script): pass
+            def add_cookies(self, cookies): pass
+        class Chromium:
+            def launch_persistent_context(self, profile, **kwargs):
+                seen.update(kwargs)
+                return Context()
+        class Playwright:
+            chromium = Chromium()
+        class Handle:
+            def start(self): return Playwright()
+        real_import = __import__
+        def fake_import(name, *args, **kwargs):
+            if name == "playwright.sync_api":
+                return types.SimpleNamespace(sync_playwright=lambda: Handle())
+            return real_import(name, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(L.BrowserSession, "__init__", return_value=None), \
+             mock.patch.object(L.BrowserSession, "goto", return_value=None), \
+             mock.patch("builtins.__import__", side_effect=fake_import):
+            L.make_session(acct, directory, True, "")
+        self.assertIsNone(seen["executable_path"])
+
 
 class ClaimApiTests(unittest.TestCase):
     def setUp(self):
