@@ -78,6 +78,156 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("- local fix", out)
         self.assertIn("- upstream release", out)
 
+    def test_changelog_conflict_keeps_suffixed_local_heading_without_stale_base(self):
+        # v2.8.5.8 的标题带后缀「· Phanthy …」；上游新段末尾又带回旧版
+        # `## v2.8.5` 标题，不能把它留下变成空段，也不能删本地四段式标题。
+        text = (
+            "<<<<<<< HEAD\n"
+            "## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度\n"
+            "=======\n"
+            "## v2.8.6\n\n"
+            "- upstream release\n\n"
+            "## v2.8.5\n"
+            ">>>>>>> v2.8.6\n"
+            "\n"
+            "- shared body\n"
+        )
+        out = S.resolve_conflict_text("docs/CHANGELOG.md", text, "2.8.6")
+        self.assertIn("## v2.8.6.0\n", out)
+        self.assertIn("## v2.8.5.8 · Phanthy 缓存命中与账号页信息密度\n", out)
+        self.assertNotRegex(out, r"(?m)^## v2\.8\.5$")
+        self.assertLess(out.index("## v2.8.6.0"), out.index("## v2.8.5.8"))
+        self.assertIn("- upstream release", out)
+        self.assertIn("- shared body", out)
+
+    def test_deep_provider_conflict_keeps_local_phanthy_and_upstream_timing(self):
+        text = (
+            "\trealm := strings.ToLower(account.Realm)\n"
+            "<<<<<<< HEAD\n"
+            '\tif realm == "phanthy" {\n'
+            "\t\treturn g.deepPhanthyProvider(w, r, account, route, body, model)\n"
+            "=======\n"
+            "\tvar pt *providerTiming\n"
+            '\tif len(timing) > 0 && realm == "codearts" && route != "embeddings" {\n'
+            "\t\tpt = timing[0]\n"
+            ">>>>>>> v2.8.6\n"
+            "\t}\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_provider.go", text, "2.8.6"
+        )
+        self.assertIn('if realm == "phanthy" {', out)
+        self.assertIn("return g.deepPhanthyProvider(", out)
+        self.assertIn("\t}\n\tvar pt *providerTiming\n", out)
+        self.assertIn("pt = timing[0]\n\t}\n", out)
+        self.assertEqual(out.count("{"), out.count("}"))
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_deep_engine_conflict_keeps_oncontent_and_provider_done(self):
+        text = (
+            "\tvar first time.Duration\n"
+            "<<<<<<< HEAD\n"
+            "\twritten.onContent = func() {\n"
+            "\t\tif first == 0 {\n"
+            "\t\t\tfirst = time.Since(start)\n"
+            "\t\t}\n"
+            "\t}\n"
+            "=======\n"
+            "\tvar providerDone time.Time\n"
+            ">>>>>>> v2.8.6\n"
+            "\tvar providerErr *providerHTTPError\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", text, "2.8.6"
+        )
+        self.assertIn("written.onContent = func() {", out)
+        self.assertIn("var providerDone time.Time", out)
+        self.assertLess(out.index("written.onContent"), out.index("var providerDone"))
+        self.assertEqual(out.count("{"), out.count("}"))
+
+    def test_deep_engine_conflict_keeps_upstream_trial_then_local_6004(self):
+        text = (
+            "<<<<<<< HEAD\n"
+            "\t\tif out.upstreamCode == 6004 {\n"
+            "\t\t\tsaw6004 = true\n"
+            "\t\t\tif out.resetAt > 0 {\n"
+            "\t\t\t\td.queueModelCap(a, model, out.resetAt, now, &pendingCaps)\n"
+            "=======\n"
+            "\t\tif chat && workBuddyTrialNotActivated(a.Realm, out) {\n"
+            "\t\t\ttrialActivatedUIDs[a.UID] = true\n"
+            "\t\t\tif g.activateIntlTrial(r.Context(), a.UID, a.Realm) {\n"
+            "\t\t\t\tout = g.attempt(r.Context(), plan, emitFrame)\n"
+            "\t\t\t\tattempted = out.kind != \"invalid_plan\"\n"
+            "\t\t\t\tusage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType\n"
+            ">>>>>>> v2.8.6\n"
+            "\t\t\t}\n"
+            "\t\t}\n"
+            '\t\tif out.kind == "" {\n'
+            "\t\t\tbreak\n"
+            "\t\t}\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", text, "2.8.6"
+        )
+        self.assertIn("workBuddyTrialNotActivated", out)
+        self.assertIn("out.upstreamCode == 6004", out)
+        self.assertLess(out.index("workBuddyTrialNotActivated"), out.index("out.upstreamCode == 6004"))
+        self.assertIn("out = g.attempt(r.Context(), plan, emitFrame)", out)
+        self.assertIn("d.queueModelCap(a, model, out.resetAt, now, &pendingCaps)", out)
+        self.assertEqual(out.count("{"), out.count("}"))
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_deep_engine_conflict_merges_local_retry_condition_and_provider_done(self):
+        text = (
+            "<<<<<<< HEAD\n"
+            '\trow := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0 || fallbackFrom != "", effort)\n'
+            '\tif fallbackFrom != "" {\n'
+            '\t\trow["fallback_from"] = fallbackFrom\n'
+            "\t}\n"
+            "=======\n"
+            "\trow := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0, effort, providerDone)\n"
+            ">>>>>>> v2.8.6\n"
+            "\tif chat {\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", text, "2.8.6"
+        )
+        self.assertIn('len(input.Exclude) > 0 || fallbackFrom != "", effort, providerDone)', out)
+        self.assertIn('row["fallback_from"] = fallbackFrom', out)
+        self.assertEqual(out.count("row := deepRow("), 1)
+        self.assertIn("\tif chat {\n", out)
+
+    def test_expiring_priority_conflict_keeps_upstream_boundary_and_local_now(self):
+        text = (
+            "        now_ts = time.time()\n"
+            "<<<<<<< HEAD\n"
+            "        next_midnight = (now_cn.replace(hour=0, minute=0, second=0, microsecond=0)\n"
+            "                         + datetime.timedelta(days=1)).timestamp()\n"
+            "        secs_left = next_midnight - now_ts - 10\n"
+            "=======\n"
+            "        end_of_today = datetime.datetime(\n"
+            "            now_cn.year, now_cn.month, now_cn.day, 23, 59, 59, tzinfo=self._CN_TZ\n"
+            "        ).timestamp()\n"
+            "        secs_left = int(end_of_today - now_ts)\n"
+            ">>>>>>> v2.8.6\n"
+            "        # Ensure we have room for two distinct today-expiring timestamps\n"
+            "<<<<<<< HEAD\n"
+            '        later_today = make_account("later-today", credits=self._today_credits(secs_left - 5, remain=5, now=now_ts))\n'
+            '        soonest_today = make_account("soonest-today", credits=self._today_credits(max(20, secs_left // 2), remain=5, now=now_ts))\n'
+            "=======\n"
+            '        later_today = make_account("later-today", credits=self._today_credits(secs_left - 10, remain=5))\n'
+            '        soonest_today = make_account("soonest-today", credits=self._today_credits(max(20, secs_left // 2), remain=5))\n'
+            ">>>>>>> v2.8.6\n"
+            "        soonest_today.reserve_credits = 1000\n"
+        )
+        out = S.resolve_conflict_text("tests/_test_expiring_priority.py", text, "2.8.6")
+        self.assertIn("end_of_today = datetime.datetime(", out)
+        self.assertIn("secs_left = int(end_of_today - now_ts)", out)
+        self.assertNotIn("next_midnight", out)
+        self.assertIn("secs_left - 10, remain=5, now=now_ts))", out)
+        self.assertEqual(out.count("now=now_ts"), 2)
+        self.assertNotIn("<<<<<<<", out)
+
     def test_unknown_conflict_and_unmerged_paths_fail(self):
         with self.assertRaises(SystemExit) as caught:
             S.check_conflict_paths(["docker-compose.yml", "unknown.txt"])
@@ -242,6 +392,55 @@ class ReadmeOverlayTests(unittest.TestCase):
                 self.assertIn("**3 test suites**: 2 Python + 1 JS", handle.read())
 
 
+class LocalSemanticFixTests(unittest.TestCase):
+    def _write_engine(self, tmp, text):
+        directory = os.path.join(tmp, "gateway", "cmd", "wb-gateway")
+        os.makedirs(directory)
+        path = os.path.join(directory, "deep_engine.go")
+        with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        return path
+
+    def test_provider_first_measurement_is_replayed_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_engine(
+                tmp, "\twritten.onContent = func() {}\n" + S.PROVIDER_FIRST_ELSE_OLD
+            )
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_provider_first_measurement()
+                again = S.ensure_provider_first_measurement()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["gateway/cmd/wb-gateway/deep_engine.go"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn(
+                'a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy"',
+                merged,
+            )
+            self.assertIn("first = timing.first", merged)
+            self.assertEqual(merged.count("first = 0"), 1)
+
+    def test_provider_first_measurement_fails_when_else_anchor_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_engine(
+                tmp,
+                "\twritten.onContent = func() {}\n"
+                "\t} else {\n\t\tfirst = 0\n\t}\n",
+            )
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                with self.assertRaises(SystemExit) as caught:
+                    S.ensure_provider_first_measurement()
+            finally:
+                os.chdir(old)
+            self.assertIn("首字计时语义块", str(caught.exception))
+
+
 class MergeFlowTests(unittest.TestCase):
     def test_cmd_merge_stages_resolved_conflicts_and_commits(self):
         """解完冲突必须 git add，否则索引仍标 UU，后续未合并检查会误报。"""
@@ -297,6 +496,9 @@ class MergeFlowTests(unittest.TestCase):
                 merged = handle.read()
             self.assertIn("## v9.9.9", merged)
             self.assertIn("## v1.0.1-local", merged)
+            message = run("log", "-1", "--format=%B")
+            self.assertIn("自动合并上游 v9.9.9", message)
+            self.assertIn("Merge upstream v9.9.9", message)
 
 
 class NotifyTests(unittest.TestCase):

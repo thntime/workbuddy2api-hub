@@ -69,6 +69,11 @@ CONFLICT_RULES = {
     "backend/wb_update_portable.py": [
         ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
     ],
+    # 这三个文件的冲突是「本地功能 + 上游新功能」并存，不能取单侧：
+    # 具体由 CONFLICT_MERGERS 里的专用函数逐块合并。
+    "gateway/cmd/wb-gateway/deep_engine.go": [],
+    "gateway/cmd/wb-gateway/deep_provider.go": [],
+    "tests/_test_expiring_priority.py": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -78,6 +83,155 @@ BLOCK_RE = re.compile(
     r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n",
     re.S,
 )
+
+
+def _split_call_args(text):
+    """按顶层逗号拆函数实参（忽略嵌套括号与字符串里的逗号）。"""
+    args = []
+    depth = 0
+    quote = ""
+    start = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in ('"', "'", "`"):
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            args.append(text[start:index].strip())
+            start = index + 1
+        index += 1
+    args.append(text[start:].strip())
+    return args
+
+
+def _merge_deep_provider_conflict(ours, theirs):
+    """deep_provider.go：本地 phanthy 短路在前，上游 CodeArts timing 初始化在后。
+
+    ours 块在 `if realm == "phanthy" {` 的右花括号之前被切断；它后面跟着
+    上游 `if len(timing) > 0 ... {` 块，后者的右花括号仍是冲突块后的公共行。
+    这里补上本地 if 的右花括号，再接上游文本。
+    """
+    if "deepPhanthyProvider" not in ours or "providerTiming" not in theirs:
+        raise SystemExit("deep_provider.go 冲突形状已变化，需人工处理")
+    return ours + "\t}\n" + theirs
+
+
+def _merge_deep_engine_conflict(ours, theirs):
+    """deep_engine.go：本地定制与上游 CodeArts timing/国际版试用激活并存。
+
+    本轮出现三种形状，按内容识别；认不出就报错，绝不静默取单侧。
+    """
+    if "written.onContent = func()" in ours and "var providerDone time.Time" in theirs:
+        # 本地 deepWriter.onContent 首字回填回调 + 上游 providerDone 变量声明。
+        return ours + theirs
+    if "out.upstreamCode == 6004" in ours and "workBuddyTrialNotActivated" in theirs:
+        # 上游试用激活块在前、本地 6004 模型额度记录块在后。上游块的两个
+        # 右花括号原本是冲突块后的公共行，换序后要在这里补回；本地块仍由
+        # 公共行闭合。
+        return theirs + "\t\t\t}\n\t\t}\n" + ours
+    if "deepRow(" in ours and "deepRow(" in theirs and "providerDone" in theirs:
+        ours_call = re.search(r"^(\s*)row := deepRow\((.*)\)\n(.*)$", ours, re.S)
+        theirs_call = re.search(r"^\s*row := deepRow\((.*)\)\n", theirs)
+        if not (ours_call and theirs_call):
+            raise SystemExit("deep_engine.go 的 deepRow 冲突形状已变化，需人工处理")
+        ours_args = _split_call_args(ours_call.group(2))
+        theirs_args = _split_call_args(theirs_call.group(1))
+        if len(theirs_args) <= len(ours_args):
+            raise SystemExit("deep_engine.go 的 deepRow 参数冲突形状已变化，需人工处理")
+        # 本地改的是重试条件实参（len(input.Exclude) > 0 || fallbackFrom != ""）；
+        # 上游在末尾追加了 providerDone。保留本地实参并追加尾部新实参。
+        extra_args = theirs_args[len(ours_args):]
+        if "providerDone" not in extra_args:
+            raise SystemExit("deep_engine.go 的 deepRow 未找到 providerDone，需人工处理")
+        combined = ", ".join(ours_args + extra_args)
+        return ours_call.group(1) + "row := deepRow(" + combined + ")\n" + ours_call.group(3)
+    raise SystemExit("deep_engine.go 冲突形状已变化，需人工处理")
+
+
+def _merge_expiring_priority_conflict(ours, theirs):
+    """_test_expiring_priority.py：同一偶发测试的两种修法，采用上游的北京时间日终基线。"""
+    if "end_of_today" in theirs and "secs_left" in theirs:
+        # 上游改法已覆盖本地 next_midnight 修法要解决的午夜边界；本地新增的
+        # _today_credits(now=...) 参数与边界测试不在冲突块里，会自动保留。
+        return theirs
+    if "_today_credits" in ours and "_today_credits" in theirs:
+        if "now=now_ts" in theirs:
+            return theirs
+        merged = re.sub(
+            r"credits=self\._today_credits\((.+?)\)\)",
+            r"credits=self._today_credits(\1, now=now_ts))",
+            theirs,
+        )
+        if "now=now_ts" not in merged:
+            raise SystemExit("_test_expiring_priority.py 的 now 注入失败，需人工处理")
+        # 上一条用的是上游更宽的 10 秒余量（secs_left - 10），同时保留本地
+        # 的确定性 now_ts 注入，避免测试读两次 time.time() 造成新的边界抖动。
+        return merged
+    raise SystemExit("_test_expiring_priority.py 冲突形状已变化，需人工处理")
+
+
+CONFLICT_MERGERS = {
+    "gateway/cmd/wb-gateway/deep_engine.go": _merge_deep_engine_conflict,
+    "gateway/cmd/wb-gateway/deep_provider.go": _merge_deep_provider_conflict,
+    "tests/_test_expiring_priority.py": _merge_expiring_priority_conflict,
+}
+
+# 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
+# 本地 deepWriter.onContent 已经为 Raccoon/QuWork/Phanthy 量到首字，这个语义
+# 修正不在冲突块里，必须在合并后无条件重放，否则 QuWork 首字/速度遥测回归。
+PROVIDER_FIRST_ELSE_OLD = (
+    "\t\t\t\t\tfirst = timing.first\n"
+    "\t\t\t\t\tproviderDone = timing.done\n"
+    "\t\t\t\t} else {\n"
+    "\t\t\t\t\tfirst = 0\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t}\n"
+)
+PROVIDER_FIRST_ELSE_NEW = (
+    "\t\t\t\t\tfirst = timing.first\n"
+    "\t\t\t\t\tproviderDone = timing.done\n"
+    '\t\t\t\t} else if a.Realm == "raccoon" || a.Realm == "quwork" || a.Realm == "phanthy" {\n'
+    "\t\t\t\t\t// 本地 deepWriter.onContent 已在首个正文帧回填这些 Provider\n"
+    "\t\t\t\t\t// 路径的 first；上游 timing 只覆盖 CodeArts，不能在这里清零。\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t} else {\n"
+    "\t\t\t\t\tfirst = 0\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t}\n"
+)
+
+
+def ensure_provider_first_measurement():
+    """合并后保留本地 Provider 首字计时；已修过则幂等跳过。"""
+    path = "gateway/cmd/wb-gateway/deep_engine.go"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    if PROVIDER_FIRST_ELSE_NEW in text:
+        return []
+    if "written.onContent = func()" not in text:
+        # 本地 deepWriter.onContent 已不存在时无需重放，不阻塞上游后续重构。
+        return []
+    if PROVIDER_FIRST_ELSE_OLD not in text:
+        raise SystemExit(
+            "deep_engine.go 的 Provider 首字计时语义块已变化，需人工处理"
+        )
+    io.open(path, "w", encoding="utf-8", newline="\n").write(
+        text.replace(PROVIDER_FIRST_ELSE_OLD, PROVIDER_FIRST_ELSE_NEW, 1)
+    )
+    print("  本地语义保留：Provider 首字统计")
+    return [path]
 
 
 def git(*args, check=True):
@@ -161,6 +315,9 @@ def resolve_conflict_text(path, text, version):
     def repl(match):
         ours = match.group(1)
         theirs = match.group(2)
+        merger = CONFLICT_MERGERS.get(path)
+        if merger is not None:
+            return merger(ours, theirs)
         if keep_both:
             # 上游新段仍写成三段版本号，发布门禁按四段 vX.Y.Z.0 取说明；
             # 冲突块里只改最上面的新段标题，不能动历史段的标题。
@@ -176,7 +333,10 @@ def resolve_conflict_text(path, text, version):
             lines = theirs.rstrip("\n").split("\n")
             if lines and re.match(r"^## v\d+\.\d+\.\d+$", lines[-1]):
                 base_version = lines[-1][len("## v"):]
-                if ("## v%s.0" % base_version) in ours:
+                # 本地发布版标题可能是 vX.Y.Z.0，也可能带后缀（如
+                # 「## v2.8.5.8 · Phanthy 缓存命中…」），都算同一上游版本的
+                # 四段式本地后继，避免留下上游的重复旧段标题。
+                if re.search(r"^## v%s\.\d+(?:\s|$)" % re.escape(base_version), ours, re.M):
                     lines.pop()
                     while lines and not lines[-1].strip():
                         lines.pop()
@@ -584,6 +744,7 @@ def cmd_merge():
     touched += normalize_refs()
     touched += apply_local_overlays()
     touched += sync_readme_suite_count()
+    touched += ensure_provider_first_measurement()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
@@ -597,9 +758,16 @@ def cmd_merge():
     merge_head = git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
     has_staged = bool(git("diff", "--cached", "--name-only", check=False).strip())
     if merge_head or has_staged:
-        git("commit", "-q", "-m",
-            "chore(sync): 自动合并上游 v%s 并同步版本号 %s"
-            % (upstream_version, expected))
+        git(
+            "commit", "-q",
+            "-m", "chore(sync): 自动合并上游 v%s 并同步版本号 %s"
+            % (upstream_version, expected),
+            "-m", "合并上游 v%s，保留本仓库四段版本号、thntime 地址与本地功能定制；"
+            "版本号统一为 %s。\n\nMerge upstream v%s while keeping the local "
+            "four-part version, thntime addresses and custom features; unify "
+            "the release version to %s."
+            % (upstream_version, expected, upstream_version, expected),
+        )
     ensure_no_unmerged_paths(git("diff", "--name-only", "--diff-filter=U").split("\n"))
     print("  版本号应为 %s，由 tests/_test_release_engineering.py 校验" % expected)
     return 0
