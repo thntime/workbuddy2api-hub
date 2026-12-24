@@ -131,6 +131,24 @@ class ClaimAgentTests(unittest.TestCase):
             A.claim_uid({}, "1", accounts_dir=directory)
         self.assertIs(proc.call_args[0][2], True)
 
+    def test_work_agreement_is_confirmed_before_claim(self):
+        class Element:
+            def __init__(self): self.checked = False; self.clicked = False
+            @property
+            def first(self): return self
+            def count(self): return 1
+            def check(self): self.checked = True
+            def click(self): self.clicked = True
+        checkbox, button, page = Element(), Element(), types.SimpleNamespace()
+        page.url = "https://xiaohuanxiong.com/agreement?product_code=work"
+        page.locator = lambda selector: checkbox
+        page.get_by_role = lambda role, **kwargs: button
+        page.get_by_text = lambda *a, **k: Element()
+        page.wait_for_timeout = lambda ms: None
+        self.assertTrue(L._accept_work_agreement(page))
+        self.assertTrue(checkbox.checked)
+        self.assertTrue(button.clicked)
+
 
 class ClaimApiTests(unittest.TestCase):
     def setUp(self):

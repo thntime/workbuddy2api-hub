@@ -152,10 +152,27 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
         session._pw = pw
         session.keep_open = True
         session.goto(ORIGIN + home_path)
+        _accept_work_agreement(page)
         return session
     except Exception:
         pw.stop()
         raise
+
+
+def _accept_work_agreement(page):
+    """首次登录可能先跳 ``/agreement``；确认后才会进入工作台。"""
+    if "/agreement" not in str(getattr(page, "url", "") or ""):
+        return False
+    box = page.locator("input[type=checkbox]")
+    if box.count():
+        box.first.check()
+    else:
+        text = page.get_by_text("勾选代表您阅读并同意", exact=False)
+        if text.count():
+            text.first.click()
+    page.get_by_role("button", name="登录", exact=True).first.click()
+    page.wait_for_timeout(2500)
+    return True
 
 
 def identity(session, token=""):

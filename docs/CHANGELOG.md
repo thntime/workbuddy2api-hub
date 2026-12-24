@@ -1,3 +1,5 @@
+## v2.8.6.8 · 小浣熊自动确认官方协议页
+- 新浏览器 profile 首次进入小浣熊工作台会被重定向到 `/agreement` 协议确认页；领取前自动勾选服务条款并点击登录，否则永远等不到「领取积分」按钮。
 ## v2.8.6.7 · 小浣熊签到默认 headless 启动
 
 - 服务端自动领取/手动领取默认用 headless Chromium，避免容器无 X server 时 `Missing X server or $DISPLAY`。
