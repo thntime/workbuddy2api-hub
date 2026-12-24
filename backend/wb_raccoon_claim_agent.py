@@ -136,7 +136,7 @@ def _claim_lock_release(lock):
         fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-def claim_uid(cfg, uid, headless=False, profiles=None, accounts_dir=""):
+def claim_uid(cfg, uid, headless=True, profiles=None, accounts_dir=""):
     """Claim one account, serializing panel and scheduled calls across processes."""
     directory = accounts_dir or cfg.get("accounts_dir") or DEFAULT_ACCOUNTS
     if not directory:

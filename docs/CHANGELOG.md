@@ -1,3 +1,7 @@
+## v2.8.6.7 · 小浣熊签到默认 headless 启动
+
+- 服务端自动领取/手动领取默认用 headless Chromium，避免容器无 X server 时 `Missing X server or $DISPLAY`。
+
 ## v2.8.6.6 · 修复小浣熊签到浏览器启动失败
 
 - 自动签到未配置 executable 时改用 Playwright 自带 Chromium（此前空路径被当成 . 触发 spawn . EACCES）；浏览器 profile 目录固定到 accounts 下，重建容器不丢。

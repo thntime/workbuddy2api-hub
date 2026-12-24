@@ -125,6 +125,12 @@ class ClaimAgentTests(unittest.TestCase):
             L.make_session(acct, directory, True, "")
         self.assertIsNone(seen["executable_path"])
 
+    def test_claim_uid_defaults_to_headless_for_server(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(A, "_claim_in_process", return_value={"ok": True}) as proc:
+            A.claim_uid({}, "1", accounts_dir=directory)
+        self.assertIs(proc.call_args[0][2], True)
+
 
 class ClaimApiTests(unittest.TestCase):
     def setUp(self):
