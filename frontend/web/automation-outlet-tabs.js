@@ -152,6 +152,16 @@
   window.__automationSwitchOutletImpl = window.automationSwitchOutlet;
   async function init(){
     if(!byId("automationOutletTabs")) return;
+    ["btnCodeartsQuickCheckin", "btnRaccoonBulkCheckin", "btnQuworkCheckin"].forEach(function(id){
+      var el = byId(id); if(el) el.hidden = true;
+    });
+    ["setCodeartsAutoCheckin", "setRaccoonAutoCheckin", "setRaccoonBrowserClaim",
+     "setQuworkAutoClaim"].forEach(function(id){
+      var el = byId(id); if(!el) return;
+      el.hidden = true;
+      var row = el.closest ? el.closest("label") : null;
+      if(row) row.hidden = true;
+    });
     await loadSettings();
     ["codearts","raccoon","quwork"].forEach(function(k){ renderSummary(k); });
     if(activeOutlet !== "workbuddy") await loadOverview(activeOutlet);
