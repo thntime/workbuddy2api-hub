@@ -1588,6 +1588,16 @@ func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome strin
 		elapsed = 0
 	}
 	row := map[string]any{"at": float64(now.UnixMilli()) / 1000, "iso": now.Format("2006-01-02T15:04:05"), "request_id": id, "gateway_event_id": id + ":0", "key": l.Key.ID, "account": l.Account.UID, "realm": l.Account.Realm, "model": model, "kind": kind, "stream": stream, "outcome": outcome, "status": status, "auto_retry": retry, "elapsed_ms": elapsed.Milliseconds(), "engine": "go"}
+	if kind == "chat" {
+		switch l.Account.Realm {
+		case "codearts":
+			row["cost_policy"] = "codearts:unpriced"
+		case "raccoon":
+			row["cost_policy"] = "raccoon:unpriced"
+		case "quwork":
+			row["cost_policy"] = "quwork:unpriced"
+		}
+	}
 	if outcome != "completed" {
 		row["error"] = true
 	}

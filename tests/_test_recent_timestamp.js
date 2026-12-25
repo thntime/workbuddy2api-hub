@@ -14,7 +14,7 @@
    Run with Node.
 */
 const assert = require('assert');
-const {dashboardScript} = require('./_dashboard_source.js');
+const {dashboardScript, dashboardHtml} = require('./_dashboard_source.js');
 
 const script = dashboardScript().replace(
   'window.wbaLoad = wbaTick;',
@@ -134,6 +134,99 @@ const api = new Function(script + `
         list.children[0].innerHTML.includes('23:51:00')
         && list.children.length === originalRows.length
         && originalRows.slice(0, -1).every((node, i) => node === list.children[i + 1]));
+
+  // ---- 渠道类型列（#recentList）：五类 realm + 缺失/未知，逐行核对新格 ----
+  const CHANNEL_ROWS = [
+    {iso: dayStamp(0) + 'T09:00:01', model: 'm-intl', outcome: 'completed',
+     total_tokens: 11, elapsed_ms: 1000, account: 'uid-1', realm: 'intl'},
+    {iso: dayStamp(0) + 'T09:00:02', model: 'm-cn', outcome: 'completed',
+     total_tokens: 12, elapsed_ms: 1000, account: 'uid-1', realm: 'cn'},
+    {iso: dayStamp(0) + 'T09:00:03', model: 'm-codearts', outcome: 'completed',
+     total_tokens: 13, elapsed_ms: 1000, account: 'uid-1', realm: 'codearts'},
+    {iso: dayStamp(0) + 'T09:00:04', model: 'm-raccoon', outcome: 'completed',
+     total_tokens: 14, elapsed_ms: 1000, account: 'uid-1', realm: 'raccoon'},
+    {iso: dayStamp(0) + 'T09:00:05', model: 'm-quwork', outcome: 'completed',
+     total_tokens: 15, elapsed_ms: 1000, account: 'uid-1', realm: 'quwork'},
+    {iso: dayStamp(0) + 'T09:00:06', model: 'm-missing', outcome: 'completed',
+     total_tokens: 16, elapsed_ms: 1000, account: 'uid-1'},
+    {iso: dayStamp(0) + 'T09:00:07', model: 'm-unknown', outcome: 'completed',
+     total_tokens: 17, elapsed_ms: 1000, account: 'uid-1', realm: 'other-realm'},
+  ];
+  const channelTexts = () => list.children.map(node => {
+    const m = node.innerHTML.match(/<span class="ch"[^>]*>([^<]*)<\/span>/);
+    return m ? m[1].trim() : null;
+  });
+  const wantChannels = ['国际版', '国内版', 'CodeArts', '小浣熊', 'QuWork', '—', '—'];
+  recentPayload = {rows: CHANNEL_ROWS, total: CHANNEL_ROWS.length, page: 1,
+                   total_pages: 1, revision: 'r3'};
+  await api.loadRecent();
+  check('every row gets a channel-type cell keyed by its own realm',
+        JSON.stringify(channelTexts()) === JSON.stringify(wantChannels),
+        JSON.stringify(channelTexts()));
+  check('channel cells use the shared data-label for the column name',
+        list.children.every(node => node.innerHTML.includes('data-label="渠道类型"')));
+  const channelNodes = list.children.slice();
+
+  recentPayload = {unchanged: true, revision: 'r3'};
+  await api.loadRecent();
+  check('unchanged refresh keeps every row and its channel cell',
+        list.children.length === channelNodes.length &&
+        list.children.every((node, i) => node === channelNodes[i]) &&
+        JSON.stringify(channelTexts()) === JSON.stringify(wantChannels),
+        JSON.stringify(channelTexts()));
+
+  // 增量刷新：新请求插到最前面，旧行的渠道类型跟着原节点一起后移，不能串格。
+  const fresh = {...CHANNEL_ROWS[0], iso: dayStamp(0) + 'T09:30:00', model: 'm-fresh'};
+  const shifted = [fresh, ...CHANNEL_ROWS.slice(0, -1)];
+  recentPayload = {rows: shifted, total: shifted.length, page: 1,
+                   total_pages: 1, revision: 'r4'};
+  await api.loadRecent();
+  check('incremental refresh prepends the new row with its own channel without mixing old cells',
+        JSON.stringify(channelTexts()) ===
+          JSON.stringify(['国际版', ...wantChannels.slice(0, -1)]) &&
+        list.children.slice(1).every((node, i) => node === channelNodes[i]),
+        JSON.stringify(channelTexts()));
+
+  // 同一行其它字段完全一样、只改 realm：节点必须重画，渠道不能沿用旧文字。
+  const relabeled = CHANNEL_ROWS.map((row, i) => i === 0 ? {...row, realm: 'raccoon'} : row);
+  recentPayload = {rows: relabeled, total: relabeled.length, page: 1,
+                   total_pages: 1, revision: 'r5'};
+  await api.loadRecent();
+  check('a changed realm replaces the channel cell even when every other field is unchanged',
+        channelTexts()[0] === '小浣熊' &&
+        JSON.stringify(channelTexts()) ===
+          JSON.stringify(['小浣熊', '国内版', 'CodeArts', '小浣熊', 'QuWork', '—', '—']),
+        JSON.stringify(channelTexts()));
+
+  // CSS/静态列名：表头与行是同一套 4 列网格，新列有样式，窄屏另有 4 列规则。
+  const html = dashboardHtml();
+  const colsOf = expr => {
+    let depth = 0, cols = 0, token = false;
+    for (const ch of expr) {
+      if (ch === '(') { depth += 1; token = true; }
+      else if (ch === ')') depth -= 1;
+      else if (/\s/.test(ch) && depth === 0) {
+        if (token) { cols += 1; token = false; }
+      }
+      else token = true;
+    }
+    return cols + (token ? 1 : 0);
+  };
+  const gridRule = html.match(/#pageAnalytics \.recent-head,\s*#pageAnalytics \.recent-item\{[^}]*grid-template-columns:([^;}]+)/);
+  check('recent header and rows share a four-column grid with a dedicated channel column',
+        Boolean(gridRule) && colsOf(gridRule[1]) === 4 &&
+        gridRule[1].includes('minmax(48px,max-content)') &&
+        gridRule[1].includes('minmax(0,1fr)'),
+        gridRule && gridRule[1]);
+  check('channel column has its own style and the static header names the four columns',
+        /#pageAnalytics \.recent-item \.ch\{/.test(html) &&
+        html.includes('class="recent-head" id="recentListHead"') &&
+        html.includes('<span>时间</span><span>渠道类型</span><span>模型 → 账号</span>'));
+  const mobileRule = html.match(/@media \(max-width:640px\)\{\s*#pageAnalytics \.recent-head,\s*#pageAnalytics \.recent-item\{grid-template-columns:([^;}]+)/);
+  check('phone-width media query keeps four shrinkable columns without fixed overflow',
+        Boolean(mobileRule) && colsOf(mobileRule[1]) === 4 &&
+        mobileRule[1].includes('minmax(0,1fr)') && mobileRule[1].includes('auto'),
+        mobileRule && mobileRule[1]);
 
   console.log('recent-requests timestamp assertions passed (' + checks + ' checks)');
 })();

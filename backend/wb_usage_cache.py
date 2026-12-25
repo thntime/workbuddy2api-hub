@@ -64,7 +64,10 @@ def initialize(runtime):
     # d2, d3] / ["off"]）换成「折叠行真正用到的价」记录（T15）。旧条目的字段形状
     # 对不上新判定，采纳端直接拒——升级后第一次刷新一次性重折（与 v3→v4 同处置），
     # 之后价表再变只按「用到的价」判废（无关模型的价变动不再重折）。
-    app._USAGE_CACHE_SCHEMA = 5
+    # v6：缺 cost_policy 的旧 Go/历史行开始按 realm 走专用估价分支（CodeArts
+    # 等价估价），fold 出来的 cost_cny 与旧 0 不同；桌面上原有的 5 版缓存
+    # 一律作废，重启后自动重折，不靠手工删文件。
+    app._USAGE_CACHE_SCHEMA = 6
     # 升级前唯一布局的版本号：v3 单文件。只出现在只读回退路径上。
     app._USAGE_CACHE_LEGACY_SCHEMA = 3
     # 五类状态的固定集合（文件名、kind 标签与写盘循环都用它）。

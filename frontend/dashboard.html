@@ -1649,6 +1649,34 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
 #pageAnalytics .ring .hole span{font-size:9px;color:var(--dim)}
 
 
+#pageAnalytics .recent-head,
+#pageAnalytics .recent-item{
+  display:grid;grid-template-columns:54px minmax(48px,max-content) minmax(0,1fr) auto;gap:10px;align-items:baseline;
+}
+#pageAnalytics .recent-head{
+  font-size:10px;color:var(--dim2);padding:0 0 4px;border-bottom:1px solid var(--line);
+  white-space:nowrap;overflow:hidden;
+}
+#pageAnalytics .recent-head .r{text-align:right}
+#pageAnalytics .recent-item{
+  font-size:11px;padding:5.5px 0;border-bottom:1px dashed var(--line);
+}
+#pageAnalytics .recent-item .ch{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#pageAnalytics .recent-item:last-child{border-bottom:0}
+#pageAnalytics .recent-item .t{color:var(--dim2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#pageAnalytics .recent-item .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+#pageAnalytics .recent-item .m b{font-weight:600;color:var(--fg2)}
+#pageAnalytics .recent-item .r{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+#pageAnalytics .recent-item .r b{color:var(--fg2);font-weight:600}
+#pageAnalytics .recent-item .err{color:var(--red)}
+@media (max-width:640px){
+  #pageAnalytics .recent-head,
+  #pageAnalytics .recent-item{grid-template-columns:54px minmax(42px,max-content) minmax(0,1fr) auto;gap:6px}
+  #pageAnalytics .recent-head{font-size:9.5px;white-space:normal}
+  #pageAnalytics .recent-head span:nth-child(3){white-space:normal}
+}
+#pageAnalytics .recent-list{display:flex;flex-direction:column;max-height:260px;overflow-y:auto;padding-right:2px}
+
 @media (max-width:640px){
   /* 窄屏（3 列，每卡约 80~100px）沿用桌面那两行时，「输入/输出/思考/缓存」
      会被截断或长短不齐。这里只改「分行」：每项独占一行，分隔符「 · 」隐藏
@@ -1667,20 +1695,6 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
   #pageAnalytics .kpi.big:nth-child(-n+3){display:flex;flex-direction:column}
   #pageAnalytics .kpi.big:nth-child(-n+3) .spark{margin-top:auto}
 }
-#pageAnalytics .recent-list{display:flex;flex-direction:column;max-height:260px;overflow-y:auto;padding-right:2px}
-#pageAnalytics .recent-item{
-  display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:baseline;
-  font-size:11px;padding:5.5px 0;border-bottom:1px dashed var(--line);
-}
-#pageAnalytics .recent-item:last-child{border-bottom:0}
-#pageAnalytics .recent-item .t{color:var(--dim2);font-variant-numeric:tabular-nums}
-#pageAnalytics .recent-item .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
-#pageAnalytics .recent-item .m b{font-weight:600;color:var(--fg2)}
-#pageAnalytics .recent-item .r{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
-#pageAnalytics .recent-item .r b{color:var(--fg2);font-weight:600}
-#pageAnalytics .recent-item .err{color:var(--red)}
-
-
 #pageAnalytics .hm-row{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
 #pageAnalytics .hm-stats{display:grid;grid-template-columns:repeat(2,minmax(110px,1fr));gap:9px 26px;flex:1;min-width:240px;padding-top:14px}
 #pageAnalytics .hm-stat b{display:block;font-size:16px;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
@@ -4198,6 +4212,9 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '日限额': 'Daily limit',
     '旧代理：': 'Old proxy:',
     '时间': 'Time',
+    '渠道类型': 'Channel type',
+    '模型 → 账号': 'Model → Account',
+    'Tokens · 耗时': 'Tokens · Elapsed',
     '明细': 'Details',
     '显示条数:': 'Rows:',
     '普通/体验用户': 'Free/trial user',
@@ -6009,6 +6026,9 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "首字": "首字",
     "耗时": "耗時",
     "时间": "時間",
+    "渠道类型": "渠道類型",
+    "模型 → 账号": "模型 → 帳號",
+    "Tokens · 耗时": "Tokens · 耗時",
     "模型": "模型",
     "输入": "輸入",
     "输出": "輸出",
@@ -13592,10 +13612,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button class="sec danger" id="btnQuworkBulkDelete" onclick="QuWorkAccounts.deleteSelected(this)" title="有勾选按勾选，没有勾选删除当前筛选的全部账号；此操作不可撤销">删除</button>
           </span>
           <button class="sec" id="btnQuworkGroupView" onclick="QuWorkAccounts.toggleGroupView(this)" aria-pressed="false" title="按分组把账号列表切成可折叠的小节；想改分组，点每行账号上的「分组」">按分组查看</button>
-          <label class="tw-check-row" style="gap:6px;margin:0">
-            <input id="quworkEnabledToggle" type="checkbox" onchange="QuWorkAccounts.setEnabled(this.checked)">
-            启用 QuWork 出口
-          </label>
         </div>
       </div>
     </div>
@@ -14321,6 +14337,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <span class="hm-meta" id="recentMeta">—</span>
       </div>
       <div class="pbody">
+        <div class="recent-head" id="recentListHead">
+          <span>时间</span><span>渠道类型</span><span>模型 → 账号</span><span class="r">Tokens · 耗时</span>
+        </div>
         <div class="recent-list" id="recentList"><div class="empty">加载中…</div></div>
       </div>
     </section>
@@ -37430,6 +37449,15 @@ let recentListRevision = '';
 let recentListRows = [];
 let recentListSeq = 0;
 const recentListKeys = new WeakMap();
+/* 正常页面直接用活动历史那套出口标签；单测只切走 loadRecent 这一段时用同一张表兜底。 */
+const RECENT_REALM_LABEL = (typeof ACTIVITY_REALM_LABEL !== 'undefined')
+  ? ACTIVITY_REALM_LABEL
+  : {intl: '国际版', cn: '国内版', codearts: 'CodeArts', raccoon: '小浣熊', quwork: 'QuWork'};
+function recentRealmLabel(realm){
+  const key = String(realm == null ? '' : realm).trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(RECENT_REALM_LABEL, key)
+    ? RECENT_REALM_LABEL[key] : '—';
+}
 async function loadRecent(){
   const seq = ++recentListSeq;
   const scope = usageScopeRealm();
@@ -37469,6 +37497,7 @@ async function loadRecent(){
         : ' <span class="err"' + (whyText ? ' data-tip="' + esc(whyText) + '"' : '')
           + '>[' + esc(x.outcome || '失败') + (code ? ' ' + esc(code) : '') + ']</span>';
       const html = `<span class="t">${esc(recentStamp(x.iso))}</span>
+        <span class="ch" data-label="渠道类型">${esc(recentRealmLabel(x.realm))}</span>
         <span class="m"><b>${esc(x.model || '')}</b> → ${esc(nm.length > 16 ? nm.slice(0, 16) + '…' : nm)}${tag}</span>
         <span class="r"><b>${fmtCompact(x.total_tokens || 0)}</b> tok · ${((x.elapsed_ms || 0) / 1000).toFixed(1)}s</span>`;
       let node = previous.get(html)?.shift();
@@ -37478,7 +37507,10 @@ async function loadRecent(){
         node.innerHTML = html;
         recentListKeys.set(node, html);
       }
-      if(list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+      if(list.children[i] !== node){
+        if(node.parentNode === list) list.removeChild(node);
+        list.insertBefore(node, list.children[i] || null);
+      }
       displayed.add(node);
     });
     for(const node of Array.from(list.children)){

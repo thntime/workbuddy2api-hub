@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7.4-2496ED?style=flat-square" alt="Version 2.8.7.4"></a>
+<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7.5-2496ED?style=flat-square" alt="Version 2.8.7.5"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -205,13 +205,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 411 个套件：312 个 Python + 99 个 JS（`node` 须在 `PATH` 上）。
+- 412 个套件：313 个 Python + 99 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
 ### Unreleased
 
+- **QuWork 账号自动维护轮播 Key**：新号写盘成功后追加进 `realm=quwork`、`account_mode=rotation` 的未删除 Key（原顺序保留、重登不重复），删号同步移除；设置写入失败不挡账号操作。**用量页请求列表加「渠道类型」列**：`#recentList` 按行 realm 显示国际版 / 国内版 / CodeArts / 小浣熊 / QuWork，缺失或未知显示 `—`，表头四列可读且 1400/390 宽不溢出。**API 等价补回 CodeArts**：Go chat 行按 realm 写 `codearts:unpriced` / `raccoon:unpriced` / `quwork:unpriced`，缺字段的历史/Go 行在估价入口按 realm 兼容推断（不改账本），旧聚合缓存随统计口径版本自动失效重折；intl/cn/raccoon/quwork 基线与未知模型不变。**QuWork 出口开关只留设置页**：账号区批量操作里的 `#quworkEnabledToggle` 及其文案包装、`QuWorkAccounts.setEnabled`/回填/导出删除，逐账号与批量启用停用保留，`#setQuworkEnabled` 保存切换有效。全套 412 个套件通过。
+- **v2.8.7.5 (English)**: QuWork accounts now automatically join and leave realm=quwork rotation API keys; the live activity stream shows a channel-type column; Go and legacy rows without `cost_policy` are priced through the realm-specific branch (stale aggregate caches invalidate automatically); the QuWork exit switch now lives only on the Settings page. Full suite: 412 test suites.
 - 任务与福利页改为六出口页签（全部 / 国际版 / 国内版 / CodeArts / 小浣熊 / QuWork），三出口补齐状态卡、账号选择、签到、随机窗口、延时/错峰与记录；签到与活跃记录按出口分开，五渠道积分明细补齐小浣熊逐条流水与 QuWork 真实积分流水。详见 v2.8.7.4 更新日志。
 - The Tasks & Rewards page now has six outlet tabs (All / Global / China / CodeArts / Raccoon / QuWork), with complete check-in, random-window, delay/jitter and per-outlet history views. Credit details now include Raccoon transaction bills and the QuWork credit breakdown. See the v2.8.7.1 changelog.
 

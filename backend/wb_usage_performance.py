@@ -137,6 +137,7 @@ def _stats_settings():
     payload = json.dumps({"aliases": aliases, "pricing": pricing_on,
                           "estimate": estimate,
                           "raccoon_estimate": raccoon_estimate,
+                          "pricing_rules": wb_pricing.PRICING_RULES_REVISION,
                           "markup": markup_key}, ensure_ascii=True,
                          sort_keys=True, separators=(",", ":"))
     return {"pricing_on": pricing_on, "aliases": aliases, "estimate": estimate,

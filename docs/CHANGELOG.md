@@ -1,3 +1,10 @@
+## v2.8.7.5
+- **QuWork 账号自动维护轮播 Key**：`QuWorkPool.add` 新号写盘成功后把 UID 追加进 realm=quwork / account_mode=rotation 的未删除 Key（保序、重登不重复），`remove` 同步移除；设置写入失败不遮挡账号新增/删除；allow、空 realm、其他出口 Key 不变。
+- **用量页实时活动流加「渠道类型」列**：`#recentList` 每行按 realm 显示国际版 / 国内版 / CodeArts / 小浣熊 / QuWork，缺失/未知显示 `—`；新增四列表头，桌面 1400 与手机 390 宽实测无溢出。
+- **API 等价补回 CodeArts 估价**：Go `deepRow` 的 chat 行按 realm 写 `codearts:unpriced` / `raccoon:unpriced` / `quwork:unpriced`（intl/cn 与非 chat 不变）；`wb_pricing` 对无 `cost_policy` 的旧 Go/历史行按 realm 兼容推断但不改账本；`pricing_rules` 统计口径版本进入 stats_key 与 board 聚合签名，旧 JSON 聚合缓存 schema 5→6，旧 0 缓存自动失效重折；其他出口金额基线与未知模型不变。
+- **QuWork 出口开关只留设置页**：删除账号区 `#quworkEnabledToggle`、文案包装、`QuWorkAccounts.setEnabled` 及回填/导出；保留逐账号/批量启用停用；设置页 `#setQuworkEnabled` 仍是唯一出口开关且保存 `quwork.enabled` 有效。
+- **测试与发布**：新增 `tests/_test_pricing_realm_fallback.py`、Go deepRow 出口口径两测与 QuWork 轮播 Key 隔离用例；全量 **412 个套件：313 个 Python + 99 个 JS**，0 failed / 0 skipped。
+
 ## v2.8.7.4
 - **QuWork 账号区风格统一**：标题改用与其他出口相同的 `h2.acct-title-row`，计数改用绿色 `acct-count-pill` 胶囊（`QuWork · 启用 x/y`），移除独立的 disclosure 按钮/箭头外观；QuWork 账号区的标题、计数、筛选样式的共用选择器补齐 `#quworkAccountsSection`。
 

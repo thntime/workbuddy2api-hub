@@ -829,6 +829,13 @@ class QuWorkPool(object):
             self.accounts.append(acct)
         self.save_state()
         self.apply_proxy_slots()
+        try:
+            import wb_settings
+            wb_settings.add_account_to_rotation_keys(
+                self.accounts_dir, acct.uid, REALM)
+        except Exception:
+            # 设置文件坏了不能反过来阻断一次有效登录/导入。
+            pass
         return acct
 
     def remove(self, uid):
@@ -840,6 +847,12 @@ class QuWorkPool(object):
             self.accounts = [a for a in self.accounts if a.uid != uid]
         delete_auth(self.accounts_dir, uid, path=path)
         self.save_state()
+        try:
+            import wb_settings
+            wb_settings.remove_account_from_rotation_keys(
+                self.accounts_dir, acct.uid)
+        except Exception:
+            pass
         return True
 
     def enable(self, uid):

@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
+import wb_quwork as Q
 import wb_proxy as P
 import wb_settings as S
 
@@ -220,6 +221,85 @@ class KeyRotationTests(unittest.TestCase):
         rows = {k["id"]: k for k in S.api_keys(self.dir)}
         self.assertEqual(rows["rot-init"]["rotation_accounts"],
                          ["uid-a", "uid-b"])
+
+    def test_quwork_pool_add_remove_syncs_only_quwork_rotation_keys(self):
+        S.set_api_keys(self.dir, [
+            {"id": "qw-rot", "name": "QuWork 轮播", "key": "key-qw-rot-1",
+             "realm": "quwork", "account_mode": "rotation",
+             "rotation_accounts": ["uid-old-1", "uid-old-2"]},
+            {"id": "intl-rot", "name": "国际版轮播", "key": "key-intl-rot-1",
+             "realm": "intl", "account_mode": "rotation",
+             "rotation_accounts": ["uid-intl"]},
+            {"id": "ca-rot", "name": "CodeArts 轮播", "key": "key-ca-rot-1",
+             "realm": "codearts", "account_mode": "rotation",
+             "rotation_accounts": ["uid-ca"]},
+            {"id": "empty-rot", "name": "空出口轮播", "key": "key-empty-rot-1",
+             "realm": "", "account_mode": "rotation",
+             "rotation_accounts": ["uid-empty"]},
+            {"id": "qw-allow", "name": "QuWork 白名单", "key": "key-qw-allow-1",
+             "realm": "quwork", "account_mode": "allow",
+             "accounts": ["uid-old-1"]},
+        ])
+        pool = Q.QuWorkPool(self.dir, Q.load_config(self.dir))
+
+        acct = pool.add({"uid": "qw-new", "accessToken": "token-qw-new",
+                         "llmToken": "llm-qw-new", "nickname": "新号"})
+        rows = {k["id"]: k for k in S.api_keys(self.dir)}
+        self.assertEqual(rows["qw-rot"]["rotation_accounts"],
+                         ["uid-old-1", "uid-old-2", "qw-new"])
+        self.assertEqual(rows["intl-rot"]["rotation_accounts"], ["uid-intl"])
+        self.assertEqual(rows["ca-rot"]["rotation_accounts"], ["uid-ca"])
+        self.assertEqual(rows["empty-rot"]["rotation_accounts"], ["uid-empty"])
+        self.assertEqual(rows["qw-allow"]["accounts"], ["uid-old-1"])
+
+        # 重登/改已有号走同一个 add，但不能再追加一次。
+        pool.add({"uid": "qw-new", "accessToken": "token-qw-new-2",
+                  "llmToken": "llm-qw-new-2", "nickname": "改昵称"})
+        self.assertEqual(
+            {k["id"]: k for k in S.api_keys(self.dir)}["qw-rot"]
+            ["rotation_accounts"],
+            ["uid-old-1", "uid-old-2", "qw-new"])
+
+        # 新 UID 只追加到同出口轮播 Key 的尾部，原顺序不变。
+        pool.add({"uid": "qw-second", "accessToken": "token-qw-second"})
+        self.assertEqual(
+            {k["id"]: k for k in S.api_keys(self.dir)}["qw-rot"]
+            ["rotation_accounts"],
+            ["uid-old-1", "uid-old-2", "qw-new", "qw-second"])
+
+        self.assertTrue(pool.remove(acct.uid))
+        rows = {k["id"]: k for k in S.api_keys(self.dir)}
+        self.assertEqual(rows["qw-rot"]["rotation_accounts"],
+                         ["uid-old-1", "uid-old-2", "qw-second"])
+        self.assertEqual(rows["intl-rot"]["rotation_accounts"], ["uid-intl"])
+        self.assertEqual(rows["ca-rot"]["rotation_accounts"], ["uid-ca"])
+        self.assertEqual(rows["empty-rot"]["rotation_accounts"], ["uid-empty"])
+        self.assertEqual(rows["qw-allow"]["accounts"], ["uid-old-1"])
+        self.assertFalse(pool.remove("not-there"))
+
+    def test_quwork_pool_survives_rotation_key_settings_failure(self):
+        S.set_api_keys(self.dir, [{
+            "id": "qw-rot-fail", "name": "QuWork 轮播", "key": "key-qw-rot-2",
+            "realm": "quwork", "account_mode": "rotation",
+            "rotation_accounts": ["uid-old"],
+        }])
+        pool = Q.QuWorkPool(self.dir, Q.load_config(self.dir))
+        with mock.patch.object(S, "add_account_to_rotation_keys",
+                               side_effect=RuntimeError("settings write failed")):
+            acct = pool.add({"uid": "qw-fail-add",
+                             "accessToken": "token-qw-fail-add"})
+        self.assertEqual(acct.uid, "qw-fail-add")
+        self.assertIsNotNone(pool.get("qw-fail-add"))
+        self.assertTrue(os.path.exists(
+            os.path.join(Q.accounts_path(self.dir), "quwork-qw-fail-add.json")))
+        self.assertEqual(
+            {k["id"]: k for k in S.api_keys(self.dir)}["qw-rot-fail"]
+            ["rotation_accounts"],
+            ["uid-old"])
+        with mock.patch.object(S, "remove_account_from_rotation_keys",
+                               side_effect=RuntimeError("settings write failed")):
+            self.assertTrue(pool.remove("qw-fail-add"))
+        self.assertIsNone(pool.get("qw-fail-add"))
 
     def test_manual_order_and_removal_roundtrip_through_settings_save(self):
         S.set_api_keys(self.dir, [{

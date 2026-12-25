@@ -544,7 +544,6 @@
       var cnt = qwId("quworkAcctCount");
       if(cnt) cnt.textContent = list.length
         ? ("QuWork · 启用 " + list.filter(function(a){ return !a.disabled; }).length + "/" + list.length) : "";
-      var en = qwId("quworkEnabledToggle"); if(en) en.checked = !!(r && r.enabled);
       renderQuworkAccounts(r);
       if(typeof window.updateUI === "function") window.updateUI();
       return r;
@@ -1257,16 +1256,6 @@
     }catch(e){ qwMsg(qwErr(e)); qwSummary("QuWork 导入失败：" + qwErr(e), "bad"); qwToast("QuWork 导入失败：" + qwErr(e), "bad"); }
     finally{ if(btn) btn.disabled = false; }
   };
-  var quworkSetEnabled = async function(on){
-    try{
-      await postJSON("/settings/save", {quwork: {enabled: !!on}});
-      qwToast(on ? "QuWork 出口已启用" : "QuWork 出口已停用", "ok");
-      qwSummary(on ? "QuWork 出口已启用" : "QuWork 出口已停用", "ok");
-      var other = qwId("setQuworkEnabled"); if(other) other.checked = !!on;
-      await loadQuworkOverview(true);
-      await loadQuworkSettingsState();
-    }catch(e){ qwToast(qwErr(e), "bad"); qwSummary("切换 QuWork 出口失败：" + qwErr(e), "bad"); }
-  };
   var saveQuworkSettings = async function(btn){
     if(btn) btn.disabled = true;
     try{
@@ -1552,7 +1541,6 @@
     toggleSection: toggleQuworkAccountsSection,
     toggleImportBox: quworkToggleImportBox,
     importAccount: quworkImport,
-    setEnabled: quworkSetEnabled,
     saveSettings: saveQuworkSettings,
     testConnection: testQuworkConnection,
     openLogin: quworkOpenLogin,

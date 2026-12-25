@@ -472,8 +472,8 @@ check("每个写出的 kind 文件都是 schema=当前版本、kind 标签正确
           for k in P._USAGE_CACHE_KINDS if os.path.exists(KIND_FILES[k])),
       {k: (kind_file_data(k).get("schema"), kind_file_data(k).get("kind"))
        for k in P._USAGE_CACHE_KINDS if os.path.exists(KIND_FILES[k])})
-check("schema 版本是 v5（一类一份的布局 + 「用到的价」指纹）",
-      P._USAGE_CACHE_SCHEMA == 5, P._USAGE_CACHE_SCHEMA)
+check("schema 版本是 v6（旧 Go 行按 realm 估价的新折叠口径）",
+      P._USAGE_CACHE_SCHEMA == 6, P._USAGE_CACHE_SCHEMA)
 check("三份状态都写进去了（每个 realm 一份）",
       len(stored["snapshot"]) == 3 and len(stored["by_account"]) == 1
       and len(stored["analytics"]) == 3,
@@ -664,8 +664,10 @@ restart()
 check("文件不存在：结果回到真值", canon(live()) == GOLDEN)
 
 # 4.2 schema 与顶层形状（按类分别校验：坏一份只作废一份）
-mutate_kind_file("snapshot", lambda d: d.update({"schema": 6}),
+mutate_kind_file("snapshot", lambda d: d.update({"schema": 7}),
                  "schema 版本不符（比当前新）")
+mutate_kind_file("snapshot", lambda d: d.update({"schema": 5}),
+                 "旧 schema（v5 的折叠口径不同，旧 cost_cny 缓存不得放行）")
 mutate_kind_file("snapshot", lambda d: d.update({"schema": 4}),
                  "旧 schema（v4 的价格指纹是旧形状，条目结构相同也不放行）")
 mutate_kind_file("snapshot", lambda d: d.update({"schema": 3}),

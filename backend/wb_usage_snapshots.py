@@ -1078,7 +1078,9 @@ def _row_cost(row, pricing, pricing_on):
                 "source": "pruned_rollup", "source_at": None,
                 "backfilled": False}
     estimate = app._pricing_estimate(pricing)
-    if isinstance(row, dict) and row.get("cost_policy") == "raccoon:unpriced":
+    if isinstance(row, dict) and (
+            row.get("cost_policy") == "raccoon:unpriced"
+            or wb_pricing.realm_unpriced_policy(row) == "raccoon:unpriced"):
         estimate = bool(pricing_on and wb_settings.raccoon_pricing_estimate_enabled(
             app.ACCOUNTS_DIR))
     tables = app._pricing_tables(pricing)

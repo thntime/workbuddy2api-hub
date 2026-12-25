@@ -2616,6 +2616,26 @@ _QUWORK_PRICE_ALIASES = {
     "MiniMax-M2.5": "minimax-m2.5",
 }
 
+# Go 网关的旧 chat 行不带 cost_policy。估价时按 realm 补回 Python 写入口径；
+# 只在本次调用的副本上补，不改账本里的行。
+_REALM_UNPRICED_POLICY = {
+    "codearts": "codearts:unpriced",
+    "raccoon": "raccoon:unpriced",
+    "quwork": "quwork:unpriced",
+}
+
+# 折叠口径（这里指按 realm 补 cost_policy 的估价规则）变了就 +1；它进
+# _stats_settings 的签名，让使用旧口径的聚合状态与 board 缓存整体作废重算。
+PRICING_RULES_REVISION = 1
+
+
+def realm_unpriced_policy(row):
+    """缺 cost_policy 时按 realm 应该补的专用口径；其它出口返回空串。"""
+    if not isinstance(row, dict) or row.get("cost_policy"):
+        return ""
+    realm = str(row.get("realm") or "").strip().lower()
+    return _REALM_UNPRICED_POLICY.get(realm, "")
+
 
 def _cost_model_candidates(row):
     """按可信度依次给出可用于查价的模型名；原样返回首项。"""
@@ -2642,6 +2662,12 @@ def _cost_model_candidates(row):
 
 def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None):
     """给一行 usage 估价；QuWork 别名/统一模型名在原名未定价时回退查价。"""
+    # 旧 Go 行/历史行没有 cost_policy：按 realm 补成与 Python 同口径的副本。
+    # 副本只活在这次估价里；后面的别名重试会 pop 掉它，保持原回退语义。
+    inferred_policy = realm_unpriced_policy(row)
+    if inferred_policy:
+        row = dict(row)
+        row["cost_policy"] = inferred_policy
     cost = _cost_for_row(row, details=details, enabled=enabled,
                          estimate=estimate, tables=tables)
     if not row or cost.get("known") or cost.get("disabled"):

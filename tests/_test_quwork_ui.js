@@ -151,10 +151,14 @@ check(/accounts: \{ title: '账号', desc: '[^']*QuWork[^']*' \}/.test(script),
 }
 
 ['setQuworkAutoClaim', 'setQuworkMaxConcurrent', 'setQuworkTimeout',
- 'setQuworkStreamTimeout', 'setQuworkHint', 'quworkEnabledToggle',
+ 'setQuworkStreamTimeout', 'setQuworkHint',
  'quworkImportInput', 'quworkAccounts', 'quworkAcctCount'].forEach(function(id) {
   check(html.includes('id="' + id + '"'), 'missing UI id ' + id);
 });
+check(!html.includes('quworkEnabledToggle') &&
+      !script.includes('QuWorkAccounts.setEnabled') &&
+      !script.includes('setEnabled'),
+      'QuWork account-section exit switch and its setEnabled handler are gone');
 
 ['/quwork/overview', '/quwork/accounts/import', '/quwork/accounts/enable',
  '/quwork/accounts/disable', '/quwork/accounts/credits', '/quwork/accounts/checkin',
@@ -182,7 +186,6 @@ check(html.includes('"手机号登录": "手機號登入"'), 'Traditional phone-
 check(html.includes('"微信扫码登录": "微信掃碼登入"'), 'Traditional WeChat-login label');
 
 check(html.includes('onclick="QuWorkAccounts.importAccount(this)"') &&
-      html.includes('onchange="QuWorkAccounts.setEnabled(this.checked)"') &&
       html.includes('onclick="QuWorkAccounts.saveSettings(this)"') &&
       html.includes('onclick="QuWorkAccounts.testConnection(this)"') &&
       html.includes('onclick="QuWorkAccounts.refreshCredits(this)"') &&
@@ -230,11 +233,12 @@ const fakeMethods = ['stateLabel', 'accountStateKey', 'checkinLabel', 'healthy',
   'probeAll', 'checkinAll', 'refreshCredits', 'testAll', 'keepalive', 'clearCooldownAll', 'setAll',
   'deleteSelected', 'setGroupEnabled', 'accountAction', 'setProxy', 'setWeight', 'setReserve',
   'editGroup', 'editNote', 'editDisabledModels', 'creditsDetail', 'toggleAdvanced', 'toggleSection',
-  'toggleImportBox', 'importAccount', 'setEnabled', 'saveSettings', 'testConnection', 'openLogin',
+  'toggleImportBox', 'importAccount', 'saveSettings', 'testConnection', 'openLogin',
   'loginTab', 'closeLogin', 'sendCode', 'phoneLogin', 'startWechat', 'load', 'refresh', 'isLoaded',
   'usageByAccount', 'usageToday', 'filters', 'setFilters'];
 const fakeMissing = fakeMethods.filter(function(name) { return typeof fakeApi[name] !== 'function'; });
 check(fakeMissing.length === 0, 'QuWorkAccounts namespace missing methods: ' + fakeMissing.join(','));
+check(!('setEnabled' in fakeApi), 'QuWorkAccounts must not export the account-section exit switch handler');
 ['openLogin', 'loginTab', 'sendCode', 'phoneLogin', 'startWechat', 'closeLogin'].forEach(function(name) {
   check(typeof fakeApi[name] === 'function', 'QuWorkAccounts missing login method ' + name);
 });
@@ -252,9 +256,11 @@ check(qwSection.length > 0, 'quwork section slice found');
  'btnQuworkProbe', 'btnQuworkCheckin', 'btnQuworkCredits', 'btnQuworkTest', 'btnQuworkKeepalive',
  'btnQuworkClearCooldown', 'btnQuworkMore', 'quworkAdvancedTools', 'btnQuworkBulkEnable',
  'btnQuworkBulkDisable', 'btnQuworkBulkDelete', 'btnQuworkGroupView', 'quworkActionSummary',
- 'quworkImportBox', 'quworkEnabledToggle'].forEach(function(id) {
+ 'quworkImportBox'].forEach(function(id) {
   check(qwSection.includes('id="' + id + '"'), 'quwork account area missing #' + id);
 });
+check(!qwSection.includes('quworkEnabledToggle') && !qwSection.includes('setEnabled'),
+      'quwork account area must not contain the exit switch or helper');
 check(qwSection.includes('class="console-filterbar acct-filterbar"'), 'quwork uses the shared console filterbar');
 check(qwSection.includes('class="console-search"'), 'quwork search box uses the shared console-search style');
 check(qwSection.includes('class="toolbar"') || qwSection.includes('class="toolbar" id="quworkToolbar"'),
@@ -807,6 +813,34 @@ function quworkOverviewFixture() {
     last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
     check(last && last.body.refresh === true && last.body.uid === '101',
           'credit detail refresh sends {uid, refresh:true}');
+  }
+
+  // 10) 出口开关只剩设置页 #setQuworkEnabled：保存请求带上正确的 quwork.enabled
+  {
+    const p = makeQuworkPanel(quworkOverviewFixture(), {post: {
+      '/settings/save': function(body) {
+        return {ok: true, quwork: Object.assign({}, body && body.quwork)};
+      }
+    }});
+    const enabledBox = p.doc.getElementById('setQuworkEnabled');
+    check(Boolean(enabledBox) && typeof p.w.QuWorkAccounts.setEnabled !== 'function',
+          'settings exit switch exists while QuWorkAccounts.setEnabled is gone');
+    enabledBox.checked = true;
+    await p.w.QuWorkAccounts.saveSettings({disabled: false});
+    let saveCall = p.posts().filter(function(c) { return c.url === '/settings/save'; }).pop();
+    check(saveCall && saveCall.body && saveCall.body.quwork &&
+          saveCall.body.quwork.enabled === true,
+          'settings save sends quwork.enabled=true when checked: ' +
+          JSON.stringify(saveCall && saveCall.body && saveCall.body.quwork));
+    enabledBox.checked = false;
+    await p.w.QuWorkAccounts.saveSettings({disabled: false});
+    saveCall = p.posts().filter(function(c) { return c.url === '/settings/save'; }).pop();
+    check(saveCall && saveCall.body && saveCall.body.quwork &&
+          saveCall.body.quwork.enabled === false,
+          'settings save sends quwork.enabled=false when unchecked: ' +
+          JSON.stringify(saveCall && saveCall.body && saveCall.body.quwork));
+    check(!html.includes('quworkEnabledToggle') && !html.includes('QuWorkAccounts.setEnabled'),
+          'account-section markup has no remaining exit toggle or handler');
   }
 
   console.log('quwork dashboard UI assertions passed (' + checks + ' checks)');
