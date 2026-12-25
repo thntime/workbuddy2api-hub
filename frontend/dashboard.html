@@ -19407,6 +19407,7 @@ function renderRaccoonCredits(r, errorText){
   const bal = r.balance || {};
   const wallet = r.wallet || [];
   const sources = r.sources || [];
+  const sourceTotal = sources.reduce((sum, s) => sum + (Number(s.points) || 0), 0);
   let html = '';
   if(errorText){
     html += '<div class="tw-error-note" style="margin-bottom:10px;color:var(--bad)">本次刷新失败，以下为上次成功数据：' + esc(errorText) + '</div>';
@@ -19420,6 +19421,8 @@ function renderRaccoonCredits(r, errorText){
     + '<tr><td style="color:var(--dim)">可信设备状态</td><td>' + esc(r.device_bound || "未知") + '</td></tr>'
     + '<tr><td style="color:var(--dim)">总积分 / 今日 / 近7天</td><td class="mono">'
     + fmtCredits(bal.remain) + ' 剩余 · 今日消耗 ' + fmtCredits(r.spent_today) + ' · 近7天消耗 ' + fmtCredits(r.spent_7d)
+    + '</td></tr><tr><td style="color:var(--dim)">近期入账 / 即将过期</td><td class="mono">'
+    + fmtCredits(sourceTotal) + ' · ' + (r.expire_points ? fmtCredits(r.expire_points) : '—')
     + '</td></tr></tbody></table>';
   if(wallet.length){
     html += '<h4 style="margin:0 0 6px">积分钱包明细</h4>'

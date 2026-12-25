@@ -1024,14 +1024,20 @@
     var unit = d.unit || "积分";
     var sub = d.active_subscription;
     var subText = sub == null ? "—" : (typeof sub === "object" ? (sub.name || sub.plan || JSON.stringify(sub)) : String(sub));
+    var totalNum = Number(d.total);
+    var remainNum = Number(r && r.credits);
+    var usedText = (isFinite(totalNum) && isFinite(remainNum) && totalNum >= remainNum)
+      ? qwFmtCredits(totalNum - remainNum) : "—";
     body.innerHTML = (errorText ? '<div class="tw-error-note" style="margin-bottom:10px;color:var(--bad)">本次刷新失败，以下为上次成功数据：' + qwEsc(errorText) + '</div>' : '')
       + '<table class="data-cards"><tbody>'
       + '<tr><td style="width:130px;color:var(--dim)">账号</td><td>' + qwEsc((r && (r.nickname || r.uid)) || _qwCreditsUid) + '</td></tr>'
       + '<tr><td style="color:var(--dim)">渠道</td><td>QuWork</td></tr>'
       + '<tr><td style="color:var(--dim)">剩余积分</td><td><b>' + qwCreditDetailText(r && r.credits) + '</b> ' + qwEsc(unit) + '</td></tr>'
       + '<tr><td style="color:var(--dim)">总积分</td><td>' + qwCreditDetailText(d.total) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">已用积分</td><td>' + usedText + '</td></tr>'
       + '<tr><td style="color:var(--dim)">限时积分</td><td>' + qwCreditDetailText(d.limited) + '</td></tr>'
       + '<tr><td style="color:var(--dim)">永久积分</td><td>' + qwCreditDetailText(d.permanent) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">即将过期</td><td>—</td></tr>'
       + '<tr><td style="color:var(--dim)">生效订阅</td><td>' + qwEsc(subText) + '</td></tr>'
       + '<tr><td style="color:var(--dim)">快照时间</td><td>' + qwEsc((r && r.credit_at) || "—") + '</td></tr>'
       + '</tbody></table>'
