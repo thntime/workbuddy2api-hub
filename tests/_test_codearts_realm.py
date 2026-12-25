@@ -66,7 +66,7 @@ check("realm fallback realms derive from registry",
       wb_realm_fallback._REALMS == wb_realm_registry.REALMS,
       wb_realm_fallback._REALMS)
 check("activity realms unchanged and from registry",
-      wb_activity.REALMS == ("cn", "intl", "quwork")
+      wb_activity.REALMS == ("cn", "intl", "quwork", "codearts", "raccoon")
       and wb_activity.REALMS == wb_realm_registry.ACTIVITY_REALMS,
       wb_activity.REALMS)
 check("registry capability flags",

@@ -69,6 +69,32 @@ class CheckinDelaySettingsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     wb_settings.set_checkin_jitter_minutes(d, bad_jit)
 
+    def test_per_realm_delay_and_jitter_are_independent(self):
+        with tempfile.TemporaryDirectory() as d:
+            wb_settings.set_checkin_delay_range(d, 3.0, 8.0)
+            self.assertEqual(wb_settings.set_checkin_delay_range(
+                d, 1.0, 2.0, realm="codearts"), (1.0, 2.0))
+            self.assertEqual(wb_settings.set_checkin_delay_range(
+                d, 5.0, 6.0, realm="cn"), (5.0, 6.0))
+            self.assertEqual(wb_settings.set_checkin_delay_range(
+                d, 7.0, 9.0, realm="intl"), (7.0, 9.0))
+            self.assertEqual(wb_settings.checkin_delay_range(d), (3.0, 8.0))
+            self.assertEqual(wb_settings.checkin_delay_range(d, realm="codearts"), (1.0, 2.0))
+            self.assertEqual(wb_settings.checkin_delay_range(d, realm="cn"), (5.0, 6.0))
+            self.assertEqual(wb_settings.checkin_jitter_minutes(d, realm="codearts"), 0)
+            wb_settings.set_checkin_jitter_minutes(d, 12, realm="codearts")
+            wb_settings.set_checkin_jitter_minutes(d, 7, realm="raccoon")
+            self.assertEqual(wb_settings.checkin_jitter_minutes(d, realm="codearts"), 12)
+            self.assertEqual(wb_settings.checkin_jitter_minutes(d, realm="raccoon"), 7)
+            self.assertEqual(wb_settings.checkin_jitter_minutes(d), 0)
+            stagger = wb_settings.checkin_stagger_map(d)
+            self.assertEqual(set(stagger), {"intl", "cn", "codearts", "raccoon", "quwork"})
+            self.assertEqual(stagger["codearts"], {
+                "delay_min": 1.0, "delay_max": 2.0, "jitter_minutes": 12})
+            got = wb_settings.set_checkin_stagger(d, "quwork", delay_min=0, delay_max=0,
+                                                  jitter_minutes=3)
+            self.assertEqual(got, {"delay_min": 0.0, "delay_max": 0.0, "jitter_minutes": 3})
+
 
 class SchedulerStaggerTests(unittest.TestCase):
     def test_hour_trigger_minute_jitter_cached_and_resets_by_day(self):
@@ -142,7 +168,8 @@ class SchedulerStaggerTests(unittest.TestCase):
 
     def test_codearts_and_raccoon_scheduler_checkin_delay(self):
         with tempfile.TemporaryDirectory() as d:
-            wb_settings.set_checkin_delay_range(d, 6.0, 6.0)
+            wb_settings.set_checkin_delay_range(d, 6.0, 6.0, realm="codearts")
+            wb_settings.set_checkin_delay_range(d, 6.0, 6.0, realm="raccoon")
             pool = type("P", (), {"dir": d, "accounts": []})()
             sched = wb_scheduler.Scheduler(pool)
             sched.log = lambda *a, **kw: None
@@ -150,7 +177,8 @@ class SchedulerStaggerTests(unittest.TestCase):
             def _mk_acct(uid):
                 return type("A", (), {
                     "uid": uid, "disabled": False, "tasks_enabled": True,
-                    "cool_until": 0.0, "checked_in_today": lambda self, now: False,
+                    "cool_until": 0.0, "next_checkin_at": 1.0,
+                    "checked_in_today": lambda self, now: False,
                 })()
 
             ca_pool = type("CP", (), {"accounts": [_mk_acct("ca1"), _mk_acct("ca2")]})()
@@ -169,7 +197,29 @@ class SchedulerStaggerTests(unittest.TestCase):
                     mock.patch.object(wb_raccoon, "checkin", return_value={"ok": True, "message": "ok"}), \
                     mock.patch.object(wb_scheduler.time, "sleep", side_effect=lambda s: rac_sleeps.append(s)):
                 self.assertEqual(sched._run_raccoon_checkin(True), 3)
-            self.assertEqual(rac_sleeps, [6.0, 6.0])
+        self.assertEqual(rac_sleeps, [6.0, 6.0])
+
+    def test_codearts_lazy_checkin_waits_for_its_next_slot(self):
+        with tempfile.TemporaryDirectory() as d:
+            acct = type("A", (), {
+                "uid": "ca-wait", "disabled": False, "tasks_enabled": True,
+                "checkin": {}, "next_checkin_at": time.time() + 3600,
+            })()
+            pool = type("P", (), {
+                "accounts": [acct], "accounts_dir": d,
+                "config": {"credits_auto_claim": True},
+                "save_state": lambda self: None,
+            })()
+            with mock.patch.object(wb_codearts, "_AUTO_CHECKIN_STATE", {}), \
+                    mock.patch.object(wb_codearts.threading, "Thread") as thread_cls:
+                wb_codearts._maybe_auto_checkin(pool)
+                self.assertFalse(thread_cls.called, "未到 next_checkin_at 不应起线程抢签")
+
+            acct.next_checkin_at = 1.0
+            with mock.patch.object(wb_codearts, "_AUTO_CHECKIN_STATE", {}), \
+                    mock.patch.object(wb_codearts.threading, "Thread") as thread_cls:
+                wb_codearts._maybe_auto_checkin(pool)
+                self.assertTrue(thread_cls.called, "到点后应发起自动签到线程")
 
 
 class ManualBatchCheckinTests(unittest.TestCase):

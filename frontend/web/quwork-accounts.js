@@ -1015,40 +1015,63 @@
   };
 
   var _qwCreditsSeq = 0;
+  var _qwCreditsUid = "";
+  function qwCreditDetailText(v){ return v == null || v === "" ? "—" : qwEsc(qwFmtCredits(v)); }
+  function qwRenderCredits(r, errorText){
+    var body = document.getElementById("quworkCreditsBody");
+    if(!body) return;
+    var d = (r && r.detail) || {};
+    var unit = d.unit || "积分";
+    var sub = d.active_subscription;
+    var subText = sub == null ? "—" : (typeof sub === "object" ? (sub.name || sub.plan || JSON.stringify(sub)) : String(sub));
+    body.innerHTML = (errorText ? '<div class="tw-error-note" style="margin-bottom:10px;color:var(--bad)">本次刷新失败，以下为上次成功数据：' + qwEsc(errorText) + '</div>' : '')
+      + '<table class="data-cards"><tbody>'
+      + '<tr><td style="width:130px;color:var(--dim)">账号</td><td>' + qwEsc((r && (r.nickname || r.uid)) || _qwCreditsUid) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">渠道</td><td>QuWork</td></tr>'
+      + '<tr><td style="color:var(--dim)">剩余积分</td><td><b>' + qwCreditDetailText(r && r.credits) + '</b> ' + qwEsc(unit) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">总积分</td><td>' + qwCreditDetailText(d.total) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">限时积分</td><td>' + qwCreditDetailText(d.limited) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">永久积分</td><td>' + qwCreditDetailText(d.permanent) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">生效订阅</td><td>' + qwEsc(subText) + '</td></tr>'
+      + '<tr><td style="color:var(--dim)">快照时间</td><td>' + qwEsc((r && r.credit_at) || "—") + '</td></tr>'
+      + '</tbody></table>'
+      + '<div class="tw-help-tight" style="margin-top:10px">说明：QuWork 上游未提供逐条积分流水接口；本页展示账号积分构成，逐条流水标记为“上游未提供”。刷新按钮才会重新请求上游。</div>';
+  }
   var quworkCreditsDetail = async function(uid){
     uid = String(uid || "");
+    _qwCreditsUid = uid;
     var seq = ++_qwCreditsSeq;
     var mask = document.getElementById("quworkCreditsModal");
     if(!mask){
       mask = document.createElement("div");
       mask.className = "modal-mask";
       mask.id = "quworkCreditsModal";
-      mask.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="width:min(560px,100%)">'
-        + '<div class="modal-hd"><h2 id="quworkCreditsTitle">QuWork 积分明细</h2><button class="modal-x" aria-label="关闭">×</button></div>'
+      mask.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="width:min(620px,100%)">'
+        + '<div class="modal-hd"><h2 id="quworkCreditsTitle">QuWork 积分明细</h2><button type="button" class="sec mini" id="quworkCreditsRefresh" style="margin-left:auto;margin-right:8px">刷新</button><button class="modal-x" aria-label="关闭">×</button></div>'
         + '<div class="modal-bd" id="quworkCreditsBody"><div class="empty">正在读取…</div></div></div>';
       document.body.appendChild(mask);
       mask.addEventListener("click", function(ev){ if(ev.target === mask) mask.classList.remove("show"); });
       var xbtn = mask.querySelector(".modal-x");
       if(xbtn) xbtn.addEventListener("click", function(){ mask.classList.remove("show"); });
+      var rbtn = mask.querySelector("#quworkCreditsRefresh");
+      if(rbtn) rbtn.addEventListener("click", function(){ quworkCreditsDetail(_qwCreditsUid); });
     }
     mask.classList.add("show");
     try{
       var r = await postJSON("/quwork/accounts/credits", {uid: uid});
       if(seq !== _qwCreditsSeq) return;
+      window.__QW_CREDITS_CACHE = r || {};
       var acct = qwFindAccount(uid) || {};
       var title = mask.querySelector("#quworkCreditsTitle");
       if(title) title.textContent = (acct.nickname || acct.username || uid.slice(0, 8)) + " · QuWork 积分明细";
-      var body = mask.querySelector("#quworkCreditsBody");
-      var remain = (r && r.credits != null) ? r.credits : (r && r.credits && r.credits.remain);
-      if(body){
-        body.innerHTML = '<div style="font-size:13px;line-height:1.8">积分余额：<b>' + qwEsc(qwFmtCredits(remain)) + '</b>'
-          + '<div style="color:var(--dim);font-size:12px;margin-top:6px">最近刷新：' + qwEsc((r && r.credit_at) || "—") + '</div>'
-          + '<div style="color:var(--dim);font-size:12px;margin-top:6px">说明：这是只读明细，不会触发刷新积分。</div></div>';
-      }
+      qwRenderCredits(r || {});
     }catch(e){
       if(seq !== _qwCreditsSeq) return;
-      var body2 = mask.querySelector("#quworkCreditsBody");
-      if(body2) body2.innerHTML = '<div class="empty">读取失败：' + qwEsc(qwErr(e)) + '</div>';
+      if(window.__QW_CREDITS_CACHE) qwRenderCredits(window.__QW_CREDITS_CACHE, qwErr(e));
+      else {
+        var body2 = mask.querySelector("#quworkCreditsBody");
+        if(body2) body2.innerHTML = '<div class="empty">读取失败：' + qwEsc(qwErr(e)) + '</div>';
+      }
     }
   };
 

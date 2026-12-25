@@ -751,6 +751,7 @@ class ManagementRoutes:
                                         uid=first("uid"),
                                         task=first("task"),
                                         result=first("result"),
+                                        realm=first("realm"),
                                         limit=first("limit") or None)
         except ValueError as exc:
             return self._error(400, str(exc), "invalid_request_error")

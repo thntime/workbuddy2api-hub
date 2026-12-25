@@ -658,6 +658,8 @@ def credit_grants(now=None):
         "fetched_at": fetched or None,
         "fetched_iso": (wb_time.iso_seconds(fetched) if fetched else None),
         "rows": rows,
+        "coverage": ["intl", "cn"],
+        "coverage_label": "国际版 / 国内版",
         "summary": {
             "count": len(rows),
             "size": round(sum(r["size"] for r in rows), 2),

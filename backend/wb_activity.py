@@ -332,7 +332,7 @@ def range_cutoff(value):
 
 
 def query(range_key=None, uid=None, task=None, result=None, limit=None,
-          usage_dir=None):
+          realm=None, usage_dir=None):
     """读取历史（最新在前）。筛选在服务端做完，limit 有默认值与上限。
 
     每一行都先投影到 ALLOWED_FIELDS 再筛选/返回：多出来的键（包括被塞进文件的
@@ -346,6 +346,17 @@ def query(range_key=None, uid=None, task=None, result=None, limit=None,
     task = (task or "").strip()
     if task and task not in TASKS:
         raise ValueError("task must be one of: " + ", ".join(TASKS))
+    realm_key = str(realm or "").strip().lower()
+    realms = []
+    if realm_key and realm_key != "all":
+        for part in re.split(r"[,+\s]+", realm_key):
+            part = part.strip()
+            if not part:
+                continue
+            if part not in REALMS:
+                raise ValueError("realm must be one of: all, " + ", ".join(REALMS))
+            if part not in realms:
+                realms.append(part)
     result = (result or "").strip().lower()
     if result and result not in RESULT_ALIASES:
         raise ValueError("result must be one of: " + ", ".join(RESULTS))
@@ -376,6 +387,8 @@ def query(range_key=None, uid=None, task=None, result=None, limit=None,
             continue
         if task and row["task"] != task:
             continue
+        if realms and row["realm"] not in realms:
+            continue
         if result and row["ok"] != (result == "ok"):
             continue
         if cutoff is not None:
@@ -391,7 +404,8 @@ def query(range_key=None, uid=None, task=None, result=None, limit=None,
             rows.append(row)
     return {"rows": rows, "total": total, "limit": limit,
             "range": key,
-            "filters": {"uid": uid, "task": task, "result": result}}
+            "filters": {"uid": uid, "task": task, "result": result,
+                        "realm": ",".join(realms)}}
 
 
 def compact(usage_dir=None, max_records=None, max_age_days=None):

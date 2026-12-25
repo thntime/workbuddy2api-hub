@@ -369,6 +369,40 @@ class RecordingTests(IsolatedCase):
         self.assertFalse(api_key.checkin().get("ok"))
         self.assertEqual(self.rows(), [], "不适用签到的账号不是一次签到尝试")
 
+    def test_codearts_and_raccoon_checkins_record_their_realm(self):
+        import wb_codearts
+        import wb_raccoon
+
+        case = self
+
+        class _Pool(object):
+            accounts_dir = case.dir.name
+            def save_state(self):
+                return None
+
+        class _Acct(object):
+            def __init__(self, realm, uid):
+                self.realm = realm
+                self.uid = uid
+                self.nickname = "nick-" + uid
+                self.pool = _Pool()
+                self.checkin = None
+                self.disabled = False
+                self.tasks_enabled = True
+
+        with mock.patch.object(wb_codearts, "_checkin_account",
+                               return_value={"ok": True, "message": "CodeArts 签到成功"}):
+            wb_codearts.checkin_account(_Acct("codearts", "ca-1"), trigger="manual")
+        with mock.patch.object(wb_raccoon, "_checkin_account",
+                               return_value={"ok": False, "message": "小浣熊未到账"}):
+            wb_raccoon.checkin_account(_Acct("raccoon", "rac-1"), trigger="scheduler")
+
+        rows = self.rows()
+        self.assertEqual([(r["realm"], r["uid"], r["ok"], r["task"]) for r in rows], [
+            ("codearts", "ca-1", True, "checkin"),
+            ("raccoon", "rac-1", False, "checkin"),
+        ])
+
 
 class SchedulerRecordingTests(IsolatedCase):
     def test_the_scheduler_records_only_the_attempts_it_makes(self):
@@ -573,6 +607,27 @@ class ReadApiTests(IsolatedCase):
         self.assertEqual(self.messages(result="failed"), ["failed-1min"])
         self.assertEqual(self.query(result="fail")["total"], 1, "别名要认")
         self.assertEqual(self.query(task="daily_chat", result="ok")["total"], 1)
+
+    def test_realm_filter_keeps_each_outlet_separate(self):
+        self.seed(self.window_rows() + [
+            ("ca-ok", "u-ca", "codearts", "checkin", "scheduler", True,
+             wb_activity._timestamp()),
+            ("rac-ok", "u-rac", "raccoon", "checkin", "manual", True,
+             wb_activity._timestamp()),
+            ("qw-ok", "u-qw", "quwork", "checkin", "scheduler", True,
+             wb_activity._timestamp()),
+        ])
+        self.assertEqual(self.messages(realm="codearts"), ["ca-ok"])
+        self.assertEqual(self.messages(realm="raccoon"), ["rac-ok"])
+        self.assertEqual(self.messages(realm="quwork"), ["qw-ok"])
+        self.assertEqual(sorted(self.messages(realm="cn,intl")),
+                         ["failed-1min", "h23", "h25", "newest", "ok-2min"])
+        self.assertEqual(sorted(self.messages(realm="cn+intl")),
+                         ["failed-1min", "h23", "h25", "newest", "ok-2min"])
+        self.assertEqual(self.query(realm="all")["total"], 8)
+        self.assertEqual(self.query(realm="codearts")["filters"]["realm"], "codearts")
+        with self.assertRaises(ValueError):
+            self.query(realm="unknown")
 
     def test_limit_is_bounded_and_tolerates_junk(self):
         self.seed(self.window_rows())

@@ -13,7 +13,7 @@ wb_realm_fallback / wb_activity / wb_management_pool 都会导入它），避免
   REALMS            intl, cn, codearts, raccoon, quwork（看板/出口选项顺序）
   KEY_REALMS        "", intl, cn, codearts, raccoon, quwork（含 "" = 跟随默认）
   UNIFIED_REALMS    cn, intl, codearts, raccoon, quwork 的集合
-  ACTIVITY_REALMS   cn, intl, quwork（沿用旧 tuple 顺序，不随 REALMS 重排）
+  ACTIVITY_REALMS   cn, intl, quwork, codearts, raccoon（沿用旧顺序再补新出口）
 """
 
 from collections import namedtuple
@@ -31,10 +31,10 @@ RealmSpec = namedtuple(
 REALM_SPECS = (
     RealmSpec("intl", "国际版", True, True, True, True, "", 1),
     RealmSpec("cn", "国内版", True, True, True, True, "", 0),
-    RealmSpec("codearts", "CodeArts", True, True, False, False,
-              "codearts_configured", 0),
-    RealmSpec("raccoon", "小浣熊", True, True, False, False,
-              "raccoon_configured", 0),
+    RealmSpec("codearts", "CodeArts", True, True, True, False,
+              "codearts_configured", 3),
+    RealmSpec("raccoon", "小浣熊", True, True, True, False,
+              "raccoon_configured", 4),
     RealmSpec("quwork", "QuWork", True, True, True, False,
               "quwork_configured", 2),
 )

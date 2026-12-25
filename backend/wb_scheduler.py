@@ -306,6 +306,11 @@ class Scheduler:
                     self._run_raccoon_checkin(True)
                 except Exception as exc:
                     self.log(f"小浣熊到点签到异常: {exc}")
+                try:
+                    # CodeArts 也按账号自己的随机窗口到点执行。
+                    self._run_codearts_checkin(True)
+                except Exception as exc:
+                    self.log(f"CodeArts 到点签到异常: {exc}")
             # 每 30 秒检查一次当前整点
             now = time.localtime()
             cur_hour = now.tm_hour
@@ -412,11 +417,11 @@ class Scheduler:
         """Retired: WorkBuddy International no longer issues daily-activity rewards."""
         return ""
 
-    def _checkin_delay(self):
+    def _checkin_delay(self, realm=None):
         directory = getattr(self.pool, "dir", "") or ""
         if directory:
             try:
-                return wb_settings.sample_checkin_delay(directory)
+                return wb_settings.sample_checkin_delay(directory, realm=realm)
             except Exception:
                 pass
         return random.uniform(
@@ -467,7 +472,7 @@ class Scheduler:
         except Exception:
             pass
         try:
-            jitter = wb_settings.checkin_jitter_minutes(directory)
+            jitter = wb_settings.checkin_jitter_minutes(directory, realm="cn")
         except Exception:
             jitter = self.checkin_jitter_minutes
         if jitter != self.checkin_jitter_minutes:
@@ -637,10 +642,10 @@ class Scheduler:
         random.shuffle(accounts)
         did_prev_upstream = False
 
-        def _pause_if_needed(already_touched):
+        def _pause_if_needed(already_touched, realm=None):
             if not already_touched and did_prev_upstream:
                 # 账号间随机错峰防并发风控（默认 3~8 秒浮动延时，仅在相邻真实上游动作间触发）
-                delay = self._checkin_delay()
+                delay = self._checkin_delay(realm)
                 if delay > 0:
                     self._pause(delay)
             return True
@@ -696,7 +701,7 @@ class Scheduler:
                         else:
                             detail = "到期时间未知"
                         self.log(f"账号 [{uid8}] Token {detail}，执行主动保活刷新...")
-                        acct_touched = _pause_if_needed(acct_touched)
+                        acct_touched = _pause_if_needed(acct_touched, acc.realm)
                         if acc.refresh():
                             refreshed_count += 1
                             self.log(f"✓ 账号 [{uid8}] Token 自动保活刷新成功")
@@ -711,7 +716,7 @@ class Scheduler:
             if task_active and checkin_due and acc.can_checkin():
                 realm_label = "国内版" if acc.realm == "cn" else "国际版"
                 self.log(f"检测到{realm_label}账号 [{uid8}] 今日尚未签到，执行自动签到...")
-                acct_touched = _pause_if_needed(acct_touched)
+                acct_touched = _pause_if_needed(acct_touched, acc.realm)
                 res = acc.checkin(trigger="scheduler")
                 # 失败只重试一次：上游“请求处理中，请勿重复操作”、瞬时 DNS /
                 # 429 很常见，立刻放弃会把本来能成功的账号记成失败；但绝不无限
@@ -736,7 +741,7 @@ class Scheduler:
             if acc.realm == "cn" and task_active:
                 if run_checkin and acc.can_report_activity():
                     self.log(f"检测到国内版账号 [{uid8}] 今日尚未活跃上报，执行对话活跃上报...")
-                    acct_touched = _pause_if_needed(acct_touched)
+                    acct_touched = _pause_if_needed(acct_touched, acc.realm)
                     res = acc.report_activity()
                     if res.get("ok"):
                         report_count += 1
@@ -746,7 +751,7 @@ class Scheduler:
                     self._pause(1.0)
 
                 if run_claim:
-                    acct_touched = _pause_if_needed(acct_touched)
+                    acct_touched = _pause_if_needed(acct_touched, acc.realm)
                     result = do_cat_travel(acc, claim_only=True)
                     action = result.get("action")
                     if action in ("claim", "idle", "skip"):
@@ -759,7 +764,7 @@ class Scheduler:
 
                 if run_travel:
                     # 检查猫猫旅行与 Buddy 盲盒
-                    acct_touched = _pause_if_needed(acct_touched)
+                    acct_touched = _pause_if_needed(acct_touched, acc.realm)
                     tr = do_cat_travel(acc)
                     if "travel" in cn_rewards and tr.get("action") in ("depart", "traveling"):
                         pending.add(acc.uid)
@@ -796,7 +801,7 @@ class Scheduler:
                 if run_cat:
                     # 01:00 夜猫子专属任务: black_cat 只在 23:00-08:00 上报计数,
                     # 之前这个整点只是空转通用巡检, 从未真正上报过夜猫事件。
-                    acct_touched = _pause_if_needed(acct_touched)
+                    acct_touched = _pause_if_needed(acct_touched, acc.realm)
                     night = wb_tasks.run_night_growth(acc)
                     for line in night.get("logs", []):
                         self.log(f"🌙 {line}")
@@ -915,6 +920,9 @@ class Scheduler:
         checked = 0
         attempted = 0
         now = time.time()
+        import wb_checkin_schedule as cs
+        window = cs.get_window(directory, "codearts")
+        jitter = wb_settings.checkin_jitter_minutes(directory, realm="codearts")
         accts = list(pool.accounts)
         random.shuffle(accts)
         for acct in accts:
@@ -926,13 +934,21 @@ class Scheduler:
                 continue
             if acct.checked_in_today(now):
                 continue
+            nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
+            if not nxt:
+                nxt = cs.initial_slot(acct.uid, now, window, jitter)
+            elif cs.is_midnight(nxt):
+                nxt = cs.slot_today(acct.uid, now, window, jitter)
+            acct.next_checkin_at = nxt
+            if now < nxt:
+                continue
             if attempted > 0:
-                delay = self._checkin_delay()
+                delay = self._checkin_delay("codearts")
                 if delay > 0:
                     self._pause(delay)
             attempted += 1
             try:
-                res = wb_codearts.checkin(cfg, acct.uid)
+                res = wb_codearts.checkin(cfg, acct.uid, trigger="scheduler")
             except Exception as exc:
                 self.log(f"! CodeArts 账号 [{uid8}] 自动签到失败: {exc}")
                 continue
@@ -943,6 +959,10 @@ class Scheduler:
             else:
                 self.log(f"! CodeArts 账号 [{uid8}] 自动签到未成功: "
                          f"{res.get('message') or ''}")
+        try:
+            pool.save_state()
+        except Exception:
+            pass
         return checked
 
     def _raccoon_keepalive_pending(self, run_keepalive):
@@ -1026,6 +1046,7 @@ class Scheduler:
         now = time.time()
         import wb_checkin_schedule as cs
         window = cs.get_window(directory, "raccoon")
+        jitter = wb_settings.checkin_jitter_minutes(directory, realm="raccoon")
         accts = list(pool.accounts)
         random.shuffle(accts)
         for acct in accts:
@@ -1040,21 +1061,21 @@ class Scheduler:
             if hasattr(acct, "next_checkin_at"):
                 nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
                 if not nxt:
-                    nxt = (cs.tomorrow_slot(acct.uid, now, window)
+                    nxt = (cs.tomorrow_slot(acct.uid, now, window, jitter)
                            if acct.checked_in_today(now)
-                           else cs.initial_slot(acct.uid, now, window))
+                           else cs.initial_slot(acct.uid, now, window, jitter))
                 elif cs.is_midnight(nxt):
-                    nxt = cs.slot_today(acct.uid, now, window)
+                    nxt = cs.slot_today(acct.uid, now, window, jitter)
                 acct.next_checkin_at = nxt
                 if not force and now < nxt:
                     continue
             if attempted > 0:
-                delay = self._checkin_delay()
+                delay = self._checkin_delay("raccoon")
                 if delay > 0:
                     self._pause(delay)
             attempted += 1
             try:
-                res = wb_raccoon.checkin(cfg, acct.uid)
+                res = wb_raccoon.checkin(cfg, acct.uid, trigger="scheduler")
             except Exception as exc:
                 self.log(f"! 小浣熊账号 [{uid8}] 每日积分探测失败: {exc}")
                 continue
@@ -1069,7 +1090,8 @@ class Scheduler:
                     self.log(f"! 小浣熊账号 [{uid8}] 领取异常: {exc}")
                 if out and out.get("ok"):
                     try:
-                        res = wb_raccoon.checkin_account(acct, cfg=cfg)
+                        res = wb_raccoon.checkin_account(acct, cfg=cfg,
+                                                         trigger="scheduler")
                     except Exception as exc:
                         self.log(f"! 小浣熊账号 [{uid8}] 领取后回读失败: {exc}")
                 elif out:
@@ -1079,9 +1101,9 @@ class Scheduler:
                                           out.get("error") or "官方页面领取未成功")[:300])
             if hasattr(acct, "next_checkin_at"):
                 if res.get("ok"):
-                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
+                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window, jitter)
                 elif res.get("status") in ("claimable", "human_required", "action_required"):
-                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
+                    acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window, jitter)
                 else:
                     acct.next_checkin_at = now + 3600.0
                 try:

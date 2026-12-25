@@ -166,6 +166,7 @@ class QuWorkCreditsTests(unittest.TestCase):
         self.assertEqual(acct.available_credits(), 88.25)
         detail = Q.credit_detail(cfg, "123")
         self.assertEqual(detail["credits"], 88.25)
+        self.assertEqual(detail["channel"], "quwork")
         self.assertEqual(detail["detail"]["limited"], 10.0)
         self.assertEqual(detail["detail"]["permanent"], 90.5)
 

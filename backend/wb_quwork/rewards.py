@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
+import wb_settings
+
 from .accounts import (
     _beijing_today,
     ensure_access_token,
@@ -283,7 +285,8 @@ def checkin_account(acct, config=None, timeout=20.0, trigger="scheduler"):
         try:
             import wb_checkin_schedule as cs
             window = cs.get_window(directory, "quwork")
-            result["next_checkin_at"] = (cs.tomorrow_slot(acct.uid, now, window)
+            jitter = wb_settings.checkin_jitter_minutes(directory, realm="quwork")
+            result["next_checkin_at"] = (cs.tomorrow_slot(acct.uid, now, window, jitter)
                                          if result.get("ok") else now + 3600.0)
         except Exception:
             pass
@@ -304,6 +307,7 @@ def checkin(config, uid="", uids=None):
     pool = pool_for(directory, trigger_auto=False)
     wanted = _wanted_uids(uid, uids)
     out = []
+    attempted = 0
     for acct in list(pool.accounts):
         if wanted:
             if acct.uid not in wanted:
@@ -313,6 +317,11 @@ def checkin(config, uid="", uids=None):
             # （单签/勾选批量）仍允许，与既有单号手动操作口径一致。
             continue
         try:
+            if attempted > 0:
+                delay = wb_settings.sample_checkin_delay(directory, realm="quwork")
+                if delay > 0:
+                    time.sleep(delay)
+            attempted += 1
             res = checkin_account(acct, config=config, trigger="manual")
         except Exception as exc:
             # checkin_account 已在异常路径写过活动记录，这里只把结果交给调用方。
@@ -331,19 +340,20 @@ def run_due_checkins(accounts_dir):
     now = time.time()
     import wb_checkin_schedule as cs
     window = cs.get_window(accounts_dir, "quwork")
+    jitter = wb_settings.checkin_jitter_minutes(accounts_dir, realm="quwork")
     checked = 0
     for acct in list(pool.accounts):
         if acct.disabled or not acct.tasks_enabled:
             continue
         nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
         if acct.checked_in_today() and not nxt:
-            acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window)
+            acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window, jitter)
             continue
         if not nxt:
-            nxt = cs.initial_slot(acct.uid, now, window)
+            nxt = cs.initial_slot(acct.uid, now, window, jitter)
         elif cs.is_midnight(nxt):
             # 旧状态里是服务端零点刷新时间：换成当天该账号自己的随机时刻。
-            nxt = cs.slot_today(acct.uid, now, window)
+            nxt = cs.slot_today(acct.uid, now, window, jitter)
         acct.next_checkin_at = nxt
         if now < nxt:
             continue

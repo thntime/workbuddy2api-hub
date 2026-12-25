@@ -279,7 +279,8 @@ def accounts_checkin(app, payload):
         random.shuffle(pending)
         for idx, account in enumerate(pending):
             if idx > 0:
-                delay = wb_settings.sample_checkin_delay(app.ACCOUNTS_DIR)
+                delay = wb_settings.sample_checkin_delay(
+                    app.ACCOUNTS_DIR, realm=getattr(account, "realm", None))
                 if delay > 0:
                     time.sleep(delay)
             res = account.checkin(trigger="manual")

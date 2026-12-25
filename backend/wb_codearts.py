@@ -39,6 +39,7 @@ import wb_outbound
 import wb_provider_catalog
 import wb_socks5
 
+import wb_activity
 import wb_settings
 import wb_time
 import wb_codearts_crypto as crypto
@@ -606,6 +607,7 @@ class CodeArtsAccount(object):
         self.model_unusable = {}
         self.models_fetched_at = 0.0
         self.checkin = None
+        self.next_checkin_at = 0.0
         self.note = ""
         self.tasks_enabled = True
         self.info = None
@@ -714,6 +716,7 @@ class CodeArtsAccount(object):
             "credit_exhausted": self.credit_exhausted(now),
             "package": info.get("package_name") or "",
             "checkin": self.checkin,
+            "next_checkin_at": self.next_checkin_at or None,
             "disabled": self.disabled,
             "needs_relogin": bool(self.needs_relogin),
             "cooling": cooling,
@@ -880,6 +883,10 @@ class CodeArtsPool(object):
             acct.tasks_enabled = bool(entry.get("tasks_enabled", True))
             if isinstance(entry.get("checkin"), dict):
                 acct.checkin = entry["checkin"]
+            try:
+                acct.next_checkin_at = float(entry.get("next_checkin_at") or 0.0)
+            except (TypeError, ValueError):
+                acct.next_checkin_at = 0.0
             # 「账号 × 模型」不可用结论：持久化后重启仍然生效，但过期条目
             # 直接丢掉，避免把很久以前的套餐结论带到今天。
             raw_unusable = entry.get("model_unusable")
@@ -930,6 +937,7 @@ class CodeArtsPool(object):
                 "reason": acct.disabled_reason,
                 "last_error": acct.last_error,
                 "checkin": acct.checkin,
+                "next_checkin_at": acct.next_checkin_at,
                 "note": acct.note,
                 "tasks_enabled": bool(acct.tasks_enabled),
                 "model_unusable": {mid: [reason, at]
@@ -4310,16 +4318,47 @@ def _checkin_lock(uid):
         return lock
 
 
-def checkin_account(acct, timeout=30.0):
+def _codearts_checkin_slot(acct, result):
+    """按账号在 codearts 的随机窗口里排下一天，失败则一小时后再试。"""
+    try:
+        import wb_checkin_schedule as cs
+        directory = getattr(acct.pool, "accounts_dir", "") or ""
+        window = cs.get_window(directory, "codearts")
+        jitter = wb_settings.checkin_jitter_minutes(directory, realm="codearts")
+        now = time.time()
+        if result.get("ok"):
+            acct.next_checkin_at = cs.tomorrow_slot(acct.uid, now, window, jitter)
+        else:
+            acct.next_checkin_at = now + 3600.0
+        acct.pool.save_state()
+    except Exception:
+        pass
+
+
+def _record_codearts_checkin(acct, trigger, result):
+    try:
+        wb_activity.record_attempt(acct, wb_activity.TASK_CHECKIN, trigger, result)
+    except Exception:
+        pass
+
+
+def checkin_account(acct, timeout=30.0, trigger="manual"):
     """签到入口：同账号串行，避免两条路径同时 claim 同一条活动。"""
     lock = _checkin_lock(acct.uid)
     if not lock.acquire(False):
         return {"ok": False, "credits": 0.0, "campaigns": [],
                 "message": "该账号签到正在进行中，稍后刷新即可"}
     try:
-        return _checkin_account(acct, timeout=timeout)
+        result = _checkin_account(acct, timeout=timeout)
+    except Exception as exc:
+        _record_codearts_checkin(acct, trigger,
+                                 {"ok": False, "message": str(exc)[:300]})
+        raise
     finally:
         lock.release()
+    _codearts_checkin_slot(acct, result)
+    _record_codearts_checkin(acct, trigger, result)
+    return result
 
 
 def _checkin_account(acct, timeout=30.0):
@@ -4387,24 +4426,24 @@ def _checkin_account(acct, timeout=30.0):
 _AUTO_CHECKIN_SUPPRESS = threading.local()
 
 
-def checkin(config, uid="", uids=None):
+def checkin(config, uid="", uids=None, trigger="manual"):
     """手动签到入口（面板按钮 / `/codearts/accounts/checkin`）。"""
     depth = getattr(_AUTO_CHECKIN_SUPPRESS, "depth", 0)
     _AUTO_CHECKIN_SUPPRESS.depth = depth + 1
     try:
-        return _checkin(config, uid, uids=uids)
+        return _checkin(config, uid, uids=uids, trigger=trigger)
     finally:
         _AUTO_CHECKIN_SUPPRESS.depth = depth
 
 
-def _checkin(config, uid="", uids=None):
+def _checkin(config, uid="", uids=None, trigger="manual"):
     pool = pool_for(config["accounts_dir"])
     if uid:
         acct = pool.get(uid)
         if acct is None:
             raise CodeArtsNotFound("account not found")
         _ensure_token(acct)
-        return checkin_account(acct)
+        return checkin_account(acct, trigger=trigger)
     if uids is None:
         uid_set = None
     elif isinstance(uids, str) or not isinstance(uids, (list, tuple, set, frozenset)):
@@ -4433,12 +4472,13 @@ def _checkin(config, uid="", uids=None):
     random.shuffle(pending)
     for idx, acct in enumerate(pending):
         if idx > 0:
-            delay = wb_settings.sample_checkin_delay(config["accounts_dir"])
+            delay = wb_settings.sample_checkin_delay(config["accounts_dir"],
+                                                     realm="codearts")
             if delay > 0:
                 time.sleep(delay)
         try:
             _ensure_token(acct)
-            results.append({"uid": acct.uid, **checkin_account(acct)})
+            results.append({"uid": acct.uid, **checkin_account(acct, trigger=trigger)})
         except CodeArtsError as exc:
             results.append({"uid": acct.uid, "ok": False, "message": str(exc)})
     total = sum(float(r.get("credits") or 0) for r in results)
@@ -4492,7 +4532,7 @@ def _auto_checkin_worker(accounts):
             continue
         try:
             _ensure_token(acct)
-            checkin_account(acct)
+            checkin_account(acct, trigger="scheduler")
         except CodeArtsError:
             pass
         except Exception:  # noqa: BLE001 - 后台任务，不能把异常抛给调用方
@@ -4509,6 +4549,15 @@ def _maybe_auto_checkin(pool):
         today = wb_time.day_key(time.time())
         now = time.time()
         key = os.path.abspath(str(pool.accounts_dir or "."))
+        try:
+            import wb_checkin_schedule as cs
+            directory = getattr(pool, "accounts_dir", "") or ""
+            window = cs.get_window(directory, "codearts")
+            jitter = wb_settings.checkin_jitter_minutes(directory, realm="codearts")
+        except Exception:
+            cs = None
+            window = None
+            jitter = 0
         pending = []
         with _AUTO_CHECKIN_LOCK:
             state = dict(_AUTO_CHECKIN_STATE.get(key) or {})
@@ -4517,6 +4566,15 @@ def _maybe_auto_checkin(pool):
                     continue
                 if _checked_in_today(acct, today):
                     continue
+                if cs is not None:
+                    nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
+                    if not nxt:
+                        nxt = cs.initial_slot(acct.uid, now, window, jitter)
+                    elif cs.is_midnight(nxt):
+                        nxt = cs.slot_today(acct.uid, now, window, jitter)
+                    acct.next_checkin_at = nxt
+                    if now < nxt:
+                        continue
                 entry = state.get(acct.uid) or [today, 0, 0.0]
                 if entry[0] != today:
                     entry = [today, 0, 0.0]      # 跨天重置

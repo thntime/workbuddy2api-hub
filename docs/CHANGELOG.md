@@ -1,3 +1,11 @@
+## v2.8.7.1
+- **任务与福利页改为六出口页签**：全部 / 国际版 / 国内版 / CodeArts / 小浣熊 / QuWork；默认全部，选单一出口只显示该出口整页。旧 `#automationOutletTabs`、`#nextTaskRealmFilter` 与 WorkBuddy 页签删除。
+- **三出口页面补齐**：CodeArts / 小浣熊 / QuWork 增加状态卡、账号选择、一键签到、自动签到开关、随机签到窗口、账号间随机延时、整点错峰、保存 / 立即执行 / 刷新 / 测试模型；小浣熊与 QuWork 保留低积分阈值，CodeArts 不新增阈值。
+- **签到节奏按出口独立**：`checkin_stagger` 为 intl / cn / codearts / raccoon / quwork 各存一份延时与 jitter；CodeArts 新增每账号 `next_checkin_at` 与随机窗口，小浣熊、CodeArts 的惰性自动签到都守本账号时刻；调度器和手动批量使用本出口延时。
+- **签到与活跃记录按页签分范围**：`/activity/history` 支持 `realm`（all、单出口或逗号组合，非法值 400）；CodeArts、小浣熊签到写入活动历史；页面按出口各显示一块记录（全部页五块，不混表）。
+- **五渠道积分明细补齐**：小浣熊 `credit_detail` 返回最近 100 条规范化 bills 并逐条展示；QuWork 展示 `limited / permanent / active_subscription` 与快照；Raccoon / CodeArts / QuWork 弹窗增加手动刷新，失败保留上次成功数据并说明原因；积分获取历史标注仅覆盖国际版 / 国内版。
+- **测试**：新增六页签与切换测试，扩展签到节奏、活动历史、CodeArts 惰性窗口等回归；全套 411 个套件（312 Python + 99 JS）通过。
+
 ## v2.8.7.0
 - **修复 CodeArts 定时保活误报成功（关闭 #222）**：`keepalive()` 在提前续期遇到临时网络错误、HTTP 5xx 或拒签时返回 `ok=false` 并给出 `failed/auth_rejected/uncertain` 摘要，不再把 `refreshed=0` 计为成功；普通对话保留临时错误回退，新增 `tests/_test_codearts_keepalive.py`。
 - **修复 Go 网关 5 项调度/协议问题**：公平队列跳过小时限额已满的等待者、免费模型免除日积分上限（仍保留日 token/单模型上限）、准入遇到 HTTP 429 也继续换号/出口回退、统一身份别名不再被目录过滤漏掉、chat/Responses/Anthropic 工具调用配对裁剪修复。

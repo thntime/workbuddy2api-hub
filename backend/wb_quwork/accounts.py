@@ -1345,7 +1345,8 @@ def credit_detail(config, uid):
     if acct is None:
         raise QuWorkNotFound("QuWork 账号不存在")
     detail = acct.auth.get("credit_detail") or {}
-    return {"ok": True, "uid": acct.uid, "credits": acct.available_credits(),
+    return {"ok": True, "uid": acct.uid, "nickname": acct.nickname,
+            "channel": "quwork", "credits": acct.available_credits(),
             "detail": detail, "credit_at": acct.auth.get("credit_at")}
 
 

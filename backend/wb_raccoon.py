@@ -32,6 +32,7 @@ import urllib.request
 import uuid
 
 import wb_settings
+import wb_activity
 import wb_go_outbound
 import wb_identity
 import wb_outbound
@@ -4245,6 +4246,25 @@ def credit_detail(config, uid):
         {"name": "奖励积分", "remain": bal["reward"], "size": bal["reward"], "unit": "积分", "expire": 0},
         {"name": "充值积分", "remain": bal["topup"], "size": bal["topup"], "unit": "积分", "expire": 0},
     ]
+    bills = []
+    for row in (recent_items or []):
+        if not isinstance(row, dict):
+            continue
+        try:
+            pts = float(row.get("points") or 0)
+        except (TypeError, ValueError):
+            pts = 0.0
+        bills.append({
+            "bill_id": str(row.get("bill_id") or ""),
+            "created_at": str(row.get("created_at") or ""),
+            "event_name": str(row.get("event_name") or ""),
+            "subtitle": str(row.get("subtitle") or ""),
+            "biz_type": str(row.get("biz_type") or ""),
+            "points": pts,
+            "client_type": str(row.get("client_type") or ""),
+            "product": str(row.get("consume_product_code") or ""),
+        })
+    bills.sort(key=lambda r: r.get("created_at") or "", reverse=True)
     return {
         "ok": True,
         "uid": acct.uid,
@@ -4257,6 +4277,7 @@ def credit_detail(config, uid):
         "spent_today": round(spent_today, 2),
         "spent_7d": round(spent_7d, 2),
         "sources": list(sources_agg.values()),
+        "bills": bills,
         "fetched_at": time.time(),
     }
 
@@ -4292,16 +4313,29 @@ def _claim_mobile_grant(acct, cfg, timeout=15.0):
     return data.get("granted") is True
 
 
-def checkin_account(acct, cfg=None, timeout=15.0):
+def _record_raccoon_checkin(acct, trigger, result):
+    try:
+        wb_activity.record_attempt(acct, wb_activity.TASK_CHECKIN, trigger, result)
+    except Exception:
+        pass
+
+
+def checkin_account(acct, cfg=None, timeout=15.0, trigger="manual"):
     lock = _checkin_lock(
         acct.uid, getattr(getattr(acct, "pool", None), "accounts_dir", ""))
     if not lock.acquire(False):
         return {"ok": False, "status": "busy", "credits": 0.0,
                 "message": "该账号签到正在进行中，稍后刷新即可"}
     try:
-        return _checkin_account(acct, cfg=cfg, timeout=timeout)
+        res = _checkin_account(acct, cfg=cfg, timeout=timeout)
+    except Exception as exc:
+        _record_raccoon_checkin(acct, trigger,
+                                {"ok": False, "message": str(exc)[:300]})
+        raise
     finally:
         lock.release()
+    _record_raccoon_checkin(acct, trigger, res)
+    return res
 
 
 _LOW_CREDIT_LOCKS = {}
@@ -4455,23 +4489,23 @@ def _normalize_uids(uids):
     return {str(u or "").strip() for u in uids if str(u or "").strip()}
 
 
-def checkin(config, uid="", uids=None):
+def checkin(config, uid="", uids=None, trigger="manual"):
     depth = getattr(_AUTO_CHECKIN_SUPPRESS, "depth", 0)
     _AUTO_CHECKIN_SUPPRESS.depth = depth + 1
     try:
-        return _checkin(config, uid, uids=uids)
+        return _checkin(config, uid, uids=uids, trigger=trigger)
     finally:
         _AUTO_CHECKIN_SUPPRESS.depth = depth
 
 
-def _checkin(config, uid="", uids=None):
+def _checkin(config, uid="", uids=None, trigger="manual"):
     pool = pool_for(config["accounts_dir"])
     if uid:
         acct = pool.get(uid)
         if acct is None:
             raise RaccoonNotFound("account not found")
         _ensure_token(acct, config)
-        res = checkin_account(acct, cfg=config)
+        res = checkin_account(acct, cfg=config, trigger=trigger)
         invalidate_overview()
         return res
     uid_set = _normalize_uids(uids)
@@ -4497,12 +4531,13 @@ def _checkin(config, uid="", uids=None):
     random.shuffle(pending)
     for idx, acct in enumerate(pending):
         if idx > 0:
-            delay = wb_settings.sample_checkin_delay(config["accounts_dir"])
+            delay = wb_settings.sample_checkin_delay(config["accounts_dir"],
+                                                     realm="raccoon")
             if delay > 0:
                 time.sleep(delay)
         try:
             _ensure_token(acct, config)
-            results.append({"uid": acct.uid, **checkin_account(acct, cfg=config)})
+            results.append({"uid": acct.uid, **checkin_account(acct, cfg=config, trigger=trigger)})
         except RaccoonError as exc:
             results.append({"uid": acct.uid, "ok": False, "status": "failed", "message": str(exc)})
     invalidate_overview()
@@ -4527,7 +4562,7 @@ def _auto_checkin_worker(accounts, cfg):
             continue
         try:
             _ensure_token(acct, cfg)
-            checkin_account(acct, cfg=cfg)
+            checkin_account(acct, cfg=cfg, trigger="scheduler")
         except Exception:
             pass
 
@@ -4541,6 +4576,15 @@ def _maybe_auto_checkin(pool):
         today = _beijing_today()
         now = time.time()
         key = os.path.abspath(str(pool.accounts_dir or "."))
+        try:
+            import wb_checkin_schedule as cs
+            directory = getattr(pool, "accounts_dir", "") or ""
+            window = cs.get_window(directory, "raccoon")
+            jitter = wb_settings.checkin_jitter_minutes(directory, realm="raccoon")
+        except Exception:
+            cs = None
+            window = None
+            jitter = 0
         pending = []
         with _AUTO_CHECKIN_LOCK:
             state = dict(_AUTO_CHECKIN_STATE.get(key) or {})
@@ -4551,6 +4595,15 @@ def _maybe_auto_checkin(pool):
                     continue
                 if float(getattr(acct, "cool_until", 0.0) or 0.0) > now:
                     continue
+                if cs is not None:
+                    nxt = float(getattr(acct, "next_checkin_at", 0) or 0)
+                    if not nxt:
+                        nxt = cs.initial_slot(acct.uid, now, window, jitter)
+                    elif cs.is_midnight(nxt):
+                        nxt = cs.slot_today(acct.uid, now, window, jitter)
+                    acct.next_checkin_at = nxt
+                    if now < nxt:
+                        continue
                 entry = state.get(acct.uid) or [today, 0, 0.0]
                 if entry[0] != today:
                     entry = [today, 0, 0.0]

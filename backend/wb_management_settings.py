@@ -120,9 +120,10 @@ def panel_options(app):
             wb_settings.checkin_delay_range(app.ACCOUNTS_DIR)[1],
         "checkin_jitter_minutes":
             wb_settings.checkin_jitter_minutes(app.ACCOUNTS_DIR),
+        "checkin_stagger": wb_settings.checkin_stagger_map(app.ACCOUNTS_DIR),
         "checkin_windows": {
             realm: list(wb_checkin_schedule.get_window(app.ACCOUNTS_DIR, realm))
-            for realm in ("raccoon", "quwork")
+            for realm in ("codearts", "raccoon", "quwork")
         },
         "low_credit_threshold": {
             realm: wb_checkin_schedule.low_credit_threshold(app.ACCOUNTS_DIR, realm)
@@ -818,13 +819,35 @@ def _identity_and_daily_tasks(app, handler, payload, reply):
                 app.ACCOUNTS_DIR, payload["checkin_jitter_minutes"])
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
+    if "checkin_stagger" in payload:
+        raw = payload.get("checkin_stagger")
+        if not isinstance(raw, dict):
+            return handler._error(400, "checkin_stagger must be an object",
+                                  "invalid_request_error")
+        for realm in wb_settings.STAGGER_REALMS:
+            if realm not in raw:
+                continue
+            item = raw.get(realm) or {}
+            if not isinstance(item, dict):
+                return handler._error(
+                    400, "checkin_stagger.%s must be an object" % realm,
+                    "invalid_request_error")
+            try:
+                wb_settings.set_checkin_stagger(
+                    app.ACCOUNTS_DIR, realm,
+                    delay_min=item.get("delay_min"),
+                    delay_max=item.get("delay_max"),
+                    jitter_minutes=item.get("jitter_minutes"))
+            except ValueError as exc:
+                return handler._error(400, str(exc), "invalid_request_error")
+        reply["checkin_stagger"] = wb_settings.checkin_stagger_map(app.ACCOUNTS_DIR)
     if "checkin_windows" in payload:
         import wb_checkin_schedule as cs
         raw = payload.get("checkin_windows")
         if not isinstance(raw, dict):
             return handler._error(400, "checkin_windows must be an object",
                                   "invalid_request_error")
-        for realm in ("raccoon", "quwork"):
+        for realm in ("codearts", "raccoon", "quwork"):
             if realm not in raw:
                 continue
             item = raw.get(realm) or {}
@@ -838,7 +861,7 @@ def _identity_and_daily_tasks(app, handler, payload, reply):
                 return handler._error(400, str(exc), "invalid_request_error")
         reply["checkin_windows"] = {
             realm: cs.get_window(app.ACCOUNTS_DIR, realm)
-            for realm in ("raccoon", "quwork")
+            for realm in ("codearts", "raccoon", "quwork")
         }
     if "low_credit_threshold" in payload:
         import wb_checkin_schedule as cs

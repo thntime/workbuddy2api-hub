@@ -4256,6 +4256,8 @@ def complete_cn_rewards(accounts_dir, date, tasks, pending):
 CHECKIN_DELAY_MIN_KEY = "checkin_delay_min"
 CHECKIN_DELAY_MAX_KEY = "checkin_delay_max"
 CHECKIN_JITTER_MINUTES_KEY = "checkin_jitter_minutes"
+CHECKIN_STAGGER_KEY = "checkin_stagger"
+STAGGER_REALMS = ("intl", "cn", "codearts", "raccoon", "quwork")
 CHECKIN_DELAY_MIN_DEFAULT = 3.0
 CHECKIN_DELAY_MAX_DEFAULT = 8.0
 CHECKIN_DELAY_MIN_CAP = 300.0
@@ -4275,9 +4277,26 @@ def _parse_delay_float(raw, cap):
     return round(val, 2)
 
 
-def checkin_delay_range(accounts_dir):
+def _stagger_entry(data, realm):
+    raw = data.get(CHECKIN_STAGGER_KEY)
+    if not isinstance(raw, dict):
+        return None
+    entry = raw.get(realm)
+    return entry if isinstance(entry, dict) else None
+
+
+def checkin_delay_range(accounts_dir, realm=None):
     """账号间批量/定时签到随机延时区间（秒），默认 (3.0, 8.0)；0 = 不延时。"""
     data = load(accounts_dir)
+    entry = _stagger_entry(data, realm) if realm else None
+    if entry is not None:
+        lo = _parse_delay_float(entry.get("delay_min"), CHECKIN_DELAY_MIN_CAP)
+        hi = _parse_delay_float(entry.get("delay_max"), CHECKIN_DELAY_MAX_CAP)
+        if lo is None:
+            lo = CHECKIN_DELAY_MIN_DEFAULT
+        if hi is None:
+            hi = max(CHECKIN_DELAY_MAX_DEFAULT, lo)
+        return (lo, max(hi, lo))
     lo = _parse_delay_float(data.get(CHECKIN_DELAY_MIN_KEY), CHECKIN_DELAY_MIN_CAP)
     hi = _parse_delay_float(data.get(CHECKIN_DELAY_MAX_KEY), CHECKIN_DELAY_MAX_CAP)
     if lo is None:
@@ -4289,7 +4308,7 @@ def checkin_delay_range(accounts_dir):
     return (lo, hi)
 
 
-def set_checkin_delay_range(accounts_dir, min_sec, max_sec):
+def set_checkin_delay_range(accounts_dir, min_sec, max_sec, realm=None):
     lo = _parse_delay_float(min_sec, CHECKIN_DELAY_MIN_CAP)
     if lo is None:
         raise ValueError(
@@ -4302,14 +4321,23 @@ def set_checkin_delay_range(accounts_dir, min_sec, max_sec):
         raise ValueError("checkin_delay_max must be >= checkin_delay_min")
     with _lock:
         data = load(accounts_dir)
+        if realm:
+            raw = dict(data.get(CHECKIN_STAGGER_KEY) or {})
+            entry = dict(raw.get(realm) or {})
+            entry["delay_min"] = lo
+            entry["delay_max"] = hi
+            raw[realm] = entry
+            data[CHECKIN_STAGGER_KEY] = raw
+            save(accounts_dir, data)
+            return (lo, hi)
         data[CHECKIN_DELAY_MIN_KEY] = lo
         data[CHECKIN_DELAY_MAX_KEY] = hi
         save(accounts_dir, data)
     return (lo, hi)
 
 
-def sample_checkin_delay(accounts_dir):
-    lo, hi = checkin_delay_range(accounts_dir)
+def sample_checkin_delay(accounts_dir, realm=None):
+    lo, hi = checkin_delay_range(accounts_dir, realm=realm)
     if hi <= 0.0:
         return 0.0
     if hi <= lo:
@@ -4317,9 +4345,11 @@ def sample_checkin_delay(accounts_dir):
     return random.uniform(lo, hi)
 
 
-def checkin_jitter_minutes(accounts_dir):
+def checkin_jitter_minutes(accounts_dir, realm=None):
     """整点排程错峰随机分钟窗口（0..59），默认 0 = 整点 0 分准时触发。"""
-    raw = load(accounts_dir).get(CHECKIN_JITTER_MINUTES_KEY)
+    data = load(accounts_dir)
+    entry = _stagger_entry(data, realm) if realm else None
+    raw = entry.get("jitter_minutes") if entry is not None else data.get(CHECKIN_JITTER_MINUTES_KEY)
     if isinstance(raw, bool) or raw is None:
         return 0
     try:
@@ -4333,7 +4363,7 @@ def checkin_jitter_minutes(accounts_dir):
     return val
 
 
-def set_checkin_jitter_minutes(accounts_dir, minutes):
+def set_checkin_jitter_minutes(accounts_dir, minutes, realm=None):
     if isinstance(minutes, bool):
         raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
     try:
@@ -4348,9 +4378,43 @@ def set_checkin_jitter_minutes(accounts_dir, minutes):
         raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
     with _lock:
         data = load(accounts_dir)
+        if realm:
+            raw = dict(data.get(CHECKIN_STAGGER_KEY) or {})
+            entry = dict(raw.get(realm) or {})
+            entry["jitter_minutes"] = val
+            raw[realm] = entry
+            data[CHECKIN_STAGGER_KEY] = raw
+            save(accounts_dir, data)
+            return val
         data[CHECKIN_JITTER_MINUTES_KEY] = val
         save(accounts_dir, data)
     return val
+
+
+def checkin_stagger_map(accounts_dir):
+    """所有出口的一份延时/错峰快照，供设置页与各出口页读写。"""
+    out = {}
+    for realm in STAGGER_REALMS:
+        lo, hi = checkin_delay_range(accounts_dir, realm=realm)
+        out[realm] = {"delay_min": lo, "delay_max": hi,
+                      "jitter_minutes": checkin_jitter_minutes(accounts_dir, realm=realm)}
+    return out
+
+
+def set_checkin_stagger(accounts_dir, realm, delay_min=None, delay_max=None,
+                        jitter_minutes=None):
+    if realm not in STAGGER_REALMS:
+        raise ValueError("realm must be one of: " + ", ".join(STAGGER_REALMS))
+    if delay_min is not None or delay_max is not None:
+        cur_lo, cur_hi = checkin_delay_range(accounts_dir, realm=realm)
+        set_checkin_delay_range(
+            accounts_dir,
+            cur_lo if delay_min is None else delay_min,
+            cur_hi if delay_max is None else delay_max,
+            realm=realm)
+    if jitter_minutes is not None:
+        set_checkin_jitter_minutes(accounts_dir, jitter_minutes, realm=realm)
+    return checkin_stagger_map(accounts_dir)[realm]
 
 
 def _clean_models(value):

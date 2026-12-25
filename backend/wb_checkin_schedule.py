@@ -71,31 +71,46 @@ def set_low_credit_threshold(accounts_dir, realm, value):
     return val
 
 
-def slot_for_date(uid, date, window):
+def _jitter_seconds(uid, date, jitter_minutes):
+    """当日固定偏移（秒）；同账号同一天稳定，跨天变化。"""
+    try:
+        minutes = int(jitter_minutes or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    if minutes <= 0:
+        return 0
+    digest = hashlib.sha256(
+        ("%s|%s|jitter" % (uid, date.isoformat())).encode("utf-8")).hexdigest()
+    return int(digest[:8], 16) % (minutes * 60 + 1)
+
+
+def slot_for_date(uid, date, window, jitter_minutes=0):
     start, end = window
     begin = datetime.datetime.combine(date, datetime.time(start[0], start[1]), _BJ)
     finish = datetime.datetime.combine(date, datetime.time(end[0], end[1]), _BJ)
     span = max(1, int((finish - begin).total_seconds()))
+    jitter = min(_jitter_seconds(uid, date, jitter_minutes), max(0, span - 1))
     digest = hashlib.sha256(("%s|%s" % (uid, date.isoformat())).encode("utf-8")).hexdigest()
-    offset = int(digest[:12], 16) % span
+    base_span = max(1, span - jitter)
+    offset = min(span - 1, int(digest[:12], 16) % base_span + jitter)
     return begin.timestamp() + offset
 
 
-def next_slot_after(uid, now, window):
+def next_slot_after(uid, now, window, jitter_minutes=0):
     now = time.time() if now is None else float(now)
     day = datetime.datetime.fromtimestamp(now, _BJ).date()
-    slot = slot_for_date(uid, day, window)
+    slot = slot_for_date(uid, day, window, jitter_minutes)
     if slot > now:
         return slot
-    return slot_for_date(uid, day + datetime.timedelta(days=1), window)
+    return slot_for_date(uid, day + datetime.timedelta(days=1), window, jitter_minutes)
 
 
-def slot_today(uid, now, window):
+def slot_today(uid, now, window, jitter_minutes=0):
     day = datetime.datetime.fromtimestamp(time.time() if now is None else float(now), _BJ).date()
-    return slot_for_date(uid, day, window)
+    return slot_for_date(uid, day, window, jitter_minutes)
 
 
-def initial_slot(uid, now, window):
+def initial_slot(uid, now, window, jitter_minutes=0):
     """首次排程：窗口内且今天随机时刻已过 → 立刻补签；否则排下一天。"""
     now = time.time() if now is None else float(now)
     start, end = window
@@ -103,13 +118,13 @@ def initial_slot(uid, now, window):
     begin = datetime.datetime.combine(d.date(), datetime.time(start[0], start[1]), _BJ).timestamp()
     finish = datetime.datetime.combine(d.date(), datetime.time(end[0], end[1]), _BJ).timestamp()
     if begin <= now < finish:
-        return slot_today(uid, now, window)
-    return next_slot_after(uid, now, window)
+        return slot_today(uid, now, window, jitter_minutes)
+    return next_slot_after(uid, now, window, jitter_minutes)
 
 
-def tomorrow_slot(uid, now, window):
+def tomorrow_slot(uid, now, window, jitter_minutes=0):
     day = datetime.datetime.fromtimestamp(time.time() if now is None else float(now), _BJ).date()
-    return slot_for_date(uid, day + datetime.timedelta(days=1), window)
+    return slot_for_date(uid, day + datetime.timedelta(days=1), window, jitter_minutes)
 
 
 def is_midnight(ts):
