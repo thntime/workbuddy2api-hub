@@ -466,7 +466,7 @@
     var filterCount = qwId("quworkFilterCount");
     if(filterCount) filterCount.textContent = "显示 " + list.length + " / " + allAccounts.length + " 个账号";
     var count = qwId("quworkAcctCount");
-    if(count) count.textContent = list.length ? ("（共 " + list.length + " 个，启用 " + usable + " 个）") : "";
+    if(count) count.textContent = list.length ? ("QuWork · 启用 " + usable + "/" + list.length) : "";
     if(!allAccounts.length){
       QW_SELECTED.clear();
       box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--dim)">还没有 QuWork 账号。点「手机号登录」或「微信扫码登录」开始，或展开「导入账号」粘贴网页登录态 JSON。</div>';
@@ -541,7 +541,9 @@
       }
       QW_OVERVIEW = r;
       var list = (r && r.accounts) || [];
-      var cnt = qwId("quworkAcctCount"); if(cnt) cnt.textContent = list.length ? " · " + list.length : "";
+      var cnt = qwId("quworkAcctCount");
+      if(cnt) cnt.textContent = list.length
+        ? ("QuWork · 启用 " + list.filter(function(a){ return !a.disabled; }).length + "/" + list.length) : "";
       var en = qwId("quworkEnabledToggle"); if(en) en.checked = !!(r && r.enabled);
       renderQuworkAccounts(r);
       if(typeof window.updateUI === "function") window.updateUI();

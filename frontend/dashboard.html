@@ -11606,11 +11606,11 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
 #recent.compact-requests tbody tr:hover{background:var(--panel2)}
 footer .log-path{display:inline-block;vertical-align:top;max-width:100%;overflow-wrap:anywhere}
 footer .log-path summary{cursor:pointer;color:var(--accent)}
-:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) h2.acct-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600;font-style:normal;line-height:1.4;background:rgba(16,185,129,.12);color:#059669;white-space:nowrap}
-:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill:empty{display:none}
-:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;flex-shrink:0}
-[data-theme="dark"] :is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill{background:rgba(16,185,129,.18);color:#34d399}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) h2.acct-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) .acct-count-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600;font-style:normal;line-height:1.4;background:rgba(16,185,129,.12);color:#059669;white-space:nowrap}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) .acct-count-pill:empty{display:none}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) .acct-count-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;flex-shrink:0}
+[data-theme="dark"] :is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) .acct-count-pill{background:rgba(16,185,129,.18);color:#34d399}
 #accountsBody #accountToolbar{flex-wrap:wrap;overflow:visible;gap:6px}
 #accountsBody #accountToolbar .tb-group{flex-wrap:wrap;min-width:0;max-width:100%;gap:4px}
 #accountsBody #btnAcctMore{display:inline-flex;align-items:center;justify-content:center;width:auto;gap:6px}
@@ -13541,10 +13541,10 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   </section>
   <!-- QuWork 第五出口：网页版登录态接入，账号池/余额/签到由本进程直接管理。 -->
   <section id="quworkAccountsSection" style="display:none">
-    <h2 title="QuWork 网页版登录态接入的第五个出口；按会话粘性与积分动态调度">
-      <button type="button" class="disclosure" id="quworkAccountsToggle" aria-expanded="true"
-              aria-controls="quworkAccountsBody" onclick="QuWorkAccounts.toggleSection(event)"
-              title="折叠 / 展开账号区"><span class="disclosure-chevron" aria-hidden="true"></span>QuWork 账号</button><em id="quworkAcctCount"></em>
+    <h2 class="acct-title-row" title="QuWork 网页版登录态接入的第五个出口；按会话粘性与积分动态调度">
+      <span id="quworkAccountsToggle" role="button" tabindex="0" aria-expanded="true"
+            aria-controls="quworkAccountsBody" onclick="QuWorkAccounts.toggleSection(event)"
+            title="折叠 / 展开账号区" style="cursor:pointer">QuWork 账号</span><em id="quworkAcctCount" class="acct-count-pill"></em>
     </h2>
     <div id="quworkAccountsBody" class="collapse">
       <div class="collapse-inner">

@@ -201,6 +201,10 @@ check(html.includes('"Enable the QuWork exit"'), 'English dictionary has quwork 
 check(html.includes('"啟用 QuWork 出口"'), 'Traditional Chinese dictionary has quwork switch');
 check(script.includes("'quwork'"), 'quwork literal present in script');
 check(html.includes('QuWork 账号'), 'accounts panel title');
+check(html.includes('<h2 class="acct-title-row" title="QuWork 网页版登录态接入的第五个出口；按会话粘性与积分动态调度">')
+      && html.includes('<em id="quworkAcctCount" class="acct-count-pill"></em>')
+      && html.includes(':is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection,#quworkAccountsSection) h2.acct-title-row'),
+      'QuWork account heading uses the same acct-title-row/count-pill style as other exits');
 check(html.includes('quwork-chat-auth'), 'import placeholder explains the web login JSON');
 
 // The tiny state helper is extracted from the shipped script and run for real.
@@ -469,6 +473,8 @@ function quworkOverviewFixture() {
           'ensureLoaded() must fetch and expose the overview');
     check(api.accounts().length === 4 && api.accounts()[0].uid === '101',
           'accounts() must return the loaded overview accounts');
+    check(p.els.quworkAcctCount.textContent === 'QuWork · 启用 3/4',
+          'QuWork account count uses the same green pill wording as other exits: ' + p.els.quworkAcctCount.textContent);
     check(overviewCalls() === 1, 'ensureLoaded() must fetch /quwork/overview once');
     await api.ensureLoaded();
     check(overviewCalls() === 1, 'ensureLoaded() must reuse an already loaded overview');

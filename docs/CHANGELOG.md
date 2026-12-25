@@ -1,3 +1,6 @@
+## v2.8.7.4
+- **QuWork 账号区风格统一**：标题改用与其他出口相同的 `h2.acct-title-row`，计数改用绿色 `acct-count-pill` 胶囊（`QuWork · 启用 x/y`），移除独立的 disclosure 按钮/箭头外观；QuWork 账号区的标题、计数、筛选样式的共用选择器补齐 `#quworkAccountsSection`。
+
 ## v2.8.7.3
 - **QuWork 使用明细弹窗对齐上游视图**：标题改为「使用明细」，类型下拉支持全部 / 充值 / 消费 / 管理 / 系统 / 错误 / 退款；支持今天 / 7天 / 30天 / 自定义起止日期；每页 10 / 20 / 50 条与页码分页，共 N 条数据；表格列为时间 / 类型 / 模型 / 积分。
 - **QuWork 使用明细后端**：`/quwork/accounts/credits` 与 `fetch_usage` 支持 `start_timestamp` / `end_timestamp` 透传；`credit_detail` 刷新时按当前筛选条件请求并返回真实流水。
