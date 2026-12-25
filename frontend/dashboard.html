@@ -40629,9 +40629,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
 
   var ANALYTICS_TAB_KEY = 'wb-next-analytics-tab';
   var MEDIA_TAB_KEY = 'wb-next-media-tab';
-  var TASK_REALM_KEY = 'wb-next-task-realm';
   var CN_COLLAPSE_KEY = 'wb-next-task-cn-collapsed';
-  var TASK_REALM_ATTR = 'data-next-task-realm-block';
   var ANALYTICS_PANEL_ATTR = 'data-next-analytics-panel';
   var MEDIA_PANEL_ATTR = 'data-next-media-panel';
   var mediaLoaded = {};
@@ -40643,7 +40641,6 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   var lastTab = '';
   var analyticsActive = '';
   var mediaActive = '';
-  var taskRealm = '';
   var cnExpanded = null;
   var originalTaskUpdate = null;
   var growthWasOpen = null;
@@ -41041,35 +41038,8 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     } catch(e){}
   }
 
-  function setTaskRealm(key, root){
-    if(['all', 'intl', 'cn'].indexOf(key) < 0) key = 'all';
-    taskRealm = key;
-    if(root){
-      var blocks = qa(root, '[' + TASK_REALM_ATTR + ']');
-      blocks.forEach(function(block){
-        var realms = (block.getAttribute(TASK_REALM_ATTR) || '').split(/\s+/);
-        var visible = key === 'all' || realms.indexOf(key) >= 0;
-        setHidden(block, !visible);
-      });
-    }
-    writeStore(window.sessionStorage, TASK_REALM_KEY, key);
-    applyCnCollapse();
-  }
-
   function ensureTask(page){
     if(!page) return;
-    var daily = document.getElementById('sectionDailyTasks');
-    var growth = document.getElementById('sectionGrowthTasks');
-    var activity = document.getElementById('workbuddyActivitySection');
-    var intlBlock = childContaining(daily, q(daily, '#cardIntlTodayActive'));
-    var cnBlock = childContaining(daily, q(daily, '#cnCheckinAcctPicker'));
-    if(daily && typeof daily.removeAttribute === 'function') daily.removeAttribute(TASK_REALM_ATTR);
-    if(intlBlock) intlBlock.setAttribute(TASK_REALM_ATTR, 'intl');
-    if(cnBlock && cnBlock !== intlBlock) cnBlock.setAttribute(TASK_REALM_ATTR, 'cn');
-    if(growth) growth.setAttribute(TASK_REALM_ATTR, 'cn');
-    if(activity) activity.setAttribute(TASK_REALM_ATTR, 'intl cn');
-    var scheduler = q(page, '.next-scheduler-section');
-    if(scheduler) scheduler.removeAttribute(TASK_REALM_ATTR);
     var intlCards = q(page, '#cardIntlTodayActive');
     var intlMetrics = intlCards && intlCards.parentNode;
     if(intlMetrics && intlMetrics.classList.contains('cards')){
@@ -41079,8 +41049,6 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     var pref = q(page, '#taskDailyChatPreferFlash');
     var prefBox = pref && pref.closest ? pref.closest('div[style]') : null;
     if(prefBox) prefBox.classList.add('next-intl-preference');
-    var saved = readStore(window.sessionStorage, TASK_REALM_KEY);
-    if(!taskRealm) taskRealm = saved || 'all';
     if(cnExpanded === null){
       cnExpanded = readStore(window.sessionStorage, CN_COLLAPSE_KEY) === '1';
     }
@@ -41250,7 +41218,6 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     ensure: ensureAll,
     setAnalyticsTab: function(key){ setAnalyticsTab(document.getElementById('pageAnalytics'), key); },
     setMediaTab: function(key){ setMediaTab(document.getElementById('pageMedia'), key); },
-    setTaskRealm: function(key){ setTaskRealm(key, document.getElementById('pageTasks')); },
     syncActivePage: syncActivePage,
     unwrapTaskUpdate: unwrapTaskUpdate
   };
