@@ -205,7 +205,7 @@ func TestQuWorkCatalogMetadata(t *testing.T) {
 	if len(meta) != 12 || source["source"] != "quwork" {
 		t.Fatalf("metadata count=%d source=%v", len(meta), source)
 	}
-	ds := catalogModelEntry("deepseek-flash", meta["deepseek-flash"])
+	ds := catalogModelEntry("deepseek-flash", meta["deepseek-flash"], "quwork")
 	if ds["name"] != "DeepSeek-V4.1-Flash" || ds["owned_by"] != "quwork" || ds["context_length"] != 1000000 ||
 		ds["max_output_tokens"] != 384000 || ds["supports_vision"] != true || ds["supports_reasoning"] != true {
 		t.Fatalf("deepseek-flash metadata: %#v", ds)
@@ -213,11 +213,11 @@ func TestQuWorkCatalogMetadata(t *testing.T) {
 	if !slices.Equal(catalogStrings(ds["reasoning_efforts"]), []string{"off", "low", "high", "max"}) {
 		t.Fatalf("reasoning efforts: %#v", ds["reasoning_efforts"])
 	}
-	glm := catalogModelEntry("glm-5.3-flash", meta["glm-5.3-flash"])
+	glm := catalogModelEntry("glm-5.3-flash", meta["glm-5.3-flash"], "quwork")
 	if glm["supports_vision"] != true {
 		t.Fatal("QuWork glm-5.3-flash vision wrongly cleared")
 	}
-	mm := catalogModelEntry("MiniMax-M2.5", meta["minimax-m2.5"])
+	mm := catalogModelEntry("MiniMax-M2.5", meta["minimax-m2.5"], "quwork")
 	if mm["name"] != "MiniMax-M2.5" || mm["supports_reasoning"] != false || mm["reasoning_efforts"] != nil {
 		t.Fatalf("MiniMax metadata: %#v", mm)
 	}

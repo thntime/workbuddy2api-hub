@@ -40,8 +40,8 @@ func quworkModelIDs() []string {
 }
 
 // quworkCatalogMetadata 转成 catalogModelEntry 认识的元数据形状。
-// ownedBy/quwork 是 Go 侧补充标记：前者让 /v1/models 保留出口归属，
-// 后者跳过 catalogModelEntry 里仅适用于 WorkBuddy glm-5.3-flash 的视觉修正。
+// ownedBy 是 Go 侧补充标记，让 /v1/models 保留出口归属；视觉修正改由
+// catalogModelEntry 的 realm 参数限定在 WorkBuddy（cn/intl），QuWork 不再被误伤。
 func quworkCatalogMetadata() (map[string]map[string]any, map[string]any) {
 	meta := make(map[string]map[string]any, len(quworkModelSpecs))
 	for _, spec := range quworkModelSpecs {
@@ -53,7 +53,6 @@ func quworkCatalogMetadata() (map[string]map[string]any, map[string]any) {
 			"supportsToolCall":  true,
 			"supportsReasoning": spec.Reasoning,
 			"ownedBy":           "quwork",
-			"quwork":            true,
 		}
 		if spec.Reasoning {
 			row["reasoning"] = map[string]any{

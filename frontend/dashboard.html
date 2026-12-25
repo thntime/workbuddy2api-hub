@@ -13128,20 +13128,37 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     </div>
 
     <!-- 卡片 5: QuWork (网页积分) -->
-    <div id="tabQuwork" class="realm-card" style="display:none" onclick="switchViewRealm('quwork')">
-      <div class="tw-inline-actions tw-mb-2">
-        <span class="realm-badge-quwork">QuWork (网页积分)</span>
-        <span id="tabQuworkDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
-        <span id="tabQuworkViewBadge" class="badge s mini tw-hidden">当前视图</span>
-      </div>
-      <div class="tw-card-metrics">
-        <div class="credit-summary">
-          <span id="tabQuworkAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-          <span class="tw-help-tight">/ <span id="tabQuworkCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">—</span> 总积分 · <span id="tabQuworkAccts" class="tw-strong"><b style="color:var(--accent)"><span id="tabQuworkHealthy">—</span></b>/<span id="tabQuworkTotal">0</span> 账号</span></span>
+    <div id="tabQuwork" class="realm-card rc-v2" style="display:none" onclick="switchViewRealm('quwork')">
+      <div class="rc-head">
+        <div class="rc-head-left">
+          <span class="rc-title">QuWork (网页积分)</span>
+          <span id="tabQuworkDefaultBadge" class="rc-default-pill" style="display:none"><span class="rc-dot" aria-hidden="true"></span>默认出口</span>
+          <span id="tabQuworkViewBadge" class="badge s mini tw-hidden">当前视图</span>
         </div>
-        <span id="tabQuworkKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
-      <div class="credit-share" hidden aria-hidden="true"><span id="shareQuwork"></span></div>
+      <div class="rc-kpi">
+        <div class="rc-kpi-label">可用积分</div>
+        <div class="rc-kpi-row">
+          <div class="rc-kpi-nums">
+            <span id="tabQuworkAvailCred" class="rc-avail-num" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="rc-total-num">/ <span id="tabQuworkCredits" title="总积分：全部账号（含停用）之和">—</span></span>
+          </div>
+          <span id="sharePctQuwork" class="rc-pct"></span>
+        </div>
+        <div class="credit-share" hidden aria-hidden="true"><span id="shareQuwork"></span></div>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-foot-inner">
+          <div class="rc-stat">
+            <span class="rc-stat-label">账号</span>
+            <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabQuworkAccts"><b><span id="tabQuworkHealthy">—</span></b>/<span id="tabQuworkTotal">0</span></span></span>
+          </div>
+          <div class="rc-stat rc-stat-sep">
+            <span class="rc-stat-label">Key</span>
+            <span id="tabQuworkKeyBadge" class="rc-stat-val">0 个</span>
+          </div>
+        </div>
+      </div>
     </div>
 
   </div>
@@ -17449,8 +17466,8 @@ function updateUI(){
     switchEl.querySelectorAll("[data-realm]").forEach(function(btn){
       const r = btn.getAttribute("data-realm");
       const enabled = enabledRealms.includes(r);
-      const active = enabled && ((r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView) || (r === "quwork" && isQuworkView));
       btn.hidden = !enabled;
+      const active = enabled && ((r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView) || (r === "quwork" && isQuworkView));
       btn.style.display = enabled ? "" : "none";
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
@@ -17731,8 +17748,8 @@ function updateUI(){
   const elQwCredits = document.getElementById("tabQuworkCredits");
   if(elQwCredits) elQwCredits.textContent = qwCredSum.hasTotal ? fmtCredits(qwCredSum.total) : "—";
   const elQwAvail = document.getElementById("tabQuworkAvailCred");
-  if(elQwAvail) elQwAvail.innerHTML = '<span class="credit-kind">可用</span> ' + (qwCredSum.hasAvail ? fmtCredits(qwCredSum.avail) : "—");
-  setCreditShare("shareQuwork", qwCredSum.hasAvail ? qwCredSum.avail : null, qwCredSum.total);
+  if(elQwAvail) elQwAvail.textContent = qwCredSum.hasAvail ? fmtCredits(qwCredSum.avail) : "—";
+  setCreditShare("shareQuwork", "sharePctQuwork", qwCredSum.hasAvail ? qwCredSum.avail : null, qwCredSum.total);
 
   // 独立出口视图隐藏 WorkBuddy 专属区块，避免把几套账号/积分读混。
   ["workbuddyAccountsSection", "workbuddyDisabledSection"].forEach(function(id){

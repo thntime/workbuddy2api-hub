@@ -12,6 +12,7 @@
 - **修复账号测试 429/6004 误按 60s 整号冷却**：`wb_classic_probe.py` 现正确解析 `429` 重置时间与 `6004` 配额撞线，按模型粒度冷却至 `reset_at` 并持久化免费模型 cap / 挂窗口探针，不再连坐其他模型。
 - **修复 CI 检出脏路径**：`tests/_test_codearts_keepalive.py` 改用 `tempfile.TemporaryDirectory()`，避免 Linux 上生成字面量 `C:\fake-accounts/` 目录导致 `check_clean_checkout.py` 失败。
 - **测试**：全套 400 个套件（304 Python + 96 JS）与 Go 测试全部通过。
+- **本地定制跟进 v2.8.7**：QuWork 总览卡片接入 rc-v2 布局与可用积分占比条；QuWork 模型继续保留视觉能力，`glm-5.3-flash` 的纯文本修正只作用于 WorkBuddy 的 cn/intl 出口。
 
 ## v2.8.6.16 · 自动化页签运行记录按出口展示
 

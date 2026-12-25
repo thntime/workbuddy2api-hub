@@ -331,7 +331,24 @@ def _merge_dashboard_conflict(ours, theirs):
         )
         if merged == theirs or '(r === "quwork" && isQuworkView)' not in merged:
             raise SystemExit("dashboard.html 视图切换冲突形状已变化，需人工处理")
-        return merged
+        # 上游测试用 200 字符跨度钉住 enabled → btn.hidden；加了 QuWork 条件后
+        # active 那行变长，把 btn.hidden 提到 active 之前，语义不变。
+        active = re.search(r"^      const active = enabled && .*\n", merged, re.M)
+        if not active:
+            raise SystemExit("dashboard.html 视图切换 active 行形状已变化，需人工处理")
+        old = (
+            "      const enabled = enabledRealms.includes(r);\n"
+            + active.group(0)
+            + "      btn.hidden = !enabled;\n"
+        )
+        new = (
+            "      const enabled = enabledRealms.includes(r);\n"
+            "      btn.hidden = !enabled;\n"
+            + active.group(0)
+        )
+        if old not in merged:
+            raise SystemExit("dashboard.html 视图切换赋值顺序已变化，需人工处理")
+        return merged.replace(old, new, 1)
     if "elRacKey" in ours and "elRacKey" in theirs:
         rest = ours.split("\n", 1)[1]
         rest = rest.replace("qwKeys + ' 个 Key'", "qwKeys + ' 个'")

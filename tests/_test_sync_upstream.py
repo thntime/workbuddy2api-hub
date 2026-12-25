@@ -445,6 +445,8 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn('(r === "quwork" && isQuworkView)', out3)
         self.assertIn('btn.style.display = enabled ? "" : "none";', out3)
         self.assertIn("active ? \"true\" : \"false\"", out3)
+        self.assertLess(out3.index("btn.hidden = !enabled;"),
+                        out3.index("const active = enabled &&"))
 
         ours4 = (
             "  if(elRacKey) elRacKey.textContent = racKeys + ' 个 Key';\n"
