@@ -25,11 +25,17 @@ assert.deepStrictEqual(labels, ['全部', '国际版', '国内版', 'CodeArts', 
 assert(!/WorkBuddy/.test(nav), '任务页签不应再出现 WorkBuddy');
 assert(!/id="automationOutletTabs"/.test(html), '旧的四按钮自动化页签仍在');
 assert(!/id="nextTaskRealmFilter"/.test(html), '旧的「版本」筛选节点仍在');
+assert(!/id="automationRecordsModal"/.test(html), '旧的运行记录弹层仍在');
 assert(html.includes('id="taskOutletPages"'), '缺少三出口页容器');
 assert(/id="workbuddyActivitySection"[^>]*hidden/.test(html), '旧统一记录区应保持隐藏兼容壳');
 assert(html.includes('tasksPage.insertBefore(schedSection, taskTabsEl.nextSibling)'),
   '调度器没有排在新页签之后');
 assert(!/makeTabs\('nextTaskRealmFilter'/.test(html), '旧筛选器仍会被动态创建');
+const tasksPageStart = html.indexOf('<div id="pageTasks"');
+const tasksPageEnd = html.indexOf('</div><!-- /pageTasks -->', tasksPageStart);
+assert(tasksPageStart >= 0 && tasksPageEnd > tasksPageStart, '缺少 #pageTasks 容器');
+assert(!html.slice(tasksPageStart, tasksPageEnd).includes('automationShowRecords('),
+  '任务页仍有旧运行记录入口');
 
 // ---- 切换行为（执行真实脚本）----
 const make = dom.makeElement;
@@ -54,6 +60,13 @@ const tabs = ['all', 'intl', 'cn', 'codearts', 'raccoon', 'quwork'].map(function
 });
 const mount = make('div');
 mount.setAttribute('data-record-realm', 'intl');
+let saveBody = null;
+const settingsReply = {
+  checkin_windows: {codearts: [[9, 0], [21, 30]]},
+  checkin_stagger: {codearts: {delay_min: 1, delay_max: 2, jitter_minutes: 9}}
+};
+const reply = (payload) => Promise.resolve({ok: true, status: 200,
+  json: () => Promise.resolve(payload), text: () => Promise.resolve(JSON.stringify(payload))});
 const {window} = dom.installDom({
   querySelectorAll: {
     '#taskOutletTabs [data-task-outlet]': tabs,
@@ -67,11 +80,13 @@ const {window} = dom.installDom({
     '[data-record-realm="raccoon"]': null,
     '[data-record-realm="quwork"]': null
   },
-  fetch: function(url){
-    return Promise.resolve({ok: true, status: 200, json: function(){
-      if(String(url) === '/settings') return Promise.resolve({});
-      return Promise.resolve({});
-    }});
+  fetch: function(url, options){
+    if(String(url) === '/settings/save'){
+      saveBody = JSON.parse((options || {}).body || '{}');
+      return reply(settingsReply);
+    }
+    if(String(url) === '/settings') return reply(settingsReply);
+    return reply({});
   }
 });
 // 只加载页签模块，不跑 boot（boot 会生成三出口页面，需要完整 DOM）。
@@ -100,4 +115,21 @@ assert.strictEqual(tabs[0].getAttribute('aria-selected'), 'true', '全部页签�
 window.taskOutletSwitch('not-a-realm');
 assert.strictEqual(tabs[0].getAttribute('aria-selected'), 'true', '非法出口应回落到全部');
 
-console.log('PASS=18 FAIL=0');
+(async function(){
+  document.getElementById('autoCodeartsAutoCheckin').checked = true;
+  document.getElementById('autoCodeartsWindowStart').value = '09:00';
+  document.getElementById('autoCodeartsWindowEnd').value = '21:30';
+  document.getElementById('autoCodeartsDelayMin').value = '1';
+  document.getElementById('autoCodeartsDelayMax').value = '2';
+  document.getElementById('autoCodeartsJitter').value = '9';
+  await window.__automationSaveOutletImpl('codearts', null);
+  assert(saveBody, '保存请求没有发出');
+  assert.deepStrictEqual(saveBody.checkin_windows.codearts, {start: '09:00', end: '21:30'},
+    '保存请求未带 CodeArts 随机窗口');
+  assert.deepStrictEqual(saveBody.checkin_stagger.codearts,
+    {delay_min: 1, delay_max: 2, jitter_minutes: 9}, '保存请求未带 CodeArts 延时/错峰');
+  assert.strictEqual(String(document.getElementById('autoCodeartsWindowStart').value), '09:00', '重开/保存后窗口未回填');
+  assert.strictEqual(String(document.getElementById('autoCodeartsDelayMin').value), '1', '重开/保存后延时未回填');
+  assert.strictEqual(String(document.getElementById('autoCodeartsJitter').value), '9', '重开/保存后错峰未回填');
+  console.log('PASS=24 FAIL=0');
+})().catch(function(err){ console.error(err); process.exit(1); });

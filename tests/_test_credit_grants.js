@@ -69,6 +69,7 @@ api.renderCreditGrants({
   ok: true,
   generated_iso: '2026-10-10 13:55:00',
   fetched_iso: '2026-10-10 12:41:32',
+  coverage_label: '国际版 / 国内版',
   summary: {count: 4, size: 190, remain: 120.54, used: 69.46, accounts: 2},
   rows: [
     row({}),
@@ -107,7 +108,8 @@ check('区域列按中英文界面词画出', out.includes('国内版') && out.i
 check('摘要给出笔数、合计、剩余与快照时刻',
       summaryEl.textContent.includes('共 4 笔') && summaryEl.textContent.includes('合计 190')
       && summaryEl.textContent.includes('剩余 120.54')
-      && summaryEl.textContent.includes('数据截至 10-10 12:41'), summaryEl.textContent);
+      && summaryEl.textContent.includes('数据截至 10-10 12:41')
+      && summaryEl.textContent.includes('覆盖：国际版 / 国内版'), summaryEl.textContent);
 
 // grant_reason 有值时挂到名称列的 title 上
 api.renderCreditGrants({ok: true, summary: {count: 1, size: 30, remain: 30},
