@@ -20,6 +20,10 @@ import notify_sync_failure
 import sync_upstream as S
 
 
+def conflict(ours, theirs, tag="v2.8.7"):
+    return "<<<<<<< HEAD\n" + ours + "=======\n" + theirs + ">>>>>>> " + tag + "\n"
+
+
 class ConflictResolutionTests(unittest.TestCase):
     def test_readme_conflict_rewrites_owner_and_version(self):
         text = (
@@ -174,6 +178,31 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertEqual(out.count("row := deepRow("), 1)
         self.assertIn("\tif chat {\n", out)
 
+    def test_deep_engine_conflict_adds_agent_models_to_gofmt_fields(self):
+        ours = (
+            "\tDefault           string                       `json:\"default_realm\"`\n"
+            "\tAliases           map[string]string            `json:\"aliases\"`\n"
+            "\tPrompt            string                       `json:\"prompt\"`\n"
+            "\tFreeModels        []string                     `json:\"free_models,omitempty\"`\n"
+            "\tFreeModelsByRealm map[string][]string          `json:\"free_models_by_realm,omitempty\"`\n"
+        )
+        theirs = (
+            "\tDefault       string                       `json:\"default_realm\"`\n"
+            "\tAliases       map[string]string            `json:\"aliases\"`\n"
+            "\tAgentModels   []string                     `json:\"agent_models,omitempty\"`\n"
+            "\tPrompt        string                       `json:\"prompt\"`\n"
+            "\tFreeModels        []string            `json:\"free_models,omitempty\"`\n"
+            "\tFreeModelsByRealm map[string][]string `json:\"free_models_by_realm,omitempty\"`\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", conflict(ours, theirs), "2.8.7"
+        )
+        self.assertIn('\tAgentModels       []string                     `json:"agent_models,omitempty"`\n', out)
+        self.assertEqual(out.count("\tAgentModels"), 1)
+        self.assertLess(out.index("\tAliases"), out.index("\tAgentModels"))
+        self.assertLess(out.index("\tAgentModels"), out.index("\tPrompt"))
+        self.assertIn("\tFreeModelsByRealm map[string][]string          `json:\"free_models_by_realm,omitempty\"`\n", out)
+
     def test_expiring_priority_conflict_keeps_upstream_boundary_and_local_now(self):
         text = (
             "        now_ts = time.time()\n"
@@ -211,7 +240,277 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("unknown.txt", str(caught.exception))
         with self.assertRaises(SystemExit) as caught:
             S.ensure_no_unmerged_paths(["docs/CHANGELOG.md"])
-        self.assertIn("docs/CHANGELOG.md", str(caught.exception))
+            self.assertIn("docs/CHANGELOG.md", str(caught.exception))
+
+    def test_accounts_conflict_keeps_created_flag_and_path_lock(self):
+        ours = (
+            "                self.accounts.append(account)\n"
+            "                created = True\n"
+            '            if os.environ.get("WB_GO_PARENT") == "1":\n'
+            "                account.save(self.dir, replace_credentials=True)\n"
+        )
+        theirs = (
+            "                idx = -1\n"
+            "            with _account_path_lock(self.dir, account.uid):\n"
+            "                if existing is not None:\n"
+            "                    self.accounts[idx] = account\n"
+            "                else:\n"
+            "                    self.accounts.append(account)\n"
+            "                try:\n"
+            "                    account.save(self.dir)\n"
+            "                except Exception:\n"
+            "                    raise\n"
+            "                if existing is not None and existing is not account:\n"
+            "                    existing._retired = True\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours, theirs), "2.8.7"
+        )
+        self.assertIn("created = True\n", out)
+        self.assertIn("                    self.accounts.append(account)\n"
+                      "                    created = True\n", out)
+        self.assertIn("with _account_path_lock(self.dir, account.uid):", out)
+        self.assertIn("existing._retired = True", out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_accounts_remove_conflict_keeps_rotation_sync(self):
+        ours = (
+            "            account.delete()\n"
+            "            self.accounts.remove(account)\n"
+            "            removed = True\n"
+            "        if removed:\n"
+            "            try:\n"
+            "                wb_settings.remove_account_from_rotation_keys(self.dir, uid)\n"
+            "            except Exception as exc:\n"
+            '                self.log("rotation list sync on remove failed for %s: %s"\n'
+            '                         % (str(uid or "")[:8], exc))\n'
+            "        return removed\n"
+        )
+        theirs = (
+            "            with _account_path_lock(self.dir, uid):\n"
+            "                account._retired = True\n"
+            "                account.delete()\n"
+            "                self.accounts.remove(account)\n"
+            "            return True\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours, theirs), "2.8.7"
+        )
+        self.assertIn("with _account_path_lock(self.dir, uid):", out)
+        self.assertIn("account._retired = True", out)
+        self.assertIn("removed = True", out)
+        self.assertIn("wb_settings.remove_account_from_rotation_keys(self.dir, uid)", out)
+        self.assertIn("        return removed\n", out)
+        self.assertNotIn("            return True\n", out)
+        self.assertLess(out.index("account._retired = True"), out.index("removed = True"))
+
+    def test_codearts_conflict_keeps_file_lock_and_strict_refresh(self):
+        ours1 = (
+            "@contextlib.contextmanager\n"
+            "def _refresh_file_lock(acct):\n"
+            '    folder = os.path.join(accounts_path(acct.pool.accounts_dir), ".locks")\n'
+            "    yield\n"
+            "\n"
+            "def _read_auth_file(acct):\n"
+            '    path = acct.auth.get("_path") or os.path.join(\n'
+            "        accounts_path(acct.pool.accounts_dir), _auth_filename(acct.uid))\n"
+            "    try:\n"
+            "        return data if isinstance(data, dict) else None\n"
+            "    except Exception:\n"
+            "        return None\n"
+            "\n"
+            "def _ensure_token(acct, force=False, failed_token=None):\n"
+        )
+        theirs1 = "def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):\n"
+        out1 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours1, theirs1), "2.8.7"
+        )
+        self.assertIn("isinstance(directory, (str, bytes, os.PathLike))", out1)
+        self.assertIn("def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):", out1)
+        self.assertIn("def _read_auth_file(acct):\n    try:\n        path =", out1)
+        self.assertNotIn("def _ensure_token(acct, force=False, failed_token=None):", out1)
+
+        ours2 = (
+            "            return\n"
+            "        with _refresh_file_lock(acct):\n"
+            "            # 另一个进程可能刚刷新过：拿锁后先重读磁盘，已换过就直接用。\n"
+            "            disk = _read_auth_file(acct)\n"
+            '            if disk and (disk.get("cloud_dragon_token") != acct.auth.get("cloud_dragon_token")\n'
+            '                         or disk.get("refresh_token") != acct.auth.get("refresh_token")):\n'
+            "                acct.auth.update(disk)\n"
+            "                if (failed_token and acct.auth.get(\"cloud_dragon_token\") != failed_token\n"
+            "                        and not acct.expired()):\n"
+            "                    return\n"
+            "                if not force and not acct.expiring_soon() and not acct.expired():\n"
+            "                    return\n"
+            "            try:\n"
+            "                token = refresh_token_for(acct.auth, proxy=acct.proxy)\n"
+            "            except CodeArtsAuthError as exc:\n"
+            "                acct.needs_relogin = True\n"
+            "                acct.pool.note_auth_failure(acct, str(exc))\n"
+            "                raise\n"
+            "            except CodeArtsError:\n"
+            "                if force or acct.expired():\n"
+            "                    raise\n"
+            "                return\n"
+            "            acct.update_auth(token)\n"
+        )
+        theirs2 = (
+            "            return False\n"
+            "        try:\n"
+            "            token = refresh_token_for(acct.auth, proxy=acct.proxy)\n"
+            "        except CodeArtsError:\n"
+            "            if force or strict_refresh or acct.expired():\n"
+            "                raise\n"
+            "            return False\n"
+            "        acct.update_auth(token)\n"
+            "        return True\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours2, theirs2), "2.8.7"
+        )
+        self.assertIn("with _refresh_file_lock(acct):", out2)
+        self.assertIn("            return False\n        with _refresh_file_lock(acct):", out2)
+        self.assertIn("if force or strict_refresh or acct.expired():", out2)
+        self.assertEqual(out2.count("                    return True\n"), 2)
+        self.assertTrue(out2.rstrip("\n").endswith("acct.update_auth(token)\n            return True"))
+        self.assertNotIn("                return\n", out2)
+
+    def test_catalog_metadata_conflict_uses_realm_scope(self):
+        ours = (
+            '\tif strings.EqualFold(id, "glm-5.3-flash") && !catalogBool(meta["quwork"]) {\n'
+            "\t\tvision = false\n"
+        )
+        theirs = (
+            "\tswitch strings.ToLower(strings.TrimSpace(realm)) {\n"
+            '\tcase "cn", "intl":\n'
+            '\t\tif strings.EqualFold(id, "glm-5.3-flash") {\n'
+            "\t\t\tvision = false\n"
+            "\t\t}\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/catalog_metadata.go", conflict(ours, theirs), "2.8.7"
+        )
+        self.assertIn('switch strings.ToLower(strings.TrimSpace(realm)) {', out)
+        self.assertIn('case "cn", "intl":', out)
+        self.assertNotIn('meta["quwork"]', out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_dashboard_conflict_keeps_quwork_and_upstream_rc_v2(self):
+        ours1 = (
+            '  const tQw = document.getElementById("tabQuwork");\n'
+            '  if(tIntl) tIntl.className = "realm-card" + (isIntlView ? " active" : "");\n'
+            '  if(tCn) tCn.className = "realm-card" + (isCnView ? " active" : "");\n'
+        )
+        theirs1 = (
+            '  if(tIntl) tIntl.className = "realm-card rc-v2" + (isIntlView ? " active" : "");\n'
+            '  if(tCn) tCn.className = "realm-card rc-v2" + (isCnView ? " active" : "");\n'
+        )
+        out1 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours1, theirs1), "2.8.7")
+        self.assertIn('const tQw = document.getElementById("tabQuwork");', out1)
+        self.assertEqual(out1.count("rc-v2"), 2)
+        self.assertIn("tabQuwork", out1)
+
+        ours2 = (
+            "  if(tQw){\n"
+            '    tQw.style.display = qwEnabled ? "" : "none";\n'
+            '    tQw.className = "realm-card" + (isQuworkView ? " active" : "");\n'
+            "  }\n"
+            '  const vbIntl = document.getElementById("tabIntlViewBadge");\n'
+            '  if(vbIntl) vbIntl.style.display = isIntlView ? "inline-block" : "none";\n'
+            '  const vbQw = document.getElementById("tabQuworkViewBadge");\n'
+            '  if(vbQw) vbQw.style.display = isQuworkView ? "inline-block" : "none";\n'
+        )
+        out2 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours2, ""), "2.8.7")
+        self.assertIn('tQw.className = "realm-card rc-v2"', out2)
+        self.assertNotIn("vbIntl", out2)
+        self.assertIn("vbQw", out2)
+
+        ours3 = (
+            '      const active = (r === "intl" && isIntlView) || (r === "quwork" && isQuworkView);\n'
+            '      if(r === "quwork"){\n'
+            "        btn.hidden = !qwEnabled;\n"
+            "      }\n"
+        )
+        theirs3 = (
+            "      const enabled = enabledRealms.includes(r);\n"
+            '      const active = enabled && ((r === "intl" && isIntlView) || (r === "raccoon" && isRaccoonView));\n'
+            "      btn.hidden = !enabled;\n"
+            "      btn.style.display = enabled ? \"\" : \"none\";\n"
+            "      btn.classList.toggle(\"active\", active);\n"
+            "      btn.setAttribute(\"aria-pressed\", active ? \"true\" : \"false\");\n"
+        )
+        out3 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours3, theirs3), "2.8.7")
+        self.assertIn("enabledRealms.includes(r)", out3)
+        self.assertIn('(r === "quwork" && isQuworkView)', out3)
+        self.assertIn('btn.style.display = enabled ? "" : "none";', out3)
+        self.assertIn("active ? \"true\" : \"false\"", out3)
+
+        ours4 = (
+            "  if(elRacKey) elRacKey.textContent = racKeys + ' 个 Key';\n"
+            '  const elQwKey = document.getElementById("tabQuworkKeyBadge");\n'
+            "  if(elQwKey) elQwKey.textContent = qwKeys + ' 个 Key';\n"
+        )
+        theirs4 = "  if(elRacKey) elRacKey.textContent = racKeys + ' 个';\n"
+        out4 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours4, theirs4), "2.8.7")
+        self.assertIn("racKeys + ' 个'", out4)
+        self.assertIn("qwKeys + ' 个'", out4)
+        self.assertNotIn("个 Key", out4)
+
+        ours5 = (
+            "  if(tab === 'api' && prevTab !== 'api' && PANEL_READY\n"
+            "      && typeof loadSettings === 'function'){\n"
+            "    try { loadSettings(false, {deferSecondary: true}); } catch(e){}\n"
+        )
+        theirs5 = (
+            "  if(tab === 'gateway' && typeof initAcctColResize === 'function'){\n"
+            "    var runModelResize = function(){ initAcctColResize('models'); };\n"
+            "    if(typeof requestAnimationFrame === 'function') requestAnimationFrame(runModelResize);\n"
+            "    else runModelResize();\n"
+        )
+        out5 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours5, theirs5), "2.8.7")
+        self.assertIn("loadSettings(false, {deferSecondary: true})", out5)
+        self.assertIn("initAcctColResize('models')", out5)
+        self.assertEqual(out5.count("  }\n"), 1)
+        self.assertLess(out5.index("loadSettings"), out5.index("initAcctColResize"))
+
+        ours6 = (
+            "    quwork: {\n"
+            "      boxId: 'quworkAccounts',\n"
+            "      resetBtnId: 'resetQuworkColWidths'\n"
+            "    }\n"
+            "  };\n"
+            "  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, quwork: 0 };\n"
+        )
+        theirs6 = (
+            "    models: {\n"
+            "      boxId: 'gatewayModelsSection',\n"
+            "      resetBtnId: 'resetModelColWidths'\n"
+            "    }\n"
+            "  };\n"
+            "  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, models: 0 };\n"
+        )
+        out6 = S.resolve_conflict_text("frontend/dashboard.html", conflict(ours6, theirs6), "2.8.7")
+        self.assertIn("    quwork: {", out6)
+        self.assertIn("    models: {", out6)
+        self.assertIn("resetQuworkColWidths'", out6)
+        self.assertIn("resetModelColWidths'", out6)
+        self.assertIn("    },\n    models: {", out6)
+        self.assertIn("quwork: 0, models: 0 };", out6)
+        self.assertEqual(out6.count("var lastResizedAt"), 1)
+
+    def test_new_conflict_rules_are_registered(self):
+        for path in (
+            "backend/wb_accounts.py",
+            "backend/wb_codearts.py",
+            "frontend/dashboard.html",
+            "gateway/cmd/wb-gateway/catalog_metadata.go",
+        ):
+            self.assertIn(path, S.CONFLICT_RULES)
+            self.assertIn(path, S.CONFLICT_MERGERS)
+        S.check_conflict_paths(["backend/wb_accounts.py", "backend/wb_codearts.py",
+                                "frontend/dashboard.html",
+                                "gateway/cmd/wb-gateway/catalog_metadata.go"])
 
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")

@@ -73,6 +73,12 @@ CONFLICT_RULES = {
     # 具体由 CONFLICT_MERGERS 里的专用函数逐块合并。
     "gateway/cmd/wb-gateway/deep_engine.go": [],
     "tests/_test_expiring_priority.py": [],
+    # v2.8.7 起的新冲突：上游的并发安全修复 + 本地轮播名单 / 刷新锁 / QuWork 定制。
+    # 这四类冲突逐块由 CONFLICT_MERGERS 里的专用函数合并，不能取单侧。
+    "backend/wb_accounts.py": [],
+    "backend/wb_codearts.py": [],
+    "frontend/dashboard.html": [],
+    "gateway/cmd/wb-gateway/catalog_metadata.go": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -126,6 +132,26 @@ def _merge_deep_engine_conflict(ours, theirs):
         # 右花括号原本是冲突块后的公共行，换序后要在这里补回；本地块仍由
         # 公共行闭合。
         return theirs + "\t\t\t}\n\t\t}\n" + ours
+    if "AgentModels" in theirs and "AgentModels" not in ours and "FreeModelsByRealm" in ours:
+        # v2.8.7 给 deepPolicy 新增 AgentModels 字段；本地刚把整块字段 gofmt
+        # 对齐过，两边只在空白上冲突。保留本地对齐并补上上游新字段。
+        if not re.search(
+            r'^\tAgentModels\s+\[\]string\s+`json:"agent_models,omitempty"`\n', theirs, re.M
+        ):
+            raise SystemExit("deep_engine.go 的 AgentModels 字段形状已变化，需人工处理")
+        ours_fields = {line.strip().split()[0] for line in ours.splitlines() if line.strip()}
+        theirs_fields = {line.strip().split()[0] for line in theirs.splitlines() if line.strip()}
+        if theirs_fields - ours_fields != {"AgentModels"}:
+            raise SystemExit("deep_engine.go 的 deepPolicy 冲突不再只是新增 AgentModels，需人工处理")
+        lines = ours.splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if line.lstrip().startswith("Aliases "):
+                lines.insert(
+                    index + 1,
+                    '\tAgentModels       []string                     `json:"agent_models,omitempty"`\n',
+                )
+                return "".join(lines)
+        raise SystemExit("deep_engine.go 的 deepPolicy Aliases 锚点已丢失，需人工处理")
     if "deepRow(" in ours and "deepRow(" in theirs and "providerDone" in theirs:
         ours_call = re.search(r"^(\s*)row := deepRow\((.*)\)\n(.*)$", ours, re.S)
         theirs_call = re.search(r"^\s*row := deepRow\((.*)\)\n", theirs)
@@ -167,9 +193,175 @@ def _merge_expiring_priority_conflict(ours, theirs):
     raise SystemExit("_test_expiring_priority.py 冲突形状已变化，需人工处理")
 
 
+def _merge_wb_accounts_conflict(ours, theirs):
+    """wb_accounts.py：上游按账号文件锁/回滚 + 本地轮播名单同步。"""
+    if "created = True" in ours and "_account_path_lock" in theirs:
+        # 上游把 add() 改成持锁写入并在失败时回滚；本地在成功添加后同步
+        # 「轮播列表」。把 created 标记放回 append 分支，后面的本地同步代码
+        # 原本就在冲突块外，会继续执行。
+        anchor = (
+            "                else:\n"
+            "                    self.accounts.append(account)\n"
+            "                try:\n"
+        )
+        if anchor not in theirs:
+            raise SystemExit("wb_accounts.py 新增账号冲突形状已变化，需人工处理")
+        return theirs.replace(
+            anchor,
+            "                else:\n"
+            "                    self.accounts.append(account)\n"
+            "                    created = True\n"
+            "                try:\n",
+            1,
+        )
+    if "remove_account_from_rotation_keys" in ours and "account._retired = True" in theirs:
+        # 上游的 remove() 在文件锁里 retired + delete 后直接 return True；
+        # 本地要在锁外同步轮播名单再返回 removed。
+        if "            return True\n" not in theirs:
+            raise SystemExit("wb_accounts.py 删除账号冲突形状已变化，需人工处理")
+        head = theirs.replace("            return True\n", "", 1)
+        parts = ours.split("            removed = True\n", 1)
+        if len(parts) != 2:
+            raise SystemExit("wb_accounts.py 删除账号冲突形状已变化，需人工处理")
+        return head + "            removed = True\n" + parts[1]
+    raise SystemExit("wb_accounts.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_codearts_conflict(ours, theirs):
+    """wb_codearts.py：本地跨进程刷新锁 + 上游 strict_refresh 返回值约定。"""
+    if "@contextlib.contextmanager" in ours and "strict_refresh=False" in theirs:
+        lock_line = '    folder = os.path.join(accounts_path(acct.pool.accounts_dir), ".locks")\n'
+        if lock_line not in ours:
+            raise SystemExit("wb_codearts.py 跨进程锁冲突形状已变化，需人工处理")
+        # 上游新增的 keepalive 单测用 mock 账号（pool.accounts_dir 也是 Mock）；
+        # 没有真实账号目录时没有跨进程文件可锁，直接放行，真实账号照常加锁。
+        out = ours.replace(
+            lock_line,
+            '    directory = getattr(getattr(acct, "pool", None), "accounts_dir", None)\n'
+            "    if not isinstance(directory, (str, bytes, os.PathLike)):\n"
+            "        # 没有真实账号目录的账号替身（单元测试的 mock）无文件可锁。\n"
+            "        yield\n"
+            "        return\n"
+            '    folder = os.path.join(accounts_path(directory), ".locks")\n',
+            1,
+        )
+        old_read = (
+            "def _read_auth_file(acct):\n"
+            '    path = acct.auth.get("_path") or os.path.join(\n'
+            "        accounts_path(acct.pool.accounts_dir), _auth_filename(acct.uid))\n"
+            "    try:\n"
+        )
+        new_read = (
+            "def _read_auth_file(acct):\n"
+            "    try:\n"
+            '        path = acct.auth.get("_path") or os.path.join(\n'
+            "            accounts_path(acct.pool.accounts_dir), _auth_filename(acct.uid))\n"
+        )
+        if old_read not in out:
+            raise SystemExit("wb_codearts.py _read_auth_file 冲突形状已变化，需人工处理")
+        out = out.replace(old_read, new_read, 1)
+        old_sig = "def _ensure_token(acct, force=False, failed_token=None):\n"
+        if old_sig not in out:
+            raise SystemExit("wb_codearts.py _ensure_token 签名冲突形状已变化，需人工处理")
+        return out.replace(old_sig, theirs.strip() + "\n", 1)
+    if "with _refresh_file_lock(acct):" in ours and "return True" in theirs:
+        # 以上游的返回值约定（True=本次刷新成功）为骨架，保留本地拿文件锁后
+        # 重读磁盘、发现别的进程已换过 token 就直接复用的逻辑。
+        out = ours.replace("            return\n", "            return False\n", 1)
+        if out.count("                    return\n") != 2:
+            raise SystemExit("wb_codearts.py 跨进程复用分支形状已变化，需人工处理")
+        out = out.replace("                    return\n", "                    return True\n")
+        old_tail = (
+            "            except CodeArtsError:\n"
+            "                if force or acct.expired():\n"
+            "                    raise\n"
+            "                return\n"
+            "            acct.update_auth(token)\n"
+        )
+        new_tail = (
+            "            except CodeArtsError:\n"
+            "                if force or strict_refresh or acct.expired():\n"
+            "                    raise\n"
+            "                return False\n"
+            "            acct.update_auth(token)\n"
+            "            return True\n"
+        )
+        if old_tail not in out:
+            raise SystemExit("wb_codearts.py 刷新失败分支形状已变化，需人工处理")
+        return out.replace(old_tail, new_tail, 1)
+    raise SystemExit("wb_codearts.py 冲突形状已变化，需人工处理")
+
+
+def _merge_catalog_metadata_conflict(ours, theirs):
+    """catalog_metadata.go：上游按 realm 限定 glm-5.3-flash 的视觉修正。"""
+    # 上游新增 realm 参数后，cn/intl 才改纯文本，QuWork 与 CodeArts 都不再被
+    # 误伤（本地原先靠 meta["quwork"] 标记达到同一效果）。
+    if "switch strings.ToLower(strings.TrimSpace(realm))" in theirs and '"cn", "intl"' in theirs:
+        return theirs
+    raise SystemExit("catalog_metadata.go 冲突形状已变化，需人工处理")
+
+
+def _merge_dashboard_conflict(ours, theirs):
+    """dashboard.html：上游 rc-v2 总览卡片 + 本地 QuWork 卡片与刷新联动。"""
+    if 'const tQw = document.getElementById("tabQuwork");' in ours and "rc-v2" in theirs:
+        return '  const tQw = document.getElementById("tabQuwork");\n' + theirs
+    if "vbIntl" in ours and not theirs.strip():
+        # 上游删掉了四张卡片的「当前视图」文字徽标，改为 active 样式；QuWork
+        # 卡片保留本地徽标元素（本地 UI 测试钉着它），无效的旧四张徽标 JS 去掉。
+        out = ours.replace(
+            'tQw.className = "realm-card" + (isQuworkView ? " active" : "");',
+            'tQw.className = "realm-card rc-v2" + (isQuworkView ? " active" : "");',
+            1,
+        )
+        removed = ("vbIntl", "vbCn", "vbCa", "vbRac")
+        kept = []
+        for line in out.splitlines(keepends=True):
+            if any(name in line for name in removed):
+                continue
+            kept.append(line)
+        out = "".join(kept)
+        if "vbQw" not in out or "realm-card rc-v2" not in out:
+            raise SystemExit("dashboard.html 视图卡片冲突形状已变化，需人工处理")
+        return out
+    if "enabledRealms.includes(r)" in theirs and "quwork" in ours:
+        merged = theirs.replace(
+            '(r === "raccoon" && isRaccoonView));',
+            '(r === "raccoon" && isRaccoonView) || (r === "quwork" && isQuworkView));',
+            1,
+        )
+        if merged == theirs or '(r === "quwork" && isQuworkView)' not in merged:
+            raise SystemExit("dashboard.html 视图切换冲突形状已变化，需人工处理")
+        return merged
+    if "elRacKey" in ours and "elRacKey" in theirs:
+        rest = ours.split("\n", 1)[1]
+        rest = rest.replace("qwKeys + ' 个 Key'", "qwKeys + ' 个'")
+        return theirs + rest
+    if "loadSettings(false, {deferSecondary: true})" in ours and "runModelResize" in theirs:
+        # 两边各加了一个 if 块；冲突块后面的公共 } 归上游块，本地块在这里补回。
+        return ours + "  }\n" + theirs
+    if "quwork: {" in ours and "models: {" in theirs:
+        marker = "  };\n  var lastResizedAt"
+        if marker not in ours or marker not in theirs:
+            raise SystemExit("dashboard.html 列宽通道冲突形状已变化，需人工处理")
+        ours_body = ours.split(marker, 1)[0].rstrip("\n")
+        theirs_body = theirs.split(marker, 1)[0].lstrip("\n").rstrip("\n")
+        return (
+            ours_body
+            + ",\n"
+            + theirs_body
+            + "\n  };\n"
+            + "  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, quwork: 0, models: 0 };\n"
+        )
+    raise SystemExit("dashboard.html 冲突形状已变化，需人工处理")
+
+
 CONFLICT_MERGERS = {
     "gateway/cmd/wb-gateway/deep_engine.go": _merge_deep_engine_conflict,
     "tests/_test_expiring_priority.py": _merge_expiring_priority_conflict,
+    "backend/wb_accounts.py": _merge_wb_accounts_conflict,
+    "backend/wb_codearts.py": _merge_wb_codearts_conflict,
+    "frontend/dashboard.html": _merge_dashboard_conflict,
+    "gateway/cmd/wb-gateway/catalog_metadata.go": _merge_catalog_metadata_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
