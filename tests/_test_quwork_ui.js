@@ -725,7 +725,7 @@ function quworkOverviewFixture() {
     check((p.els.quworkAccounts.innerHTML || '').includes('还没有 QuWork 账号'), 'empty overview renders an empty-state message');
   }
 
-  // 9) 积分明细：真实积分流水表、刷新参数、类型筛选与分页加载
+  // 9) 使用明细：上游同款类型/日期/页大小/页码控件与真实流水表
   {
     const p = makeQuworkPanel(quworkOverviewFixture(), {post: {
       '/quwork/accounts/credits': function(body) {
@@ -734,41 +734,73 @@ function quworkOverviewFixture() {
           detail: {total: 12.5, limited: 2, permanent: 10.5, active_subscription: null},
           credit_at: 1798162000, usage_at: 1798162000
         };
-        if (body && body.refresh && body.page === 2) {
+        if (body && body.type === 1) {
+          return Object.assign({}, base, {usage: {items: [
+            {id: 2, created_at: 1798128118, type: 1, type_label: '充值', points: 100,
+             model_name: '', direction: 'grant'}
+          ], total: 1, page: 1, page_size: body.page_size || 10, has_more: false, type: 1}});
+        }
+        if (body && body.page === 2) {
           return Object.assign({}, base, {usage: {items: [
             {id: 1, created_at: 1798041711, type: 2, type_label: '消费', points: -0.5,
              model_name: 'glm-5.3-flash', direction: 'consume'}
-          ], total: 3, page: 2, page_size: 50, has_more: false, type: 0}});
+          ], total: 3, page: 2, page_size: body.page_size || 10, has_more: false, type: 0}});
         }
         return Object.assign({}, base, {usage: {items: [
           {id: 3, created_at: 1798161954, type: 2, type_label: '消费', points: -0.23,
            model_name: 'deepseek-flash', direction: 'consume'},
           {id: 2, created_at: 1798128118, type: 1, type_label: '充值', points: 100,
            model_name: '', direction: 'grant'}
-        ], total: 3, page: 1, page_size: 50, has_more: true, type: 0}});
+        ], total: 3, page: 1, page_size: body.page_size || 10, has_more: true, type: 0}});
       }
     }});
     await p.w.QuWorkAccounts.creditsDetail('101');
     let body = p.els.quworkCreditsBody.innerHTML || '';
-    check(body.includes('积分流水') && body.includes('消费') && body.includes('deepseek-flash') &&
-          body.includes('-0.23') && body.includes('+100'),
-          'credit detail renders real usage rows with signs and model: ' + body.slice(0, 400));
-    check(p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop().body.uid === '101',
-          'credit detail opens with {uid}');
-    await p.w.QuWorkAccounts.creditsDetail('101', true);
+    let first = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    check(body.includes('使用明细') && body.includes('消费') && body.includes('deepseek-flash') &&
+          body.includes('-0.23') && body.includes('充值') && body.includes('100') &&
+          body.includes('共 3 条数据') && body.includes('10 条/页') &&
+          body.includes('今天') && body.includes('7天') && body.includes('30天') &&
+          body.includes('qwUsageStartDate') && body.includes('qwUsageEndDate'),
+          'usage detail renders upstream-like controls and real rows: ' + body.slice(0, 400));
+    check(first.body.uid === '101' && first.body.refresh === true &&
+          first.body.type === 0 && first.body.page === 1 && first.body.page_size === 10 &&
+          first.body.start_timestamp > 0 && first.body.end_timestamp > first.body.start_timestamp,
+          'credit detail opens with uid, refresh and default 30-day range');
+    p.w.QuWorkAccounts.creditsUsageType('1');
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
     let last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    body = p.els.quworkCreditsBody.innerHTML || '';
+    check(last.body.type === 1 && last.body.page === 1 && body.includes('充值') &&
+          !body.includes('deepseek-flash'), 'usage type filter sends type=1 and shows recharge rows');
+    p.w.QuWorkAccounts.creditsUsageRange('7d');
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    check(last.body.start_timestamp > 0 && last.body.end_timestamp > last.body.start_timestamp,
+          'usage date-range preset sends start/end timestamps');
+    p.w.QuWorkAccounts.creditsUsageType('0');
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    p.w.QuWorkAccounts.creditsUsagePageSize('20');
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    check(last.body.page_size === 20 && (p.els.quworkCreditsBody.innerHTML || '').includes('20 条/页'),
+          'usage page-size selector sends page_size=20 and reflects it');
+    p.w.QuWorkAccounts.creditsUsagePage(1);
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    body = p.els.quworkCreditsBody.innerHTML || '';
+    check(last.body.page === 2 && body.includes('glm-5.3-flash') && body.includes('-0.5'),
+          'usage pagination sends page=2 and shows the next page');
+    p.w.QuWorkAccounts.creditsUsageDate('start', '2026-12-01');
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
+    check(last.body.start_timestamp > 0 &&
+          (p.els.quworkCreditsBody.innerHTML || '').includes('value="2026-12-01"'),
+          'usage custom start date updates the date input and query');
+    await p.w.QuWorkAccounts.creditsDetail('101', true);
+    last = p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop();
     check(last && last.body.refresh === true && last.body.uid === '101',
           'credit detail refresh sends {uid, refresh:true}');
-    p.w.QuWorkAccounts.creditsUsageFilter('grant');
-    body = p.els.quworkCreditsBody.innerHTML || '';
-    check(body.includes('+100') && !body.includes('deepseek-flash'),
-          'usage filter keeps only grant rows');
-    p.w.QuWorkAccounts.creditsUsageFilter('all');
-    await p.w.QuWorkAccounts.creditsUsageMore();
-    body = p.els.quworkCreditsBody.innerHTML || '';
-    check(body.includes('glm-5.3-flash') && body.includes('-0.5') &&
-          p.posts().filter(function(c) { return c.url === '/quwork/accounts/credits'; }).pop().body.page === 2,
-          'usage load-more appends next page and sends page=2');
   }
 
   console.log('quwork dashboard UI assertions passed (' + checks + ' checks)');

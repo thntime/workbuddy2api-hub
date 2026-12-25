@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7.2-2496ED?style=flat-square" alt="Version 2.8.7.2"></a>
+<a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7.3-2496ED?style=flat-square" alt="Version 2.8.7.3"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -212,7 +212,7 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
-- 任务与福利页改为六出口页签（全部 / 国际版 / 国内版 / CodeArts / 小浣熊 / QuWork），三出口补齐状态卡、账号选择、签到、随机窗口、延时/错峰与记录；签到与活跃记录按出口分开，五渠道积分明细补齐小浣熊逐条流水与 QuWork 真实积分流水。详见 v2.8.7.2 更新日志。
+- 任务与福利页改为六出口页签（全部 / 国际版 / 国内版 / CodeArts / 小浣熊 / QuWork），三出口补齐状态卡、账号选择、签到、随机窗口、延时/错峰与记录；签到与活跃记录按出口分开，五渠道积分明细补齐小浣熊逐条流水与 QuWork 真实积分流水。详见 v2.8.7.3 更新日志。
 - The Tasks & Rewards page now has six outlet tabs (All / Global / China / CodeArts / Raccoon / QuWork), with complete check-in, random-window, delay/jitter and per-outlet history views. Credit details now include Raccoon transaction bills and the QuWork credit breakdown. See the v2.8.7.1 changelog.
 
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。

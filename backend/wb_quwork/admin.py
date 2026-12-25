@@ -107,7 +107,9 @@ def _route_accounts_credits(call):
     return _json(call, credit_detail(
         call.cfg, _uid(call), refresh=refresh,
         page=payload.get("page", 1), page_size=payload.get("page_size", 50),
-        type_id=payload.get("type", 0)))
+        type_id=payload.get("type", 0),
+        start_timestamp=payload.get("start_timestamp"),
+        end_timestamp=payload.get("end_timestamp")))
 
 
 def _route_checkin(call):

@@ -1017,19 +1017,37 @@
   var _qwCreditsSeq = 0;
   var _qwCreditsUid = "";
   var _qwCreditsCacheUid = "";
-  var _qwUsageFilter = "all";
+  var _qwUsage = {type: 0, page: 1, page_size: 10, preset: "30d",
+    start_date: "", end_date: "", start_timestamp: 0, end_timestamp: 0};
   function qwCreditDetailText(v){ return v == null || v === "" ? "—" : qwEsc(qwFmtCredits(v)); }
+  function qwUsageDate(d){
+    function pad(n){ return n < 10 ? "0" + n : String(n); }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function qwUsageRange(preset){
+    var now = new Date();
+    var end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var days = preset === "today" ? 0 : (preset === "7d" ? 6 : 29);
+    var start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
+    var next = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1);
+    return {preset: preset === "today" || preset === "7d" ? preset : "30d",
+      start_date: qwUsageDate(start), end_date: qwUsageDate(end),
+      start_timestamp: Math.floor(start.getTime() / 1000),
+      end_timestamp: Math.floor(next.getTime() / 1000) - 1};
+  }
+  function qwUsageReset(){
+    var range = qwUsageRange("30d");
+    _qwUsage = {type: 0, page: 1, page_size: 10, preset: range.preset,
+      start_date: range.start_date, end_date: range.end_date,
+      start_timestamp: range.start_timestamp, end_timestamp: range.end_timestamp};
+  }
+  qwUsageReset();
   function qwUsageTime(ts){
     var date = new Date(Number(ts) * 1000);
     if(isNaN(date.getTime())) return "—";
-    return date.toLocaleString("zh-CN", {month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false});
-  }
-  function qwUsageDirection(item){
-    if(item && item.direction) return item.direction;
-    if(item && item.type === 2) return "consume";
-    if(item && (item.type === 1 || item.type === 6)) return "grant";
-    return "other";
+    function pad(n){ return n < 10 ? "0" + n : String(n); }
+    return date.getFullYear() + "/" + pad(date.getMonth() + 1) + "/" + pad(date.getDate())
+      + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
   }
   function qwUsageTypeLabel(item){
     var labels = {1: "充值", 2: "消费", 3: "管理", 4: "系统", 5: "错误", 6: "退款"};
@@ -1038,42 +1056,52 @@
   function qwUsageAmount(item){
     var n = Number(item && item.points);
     if(!isFinite(n)) return "—";
-    var text = qwFmtCredits(Math.abs(n));
-    if(n > 0) return '<span style="color:var(--good)">+' + qwEsc(text) + '</span>';
-    if(n < 0) return '<span style="color:var(--bad)">-' + qwEsc(text) + '</span>';
-    return qwEsc(text);
+    if(n < 0) return "-" + qwEsc(qwFmtCredits(Math.abs(n)));
+    return qwEsc(qwFmtCredits(n));
   }
   function qwRenderUsage(r){
     var u = (r && r.usage) || null;
-    if(!u || !Array.isArray(u.items)){
-      return '<div class="tw-help-tight" style="margin-top:10px">积分流水：暂无已缓存数据，点击右上角「刷新」从上游读取。</div>';
-    }
-    var all = u.items;
-    var items = all.filter(function(item){
-      return _qwUsageFilter === "all" || qwUsageDirection(item) === _qwUsageFilter;
-    });
-    var total = Number(u.total);
-    if(!isFinite(total)) total = all.length;
-    var head = '<div style="display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap">'
-      + '<b>积分流水</b>'
-      + '<select id="qwUsageFilter" onchange="QuWorkAccounts.creditsUsageFilter(this.value)" style="width:auto;min-width:88px">'
-      + '<option value="all"' + (_qwUsageFilter === "all" ? " selected" : "") + '>全部</option>'
-      + '<option value="grant"' + (_qwUsageFilter === "grant" ? " selected" : "") + '>入账</option>'
-      + '<option value="consume"' + (_qwUsageFilter === "consume" ? " selected" : "") + '>消耗</option>'
-      + '</select>'
-      + '<span class="tw-help-tight">共 ' + qwEsc(total) + ' 条，已读取 ' + qwEsc(all.length) + ' 条</span></div>';
-    var more = u.has_more ? '<div style="margin-top:8px;text-align:center"><button type="button" class="sec mini" id="qwUsageMore" onclick="QuWorkAccounts.creditsUsageMore()">加载更多</button></div>' : '';
-    if(!items.length) return head + '<div class="tw-help-tight">当前已读取范围内暂无匹配流水，可点击加载更多。</div>' + more;
-    var rows = items.map(function(item){
-      return '<tr><td>' + qwEsc(qwUsageTime(item.created_at)) + '</td><td>'
-        + qwEsc(qwUsageTypeLabel(item)) + '</td><td>' + qwEsc(item.model_name || "—")
-        + '</td><td style="white-space:nowrap">' + qwUsageAmount(item) + '</td></tr>';
+    var items = (u && Array.isArray(u.items)) ? u.items : [];
+    var total = Number(u && u.total);
+    if(!isFinite(total)) total = items.length;
+    var type = Number(_qwUsage.type) || 0;
+    var typeLabels = [[0, "全部"], [1, "充值"], [2, "消费"], [3, "管理"], [4, "系统"], [5, "错误"], [6, "退款"]];
+    var typeOptions = typeLabels.map(function(option){
+      return '<option value="' + option[0] + '"' + (option[0] === type ? " selected" : "") + '>' + option[1] + '</option>';
     }).join('');
-    return head
-      + '<div style="max-height:300px;overflow:auto;margin-top:8px"><table class="data-cards" style="width:100%">'
-      + '<thead><tr><th>时间</th><th>类型</th><th>模型/来源</th><th>积分</th></tr></thead>'
-      + '<tbody>' + rows + '</tbody></table></div>' + more
-      + '<div class="tw-help-tight" style="margin-top:6px">流水来自 QuWork 上游「使用明细」接口，按时间倒序；积分带 +/- 号。</div>';
+    var rangeButtons = [["today", "今天"], ["7d", "7天"], ["30d", "30天"]].map(function(option){
+      return '<button type="button" class="sec mini" onclick="QuWorkAccounts.creditsUsageRange(\'' + option[0]
+        + '\')" style="' + (_qwUsage.preset === option[0] ? "font-weight:700;" : "") + '">' + option[1] + '</button>';
+    }).join("");
+    var pageSizes = [10, 20, 50].map(function(size){
+      return '<option value="' + size + '"' + (Number(_qwUsage.page_size) === size ? " selected" : "") + '>' + size + ' 条/页</option>';
+    }).join('');
+    var rows = items.length ? items.map(function(item){
+      return '<tr><td>' + qwEsc(qwUsageTime(item.created_at)) + '</td><td><span class="badge mini">'
+        + qwEsc(qwUsageTypeLabel(item)) + '</span></td><td>' + qwEsc(item.model_name || "—")
+        + '</td><td style="white-space:nowrap;text-align:right">' + qwUsageAmount(item) + '</td></tr>';
+    }).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--dim);padding:18px">暂无使用记录</td></tr>';
+    var page = Math.max(1, Number(_qwUsage.page) || 1);
+    var pages = Math.max(1, Math.ceil(total / Math.max(1, Number(_qwUsage.page_size) || 10)));
+    return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px">'
+      + '<span style="color:var(--dim)">类型</span>'
+      + '<select id="qwUsageType" onchange="QuWorkAccounts.creditsUsageType(this.value)" style="width:auto;min-width:92px">' + typeOptions + '</select>'
+      + '<span style="display:inline-flex;gap:4px">' + rangeButtons + '</span>'
+      + '<input type="date" id="qwUsageStartDate" value="' + qwEsc(_qwUsage.start_date) + '" onchange="QuWorkAccounts.creditsUsageDate(\'start\',this.value)" style="width:auto">'
+      + '<span style="color:var(--dim)">—</span>'
+      + '<input type="date" id="qwUsageEndDate" value="' + qwEsc(_qwUsage.end_date) + '" onchange="QuWorkAccounts.creditsUsageDate(\'end\',this.value)" style="width:auto">'
+      + '</div>'
+      + '<div style="max-height:360px;overflow:auto"><table class="data-cards" style="width:100%">'
+      + '<thead><tr><th>时间</th><th>类型</th><th>模型</th><th style="text-align:right">积分</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table></div>'
+      + '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">'
+      + '<span class="tw-help-tight">共 ' + qwEsc(total) + ' 条数据</span>'
+      + '<span style="margin-left:auto"></span>'
+      + '<select id="qwUsagePageSize" onchange="QuWorkAccounts.creditsUsagePageSize(this.value)" style="width:auto">' + pageSizes + '</select>'
+      + '<button type="button" class="sec mini" ' + (page <= 1 ? 'disabled' : 'onclick="QuWorkAccounts.creditsUsagePage(-1)"') + '>‹</button>'
+      + '<span>' + qwEsc(page) + '</span>'
+      + '<button type="button" class="sec mini" ' + (page >= pages ? 'disabled' : 'onclick="QuWorkAccounts.creditsUsagePage(1)"') + '>›</button>'
+      + '</div>';
   }
   function qwRenderCredits(r, errorText){
     var body = document.getElementById("quworkCreditsBody");
@@ -1099,21 +1127,43 @@
       + '<tr><td style="color:var(--dim)">生效订阅</td><td>' + qwEsc(subText) + '</td></tr>'
       + '<tr><td style="color:var(--dim)">快照时间</td><td>' + qwEsc((r && r.credit_at) || "—") + '</td></tr>'
       + '</tbody></table>'
+      + '<div class="tw-help-tight" style="margin-top:12px">使用明细</div>'
       + qwRenderUsage(r)
-      + '<div class="tw-help-tight" style="margin-top:6px">点击右上角「刷新」会重新请求上游余额与积分流水；打开弹窗优先显示上次缓存。</div>';
+      + '<div class="tw-help-tight" style="margin-top:6px">使用明细实时读取自 QuWork 上游；类型、日期和分页会重新查询。</div>';
   }
+  var qwLoadCreditsUsage = async function(resetPage){
+    if(resetPage) _qwUsage.page = 1;
+    var seq = ++_qwCreditsSeq;
+    var payload = {uid: _qwCreditsUid, refresh: true, page: _qwUsage.page,
+      page_size: _qwUsage.page_size, type: _qwUsage.type,
+      start_timestamp: _qwUsage.start_timestamp, end_timestamp: _qwUsage.end_timestamp};
+    try{
+      var r = await postJSON("/quwork/accounts/credits", payload);
+      if(seq !== _qwCreditsSeq) return;
+      window.__QW_CREDITS_CACHE = r || {};
+      window.__QW_CREDITS_CACHE_UID = _qwCreditsUid;
+      _qwCreditsCacheUid = _qwCreditsUid;
+      qwRenderCredits(r || {});
+    }catch(e){
+      if(seq !== _qwCreditsSeq) return;
+      if(window.__QW_CREDITS_CACHE && _qwCreditsCacheUid === _qwCreditsUid) qwRenderCredits(window.__QW_CREDITS_CACHE, qwErr(e));
+      else {
+        var body2 = document.getElementById("quworkCreditsBody");
+        if(body2) body2.innerHTML = '<div class="empty">读取失败：' + qwEsc(qwErr(e)) + '</div>';
+      }
+    }
+  };
   var quworkCreditsDetail = async function(uid, refresh){
     uid = String(uid || "");
-    if(uid !== _qwCreditsUid) _qwUsageFilter = "all";
+    if(uid !== _qwCreditsUid) qwUsageReset();
     _qwCreditsUid = uid;
-    var seq = ++_qwCreditsSeq;
     var mask = document.getElementById("quworkCreditsModal");
     if(!mask){
       mask = document.createElement("div");
       mask.className = "modal-mask";
       mask.id = "quworkCreditsModal";
-      mask.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="width:min(620px,100%)">'
-        + '<div class="modal-hd"><h2 id="quworkCreditsTitle">QuWork 积分明细</h2><button type="button" class="sec mini" id="quworkCreditsRefresh" style="margin-left:auto;margin-right:8px">刷新</button><button class="modal-x" aria-label="关闭">×</button></div>'
+      mask.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="width:min(760px,100%)">'
+        + '<div class="modal-hd"><h2 id="quworkCreditsTitle">使用明细</h2><button type="button" class="sec mini" id="quworkCreditsRefresh" style="margin-left:auto;margin-right:8px">刷新</button><button class="modal-x" aria-label="关闭">×</button></div>'
         + '<div class="modal-bd" id="quworkCreditsBody"><div class="empty">正在读取…</div></div></div>';
       document.body.appendChild(mask);
       mask.addEventListener("click", function(ev){ if(ev.target === mask) mask.classList.remove("show"); });
@@ -1123,55 +1173,52 @@
       if(rbtn) rbtn.addEventListener("click", function(){ quworkCreditsDetail(_qwCreditsUid, true); });
     }
     mask.classList.add("show");
-    try{
-      var payload = {uid: uid};
-      if(refresh === true) payload.refresh = true;
-      var r = await postJSON("/quwork/accounts/credits", payload);
-      if(seq !== _qwCreditsSeq) return;
-      window.__QW_CREDITS_CACHE = r || {};
-      window.__QW_CREDITS_CACHE_UID = uid;
-      _qwCreditsCacheUid = uid;
-      var acct = qwFindAccount(uid) || {};
-      var title = mask.querySelector("#quworkCreditsTitle");
-      if(title) title.textContent = (acct.nickname || acct.username || uid.slice(0, 8)) + " · QuWork 积分明细";
-      qwRenderCredits(r || {});
-    }catch(e){
-      if(seq !== _qwCreditsSeq) return;
-      if(window.__QW_CREDITS_CACHE && _qwCreditsCacheUid === uid) qwRenderCredits(window.__QW_CREDITS_CACHE, qwErr(e));
-      else {
-        var body2 = mask.querySelector("#quworkCreditsBody");
-        if(body2) body2.innerHTML = '<div class="empty">读取失败：' + qwEsc(qwErr(e)) + '</div>';
-      }
-    }
+    var title = mask.querySelector("#quworkCreditsTitle");
+    if(title) title.textContent = "使用明细";
+    await qwLoadCreditsUsage(true);
   };
-  var qwCreditsUsageFilter = function(value){
-    _qwUsageFilter = value === "grant" || value === "consume" ? value : "all";
-    if(window.__QW_CREDITS_CACHE && _qwCreditsCacheUid === _qwCreditsUid) qwRenderCredits(window.__QW_CREDITS_CACHE);
+  var qwCreditsUsageType = function(value){
+    _qwUsage.type = Number(value) || 0;
+    _qwUsage.page = 1;
+    qwLoadCreditsUsage();
   };
-  var qwCreditsUsageMore = async function(){
-    var cache = window.__QW_CREDITS_CACHE;
-    if(!cache || !cache.usage || !cache.usage.has_more || _qwCreditsCacheUid !== _qwCreditsUid) return;
-    var btn = document.getElementById("qwUsageMore");
-    if(btn){ btn.disabled = true; btn.textContent = "加载中…"; }
-    try{
-      var res = await postJSON("/quwork/accounts/credits", {uid: _qwCreditsUid, refresh: true,
-        page: (Number(cache.usage.page) || 1) + 1, page_size: cache.usage.page_size || 50, type: 0});
-      if(!res || !res.usage || !Array.isArray(res.usage.items)) throw new Error("没有返回积分流水");
-      var seen = {};
-      (cache.usage.items || []).forEach(function(item){ seen[item.id] = true; });
-      res.usage.items.forEach(function(item){ if(!seen[item.id]){ cache.usage.items.push(item); seen[item.id] = true; } });
-      cache.usage.page = res.usage.page;
-      cache.usage.has_more = res.usage.has_more;
-      cache.usage.total = res.usage.total;
-      cache.usage_at = res.usage_at || cache.usage_at;
-      if(res.credits != null) cache.credits = res.credits;
-      if(res.detail) cache.detail = res.detail;
-      if(res.credit_at) cache.credit_at = res.credit_at;
-      qwRenderCredits(cache);
-    }catch(e){
-      if(typeof toast === "function") toast(qwErr(e), "bad");
-      if(btn){ btn.disabled = false; btn.textContent = "加载更多"; }
-    }
+  var qwCreditsUsageRange = function(preset){
+    var range = qwUsageRange(preset);
+    _qwUsage.preset = range.preset;
+    _qwUsage.start_date = range.start_date;
+    _qwUsage.end_date = range.end_date;
+    _qwUsage.start_timestamp = range.start_timestamp;
+    _qwUsage.end_timestamp = range.end_timestamp;
+    _qwUsage.page = 1;
+    qwLoadCreditsUsage();
+  };
+  var qwCreditsUsageDate = function(which, value){
+    value = String(value || "");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    var start = _qwUsage.start_date;
+    var end = _qwUsage.end_date;
+    if(which === "start") start = value; else end = value;
+    if(start > end){ if(which === "start") end = start; else start = end; }
+    var startDate = new Date(start + "T00:00:00");
+    var endDate = new Date(end + "T00:00:00");
+    if(isNaN(startDate.getTime()) || isNaN(endDate.getTime())) return;
+    var next = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() + 1);
+    _qwUsage.preset = "custom";
+    _qwUsage.start_date = start;
+    _qwUsage.end_date = end;
+    _qwUsage.start_timestamp = Math.floor(startDate.getTime() / 1000);
+    _qwUsage.end_timestamp = Math.floor(next.getTime() / 1000) - 1;
+    _qwUsage.page = 1;
+    qwLoadCreditsUsage();
+  };
+  var qwCreditsUsagePageSize = function(value){
+    _qwUsage.page_size = Number(value) || 10;
+    _qwUsage.page = 1;
+    qwLoadCreditsUsage();
+  };
+  var qwCreditsUsagePage = function(delta){
+    _qwUsage.page = Math.max(1, (Number(_qwUsage.page) || 1) + Number(delta || 0));
+    qwLoadCreditsUsage();
   };
 
   function toggleQuworkAdvanced(btn){
@@ -1494,8 +1541,11 @@
     editNote: quworkEditNote,
     editDisabledModels: quworkEditDisabledModels,
     creditsDetail: quworkCreditsDetail,
-    creditsUsageFilter: qwCreditsUsageFilter,
-    creditsUsageMore: qwCreditsUsageMore,
+    creditsUsageType: qwCreditsUsageType,
+    creditsUsageRange: qwCreditsUsageRange,
+    creditsUsageDate: qwCreditsUsageDate,
+    creditsUsagePageSize: qwCreditsUsagePageSize,
+    creditsUsagePage: qwCreditsUsagePage,
     toggleAdvanced: toggleQuworkAdvanced,
     toggleSection: toggleQuworkAccountsSection,
     toggleImportBox: quworkToggleImportBox,

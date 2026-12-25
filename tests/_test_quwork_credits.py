@@ -224,6 +224,12 @@ class QuWorkCreditsTests(unittest.TestCase):
         page2 = Q.fetch_usage(acct, cfg, page=2, page_size=1, type_id=2)
         self.assertEqual([item["id"] for item in page2["items"]], [1])
         self.assertFalse(page2["has_more"])
+        ranged = Q.fetch_usage(acct, cfg, page=1, page_size=10,
+                               start_timestamp=1798120000, end_timestamp=1798129000)
+        self.assertEqual([item["id"] for item in ranged["items"]], [2])
+        self.assertEqual(ranged["start_timestamp"], 1798120000)
+        self.assertEqual(ranged["end_timestamp"], 1798129000)
+        self.assertTrue(any("start_timestamp=1798120000" in r["path"] for r in state["requests"]))
 
     def test_checkin_claim_and_schedule(self):
         _import()

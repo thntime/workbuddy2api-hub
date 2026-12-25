@@ -1389,7 +1389,17 @@ def _normalize_usage(data, page=1, page_size=50, type_id=0):
     }
 
 
-def fetch_usage(acct, config=None, page=1, page_size=50, type_id=0):
+def _usage_timestamp(value):
+    if value in (None, ""):
+        return None
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_usage(acct, config=None, page=1, page_size=50, type_id=0,
+                start_timestamp=None, end_timestamp=None):
     """读取一个 QuWork 账号的积分流水（只读；不改余额）。"""
     cfg = config or acct.pool.config
     page = _positive_int(page, 1, 1, 100000)
@@ -1398,15 +1408,25 @@ def fetch_usage(acct, config=None, page=1, page_size=50, type_id=0):
     proxy = getattr(acct, "proxy", "")
     token = ensure_access_token(acct, cfg)
     params = {"type": str(type_id), "page": str(page), "page_size": str(page_size)}
+    start = _usage_timestamp(start_timestamp)
+    end = _usage_timestamp(end_timestamp)
+    if start is not None:
+        params["start_timestamp"] = str(start)
+    if end is not None:
+        params["end_timestamp"] = str(end)
     try:
         raw = fetch_usage_log(token, params=params, timeout=15.0, proxy=proxy)
     except QuWorkAuthError:
         token = ensure_access_token(acct, cfg, force=True)
         raw = fetch_usage_log(token, params=params, timeout=15.0, proxy=proxy)
-    return _normalize_usage(raw, page=page, page_size=page_size, type_id=type_id)
+    out = _normalize_usage(raw, page=page, page_size=page_size, type_id=type_id)
+    out["start_timestamp"] = start
+    out["end_timestamp"] = end
+    return out
 
 
-def credit_detail(config, uid, refresh=False, page=1, page_size=50, type_id=0):
+def credit_detail(config, uid, refresh=False, page=1, page_size=50, type_id=0,
+                  start_timestamp=None, end_timestamp=None):
     directory = config.get("accounts_dir") if isinstance(config, dict) else config
     pool = pool_for(directory, trigger_auto=False)
     acct = pool.get(uid)
@@ -1417,7 +1437,8 @@ def credit_detail(config, uid, refresh=False, page=1, page_size=50, type_id=0):
     usage_at = acct.auth.get("usage_at")
     if refresh:
         fetch_balance(acct, config)
-        usage = fetch_usage(acct, config, page=page, page_size=page_size, type_id=type_id)
+        usage = fetch_usage(acct, config, page=page, page_size=page_size, type_id=type_id,
+                            start_timestamp=start_timestamp, end_timestamp=end_timestamp)
         usage_at = time.time()
         if _positive_int(page, 1, 1, 100000) == 1 and _positive_int(type_id, 0, 0, 6) == 0:
             acct.auth["usage_cache"] = usage

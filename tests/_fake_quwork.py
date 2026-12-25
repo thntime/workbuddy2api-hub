@@ -98,11 +98,17 @@ class _Handler(BaseHTTPRequestHandler):
                 typ = int(float(params.get("type") or 0))
                 page = max(1, int(float(params.get("page") or 1)))
                 page_size = max(1, min(100, int(float(params.get("page_size") or 50))))
+                start = int(float(params.get("start_timestamp") or 0))
+                end = int(float(params.get("end_timestamp") or 0))
             except (TypeError, ValueError):
                 return self._send_json({"success": False, "message": "bad usage params"}, 400)
             rows = list(st.get("usage_items") or [])
             if typ:
                 rows = [row for row in rows if int(row.get("type") or 0) == typ]
+            if start:
+                rows = [row for row in rows if int(row.get("created_at") or 0) >= start]
+            if end:
+                rows = [row for row in rows if int(row.get("created_at") or 0) <= end]
             start = (page - 1) * page_size
             page_items = rows[start:start + page_size]
             self._send_json({"success": True, "message": "", "data": {
