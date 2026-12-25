@@ -102,7 +102,12 @@ def _route_credits_refresh(call):
 
 
 def _route_accounts_credits(call):
-    return _json(call, credit_detail(call.cfg, _uid(call)))
+    payload = call.payload or {}
+    refresh = payload.get("refresh") is True or str(payload.get("refresh") or "").lower() in ("1", "true", "yes")
+    return _json(call, credit_detail(
+        call.cfg, _uid(call), refresh=refresh,
+        page=payload.get("page", 1), page_size=payload.get("page_size", 50),
+        type_id=payload.get("type", 0)))
 
 
 def _route_checkin(call):

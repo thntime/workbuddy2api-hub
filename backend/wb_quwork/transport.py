@@ -13,6 +13,7 @@ import os
 import socket
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import wb_outbound
@@ -35,6 +36,7 @@ DAILY_FALLBACK_BASE = (os.environ.get("WB_QUWORK_DAILY_FALLBACK_BASE")
 SELF_PATH = "/api/user/self"
 LATEST_TOKEN_PATH = "/api/user/latest-token"
 REFRESH_PATH = "/api/user/refresh"
+USAGE_LOG_PATH = "/api/log/self/usage"
 CHAT_PATH = "/v1/chat/completions"
 
 WEB_VERSION = "1.0"
@@ -222,6 +224,20 @@ def fetch_latest_token(access_token, timeout=20.0, proxy=""):
     if not key:
         raise QuWorkError("QuWork latest-token 没有返回 key")
     return key if key.startswith("sk-") else "sk-" + key
+
+
+def fetch_usage_log(access_token, params=None, timeout=20.0, proxy=""):
+    """读取 QuWork 平台的积分使用明细（/api/log/self/usage）。
+
+    平台前端把它叫「使用明细」，但每条记录同时覆盖充值、消费、退款等
+    积分变动，正是积分明细的数据源。参数由调用方归一后传入。
+    """
+    query = ("?" + urllib.parse.urlencode(params)) if params else ""
+    data = _api_call(USAGE_LOG_PATH + query, access_token, timeout=timeout,
+                     proxy=proxy)
+    if not isinstance(data, dict):
+        raise QuWorkError("QuWork 使用明细返回的结构不是对象")
+    return data
 
 
 def refresh_access_token(access_token, timeout=20.0, proxy=""):

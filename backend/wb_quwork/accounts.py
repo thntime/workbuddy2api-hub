@@ -33,6 +33,7 @@ from .transport import (
     _jwt_uid,
     fetch_latest_token,
     fetch_self,
+    fetch_usage_log,
     refresh_access_token,
 )
 
@@ -42,6 +43,8 @@ MAX_TOKEN_LENGTH = 8192
 REFRESH_WINDOW_SECONDS = 3600.0
 FALLBACK_TOKEN_TTL_MS = 2 * 3600 * 1000
 CREDIT_SNAPSHOT_TTL = 6 * 3600.0
+USAGE_PAGE_SIZE = 100
+USAGE_TYPE_LABELS = {1: "充值", 2: "消费", 3: "管理", 4: "系统", 5: "错误", 6: "退款"}
 
 DEFAULTS = {
     "enabled": False,
@@ -1338,16 +1341,95 @@ def refresh_credits(config, uids=None):
     return {"ok": not errors, "refreshed": out, "errors": errors}
 
 
-def credit_detail(config, uid):
+def _normalize_usage(data, page=1, page_size=50, type_id=0):
+    """把 /api/log/self/usage 的响应归一成前端可对账的积分流水。"""
+    if not isinstance(data, dict):
+        raise QuWorkUpstreamError("QuWork 使用明细返回的结构不是对象")
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        raise QuWorkUpstreamError("QuWork 使用明细缺少 items 列表")
+    items = []
+    for row in raw_items:
+        if not isinstance(row, dict):
+            continue
+        try:
+            created = int(float(row.get("created_at") or 0))
+            typ = int(row.get("type") or 0)
+            amount = float(str(row.get("points")).strip())
+        except (TypeError, ValueError):
+            continue
+        if created > 1000000000000:
+            created //= 1000
+        if amount != amount or amount in (float("inf"), float("-inf")):
+            continue
+        signed = amount
+        if typ == 2 and amount > 0:
+            signed = -amount
+        elif typ in (1, 6) and amount < 0:
+            signed = abs(amount)
+        direction = "consume" if typ == 2 else ("grant" if typ in (1, 6) else "other")
+        items.append({
+            "id": row.get("id"),
+            "created_at": created,
+            "type": typ,
+            "type_label": USAGE_TYPE_LABELS.get(typ, "其他"),
+            "points": signed,
+            "points_raw": str(row.get("points") or ""),
+            "model_name": str(row.get("model_name") or ""),
+            "direction": direction,
+        })
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return {
+        "items": items,
+        "type": _positive_int(type_id, 0, 0, 6),
+        "page": _positive_int(page, 1, 1, 100000),
+        "page_size": _positive_int(page_size, 50, 1, USAGE_PAGE_SIZE),
+        "total": _positive_int(data.get("total"), len(items), 0, 1000000000),
+        "has_more": bool(data.get("has_more")),
+    }
+
+
+def fetch_usage(acct, config=None, page=1, page_size=50, type_id=0):
+    """读取一个 QuWork 账号的积分流水（只读；不改余额）。"""
+    cfg = config or acct.pool.config
+    page = _positive_int(page, 1, 1, 100000)
+    page_size = _positive_int(page_size, 50, 1, USAGE_PAGE_SIZE)
+    type_id = _positive_int(type_id, 0, 0, 6)
+    proxy = getattr(acct, "proxy", "")
+    token = ensure_access_token(acct, cfg)
+    params = {"type": str(type_id), "page": str(page), "page_size": str(page_size)}
+    try:
+        raw = fetch_usage_log(token, params=params, timeout=15.0, proxy=proxy)
+    except QuWorkAuthError:
+        token = ensure_access_token(acct, cfg, force=True)
+        raw = fetch_usage_log(token, params=params, timeout=15.0, proxy=proxy)
+    return _normalize_usage(raw, page=page, page_size=page_size, type_id=type_id)
+
+
+def credit_detail(config, uid, refresh=False, page=1, page_size=50, type_id=0):
     directory = config.get("accounts_dir") if isinstance(config, dict) else config
     pool = pool_for(directory, trigger_auto=False)
     acct = pool.get(uid)
     if acct is None:
         raise QuWorkNotFound("QuWork 账号不存在")
     detail = acct.auth.get("credit_detail") or {}
+    usage = acct.auth.get("usage_cache") or None
+    usage_at = acct.auth.get("usage_at")
+    if refresh:
+        fetch_balance(acct, config)
+        usage = fetch_usage(acct, config, page=page, page_size=page_size, type_id=type_id)
+        usage_at = time.time()
+        if _positive_int(page, 1, 1, 100000) == 1 and _positive_int(type_id, 0, 0, 6) == 0:
+            acct.auth["usage_cache"] = usage
+            acct.auth["usage_at"] = usage_at
+            try:
+                acct.auth = save_auth(acct.pool.accounts_dir, acct.auth)
+            except Exception:
+                pass
     return {"ok": True, "uid": acct.uid, "nickname": acct.nickname,
             "channel": "quwork", "credits": acct.available_credits(),
-            "detail": detail, "credit_at": acct.auth.get("credit_at")}
+            "detail": detail, "credit_at": acct.auth.get("credit_at"),
+            "usage": usage, "usage_at": usage_at}
 
 
 # ---------------------------------------------------------------------------

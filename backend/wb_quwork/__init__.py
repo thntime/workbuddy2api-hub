@@ -33,10 +33,10 @@ from .errors import (
 )
 from .transport import (
     ACCOUNT_BASE, CHAT_PATH, DAILY_BASE, DAILY_FALLBACK_BASE, LATEST_TOKEN_PATH, LLM_BASE,
-    REFRESH_PATH, SELF_PATH, WEB_ENV, WEB_USER_AGENT, WEB_VERSION, _DIRECT_OPENER,
+    REFRESH_PATH, SELF_PATH, USAGE_LOG_PATH, WEB_ENV, WEB_USER_AGENT, WEB_VERSION, _DIRECT_OPENER,
     _OPENER_CACHE, _OPENER_LOCK, _api_call, _expiry_ms, _http_error_text, _jwt_expiry_ms,
     _jwt_payload, _jwt_uid, _open_url, _opener, _web_headers, fetch_latest_token,
-    fetch_self, refresh_access_token,
+    fetch_self, fetch_usage_log, refresh_access_token,
 )
 from .accounts import (
     DEFAULTS, FALLBACK_TOKEN_TTL_MS, MAX_TOKEN_LENGTH, NAME, QuWorkAccount, QuWorkPool,
@@ -46,7 +46,7 @@ from .accounts import (
     _safe_uid_filename, _sanitize_auth_doc, _set_credit, _strip_bearer, _token_fingerprint,
     account_count, accounts_path, apply_proxy_slots, configured, configured_config,
     credit_detail, delete_auth, drop_missing_proxy_bindings, ensure_access_token,
-    ensure_llm_token, fetch_balance, health, import_credentials, invalidate_pool,
+    ensure_llm_token, fetch_balance, fetch_usage, health, import_credentials, invalidate_pool,
     load_auths, load_config, masked_config, overview, parse_credit, pool_for,
     refresh_credits, save_auth, save_config, set_proxy_slot, test, test_account,
 )

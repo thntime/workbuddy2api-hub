@@ -89,6 +89,28 @@ class _Handler(BaseHTTPRequestHandler):
                 "points_entitlement": pe,
             }})
             return
+        if path_only == "/api/log/self/usage":
+            st["usage_calls"] = st.get("usage_calls", 0) + 1
+            if st.get("fail_usage"):
+                return self._send_json({"success": False, "message": "fake usage fail"}, 500)
+            params = dict(parse_qsl(query))
+            try:
+                typ = int(float(params.get("type") or 0))
+                page = max(1, int(float(params.get("page") or 1)))
+                page_size = max(1, min(100, int(float(params.get("page_size") or 50))))
+            except (TypeError, ValueError):
+                return self._send_json({"success": False, "message": "bad usage params"}, 400)
+            rows = list(st.get("usage_items") or [])
+            if typ:
+                rows = [row for row in rows if int(row.get("type") or 0) == typ]
+            start = (page - 1) * page_size
+            page_items = rows[start:start + page_size]
+            self._send_json({"success": True, "message": "", "data": {
+                "items": page_items, "type": typ, "page": page,
+                "page_size": page_size, "total": len(rows),
+                "has_more": start + len(page_items) < len(rows),
+            }})
+            return
         if self.path == "/api/user/latest-token":
             st["latest_token_calls"] += 1
             if st.get("fail_latest_token"):
@@ -272,6 +294,11 @@ def start_server():
         "sms_code": "2468", "sms_calls": 0, "phone_login_calls": 0,
         "wechat_state": "", "wechat_exchange_calls": 0, "wechat_authorize_calls": 0,
         "wechat_ticket": "ticket-123", "wechat_poll_sequence": [],
+        "usage_calls": 0, "usage_items": [
+            {"id": 3, "created_at": 1798161954, "type": 2, "points": "0.23", "model_name": "deepseek-flash"},
+            {"id": 2, "created_at": 1798128118, "type": 1, "points": "100", "model_name": ""},
+            {"id": 1, "created_at": 1798041711, "type": 6, "points": "0.5", "model_name": ""},
+        ],
     }
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     srv.state = state

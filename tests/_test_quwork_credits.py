@@ -170,6 +170,61 @@ class QuWorkCreditsTests(unittest.TestCase):
         self.assertEqual(detail["detail"]["limited"], 10.0)
         self.assertEqual(detail["detail"]["permanent"], 90.5)
 
+    def test_usage_log_is_fetched_signed_and_cached(self):
+        _import()
+        cfg = Q.load_config(ACCOUNTS)
+        state["usage_calls"] = 0
+        state["usage_items"] = [
+            {"id": 3, "created_at": 1798161954, "type": 2, "points": "0.23", "model_name": "deepseek-flash"},
+            {"id": 2, "created_at": 1798128118, "type": 1, "points": "100", "model_name": ""},
+            {"id": 1, "created_at": 1798041711, "type": 6, "points": "0.5", "model_name": ""},
+        ]
+        pool = Q.pool_for(ACCOUNTS, trigger_auto=False)
+        acct = pool.get("123")
+        usage = Q.fetch_usage(acct, cfg, page=1, page_size=10)
+        self.assertEqual(usage["total"], 3)
+        self.assertFalse(usage["has_more"])
+        self.assertEqual([item["id"] for item in usage["items"]], [3, 2, 1])
+        self.assertEqual(usage["items"][0]["type_label"], "消费")
+        self.assertEqual(usage["items"][0]["points"], -0.23)
+        self.assertEqual(usage["items"][1]["type_label"], "充值")
+        self.assertEqual(usage["items"][1]["points"], 100.0)
+        self.assertEqual(usage["items"][2]["type_label"], "退款")
+        self.assertEqual(usage["items"][2]["points"], 0.5)
+        self.assertTrue(any("/api/log/self/usage?" in r["path"] for r in state["requests"]))
+        self.assertEqual(state["usage_calls"], 1)
+
+        # 打开明细先用缓存；refresh=True 才请求上游余额和积分流水。
+        before = state["usage_calls"]
+        detail = Q.credit_detail(cfg, "123")
+        self.assertIsNone(detail["usage"])
+        detail = Q.credit_detail(cfg, "123", refresh=True, page=1, page_size=10)
+        self.assertEqual(detail["credits"], 100.5)
+        self.assertEqual(detail["usage"]["total"], 3)
+        self.assertEqual(detail["usage"]["items"][0]["points"], -0.23)
+        self.assertEqual(state["usage_calls"], before + 1)
+        cached = Q.credit_detail(cfg, "123")
+        self.assertEqual(cached["usage"]["total"], 3)
+        self.assertEqual(state["usage_calls"], before + 1)
+
+    def test_usage_log_pagination_and_type_filter(self):
+        _import()
+        cfg = Q.load_config(ACCOUNTS)
+        state["usage_items"] = [
+            {"id": 3, "created_at": 1798161954, "type": 2, "points": "0.23", "model_name": "deepseek-flash"},
+            {"id": 2, "created_at": 1798128118, "type": 1, "points": "100", "model_name": ""},
+            {"id": 1, "created_at": 1798041711, "type": 2, "points": "0.5", "model_name": "glm-5.3-flash"},
+        ]
+        acct = Q.pool_for(ACCOUNTS, trigger_auto=False).get("123")
+        page1 = Q.fetch_usage(acct, cfg, page=1, page_size=1, type_id=2)
+        self.assertEqual(page1["total"], 2)
+        self.assertEqual(page1["type"], 2)
+        self.assertEqual([item["id"] for item in page1["items"]], [3])
+        self.assertTrue(page1["has_more"])
+        page2 = Q.fetch_usage(acct, cfg, page=2, page_size=1, type_id=2)
+        self.assertEqual([item["id"] for item in page2["items"]], [1])
+        self.assertFalse(page2["has_more"])
+
     def test_checkin_claim_and_schedule(self):
         _import()
         cfg = Q.load_config(ACCOUNTS)
