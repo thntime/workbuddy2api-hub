@@ -808,7 +808,7 @@ html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch {
 }
 html[data-ui="next"][data-ink] #pageAnalytics :is(.seg, #metricSeg) button,
 html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch button,
-html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter button {
+html[data-ui="next"][data-ink] #pageTasks #taskOutletTabs button {
   padding: 5px 11px !important; min-height: 29px !important; border-radius: 6px !important;
   background: transparent !important; color: var(--muted) !important; border: 0 !important;
   font-size: 12px !important; font-weight: 500 !important; box-shadow: none !important;
@@ -816,7 +816,7 @@ html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter button {
 }
 html[data-ui="next"][data-ink] #pageAnalytics :is(.seg, #metricSeg) button.on,
 html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch button[aria-pressed=true],
-html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter button[aria-selected=true] {
+html[data-ui="next"][data-ink] #pageTasks #taskOutletTabs button[aria-selected=true] {
   color: var(--invert) !important; background: var(--ink) !important;
 }
 
@@ -910,11 +910,10 @@ html[data-ui="next"][data-ink] #pageTasks .page-nav-body > .tw-page-head { order
 html[data-ui="next"][data-ink] #pageTasks .tw-page-head > div[hidden]:has(> h2.tw-page-title) {
   display: block !important;
 }
-html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter.next-subtabs {
+html[data-ui="next"][data-ink] #pageTasks #taskOutletTabs.next-subtabs {
   border: 0 !important; padding: 3px !important; border-radius: 8px !important; width: fit-content;
   background: var(--soft) !important;
 }
-html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter .next-filter-label { padding-inline: 8px !important; }
 html[data-ui="next"][data-ink] #pageTasks .next-scheduler-section {
   border: 0 !important; border-radius: 12px !important; box-shadow: none;
   margin: 18px 0 !important; padding: 18px 20px !important; background: var(--soft) !important;
@@ -927,7 +926,7 @@ html[data-ui="next"][data-ink] #pageTasks .next-scheduler-section #schedulerBar 
 html[data-ui="next"][data-ink] #pageTasks :is(.next-sched-toggle, .next-filter-label, .tw-check-row, .tw-subtitle) {
   font-size: 12px !important; color: var(--ink) !important; line-height: 1.6 !important;
 }
-html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter { margin: 18px 0 0 !important; gap: 6px !important; }
+html[data-ui="next"][data-ink] #pageTasks #taskOutletTabs { margin: 18px 0 0 !important; gap: 6px !important; }
 html[data-ui="next"][data-ink] #pageTasks .next-intl-metrics > .card {
   background: var(--soft) !important; border: 0 !important; box-shadow: none !important;
 }
@@ -1332,7 +1331,7 @@ html[data-ui="next"][data-ink] #pageOverview #pulse .pulse-track i:nth-child(3) 
     gap: 16px !important;
   }
   html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection #modelPickActions,
-  html[data-ui="next"][data-ink] #pageTasks :is(#nextTaskRealmFilter, .task-action-group) {
+  html[data-ui="next"][data-ink] #pageTasks :is(#taskOutletTabs, .task-action-group) {
     max-width: 100%; flex-wrap: wrap !important; row-gap: 8px !important;
   }
   html[data-ui="next"][data-ink] #pageTasks #schedulerBar #schedTimes { min-width: 0; max-width: 100%; }
