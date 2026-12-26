@@ -1,3 +1,7 @@
+## v2.8.8.3
+- **小浣熊每日积分自动过阿里云滑块**：`wb_raccoon_claim_live.py` 的自动领取移植 Bring5/raccoon-checkin 路线：官方工作台 `daily-claim/prepare` 后加载官方阿里云验证码 SDK，在 `captchaVerifyCallback` 内直接提交 `{claim_token, captcha_param}`；用带弧度、变速、回抽的拟人轨迹把滑块拖到右端。默认画像 android-webview → iphone-safari → chrome-desktop，每档最多 2 轮、每轮最多拖 3 次；成功以 `setting_info` 回读 `claimed` 为准，`1000204` 记已领，`1000201` 有界重试，`1000205`/未知只读核验不重放，失败保留 `human_required` 与 `--wait-human`。`daily_claim_browser` 默认仍为 false；新增仅 CLI 的 `--force` 自检。
+- **测试**：新增 `tests/_test_raccoon_claim_slider.py`（9 项本地假页 + 假 SDK 真 Playwright 测试）、反向验证红→绿；旧 claim 测试 worker 15 / agent 9 / browser 2 通过；全量 415 passed / 1 failed（既有 `_test_quwork_credits.py` 时间边界）/ 0 skipped。真号 8365271 已领日 `--force` 自检 `claim.code=1000204`、`captchaVerified=true`、`dragAttempts=1`，前后 `credits=12021.0` 未变。
+
 ## v2.8.8.2
 - **CodeArts 账号保留积分改为可编辑单账号覆盖**：账号表「保留积分」列从只读展示改成数字输入框，留空继承设置值（placeholder 显示继承门槛），正整数覆盖，0 = 显式不保留；经 `/codearts/accounts/reserve-credits` 持久化到 `state.json` 并支持清空。Python CodeArts 池与 Go 原生网关都按「单账号覆盖 > 出口设置 > 全局设置」判定保留线；同时修 Go 侧 Raccoon / QuWork 账号级 `reserve_credits` 被忽略的问题（面板可编辑但 Go 此前只用出口门槛）。
 - **测试**：`_test_codearts_accounts.js`、`_test_outlet_limits.py`、`_test_codearts_admin.py` 与 Go `TestProviderReserveCreditsOverride` 补回归断言；全套 415 个套件通过。

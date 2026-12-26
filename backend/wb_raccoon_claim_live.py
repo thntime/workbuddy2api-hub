@@ -5,16 +5,19 @@ Compared with the mock-first browser adapter this launcher:
   * keeps a long-lived Chromium profile (device fingerprint persistence);
   * authenticates with the official xhx_token/raccoon_token cookies instead of
     intercepting fetch() — the page bootstraps its own IAM session;
+  * drives the official Aliyun slider with a human-like trajectory and submits
+    daily-claim from the captcha callback (port of Bring5/raccoon-checkin);
   * reuses the existing /raccoon/accounts/checkin probe for verification so the
     persisted account state stays the single source of truth.
 
 Usage (own account only):
     python wb_raccoon_claim_live.py UID [--wait-human] [--headed]
-        [--profile DIR] [--output FILE]
+        [--profile DIR] [--output FILE] [--force]
 """
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import sys
@@ -35,8 +38,12 @@ DEFAULT_PROFILE = os.path.expanduser("~/.local/share/wb-raccoon-claim")
 # browser cache, storage and fingerprint stay consistent within a profile.
 PROFILES = (
     {
-        "name": "chrome-desktop", "user_agent": "", "viewport": {"width": 1366, "height": 900},
-        "is_mobile": False, "has_touch": False, "device_scale_factor": 1,
+        "name": "android-webview",
+        "user_agent": ("Mozilla/5.0 (Linux; Android 14; Pixel 8) "
+                       "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                       "Chrome/131.0.0.0 Mobile Safari/537.36"),
+        "viewport": {"width": 412, "height": 915},
+        "is_mobile": True, "has_touch": True, "device_scale_factor": 2.75,
     },
     {
         "name": "iphone-safari",
@@ -47,12 +54,9 @@ PROFILES = (
         "is_mobile": True, "has_touch": True, "device_scale_factor": 3,
     },
     {
-        "name": "android-webview",
-        "user_agent": ("Mozilla/5.0 (Linux; Android 17; 23013RK75C Build/CP2A.260605.016; wv) "
-                       "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
-                       "Chrome/159.0.8154.58 Mobile Safari/537.36"),
-        "viewport": {"width": 412, "height": 915},
-        "is_mobile": True, "has_touch": True, "device_scale_factor": 2.75,
+        "name": "chrome-desktop", "user_agent": "",
+        "viewport": {"width": 1440, "height": 900},
+        "is_mobile": False, "has_touch": False, "device_scale_factor": 1,
     },
 )
 
@@ -118,7 +122,9 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
         kwargs = dict(
             locale="zh-CN", timezone_id="Asia/Shanghai",
             viewport=shape["viewport"], accept_downloads=False,
-            args=["--window-size=1400,960", "--window-position=60,40"],
+            args=["--window-size=1400,960", "--window-position=60,40",
+                  "--disable-blink-features=AutomationControlled",
+                  "--no-sandbox", "--disable-dev-shm-usage"],
         )
         if shape.get("user_agent"):
             kwargs.update(user_agent=shape["user_agent"],
@@ -141,6 +147,11 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
                 script.append("Object.defineProperty(navigator,'deviceMemory',{get:()=>%d});" % mem)
             if script:
                 context.add_init_script("".join(script))
+        except Exception:
+            pass
+        try:
+            context.add_init_script(
+                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
         except Exception:
             pass
         context.add_cookies([{
@@ -230,13 +241,15 @@ def click_account_card(session, name=""):
 
 
 def attempt(session, acct, nickname=""):
-    """一次官方页面领取尝试：prepare → 点击领取 → 读取响应。"""
+    """一轮自动领取：prepare → 阿里云滑块 → 回调内 daily-claim。"""
     page = session.page
-    page.wait_for_timeout(6000)
-    click_account_card(session, nickname)
-    button = page.get_by_role("button", name="领取积分", exact=True).first
-    button.wait_for(state="visible", timeout=15000)
-    prepared = prepare(session, account_token(acct))
+    try:
+        page.bring_to_front()
+    except Exception:
+        pass
+    page.wait_for_timeout(3500)
+    token = account_token(acct)
+    prepared = prepare(session, token)
     data = prepared.get("data") or {}
     result = {"prepare": {"code": prepared.get("code"),
                           "httpStatus": prepared.get("httpStatus"),
@@ -244,19 +257,15 @@ def attempt(session, acct, nickname=""):
                           "has_token": bool(data.get("claim_token"))}}
     if not data.get("claim_token"):
         result["claim"] = {"code": prepared.get("code"), "status": "not_attempted"}
+        result["captchaVerified"] = False
         return result
-    try:
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(300)
-    except Exception:
-        pass
-    result["claim"] = session.claim_on_official_page(data["claim_token"])
+    result.update(auto_claim(session, token, data["claim_token"]))
     return result
 
 
 def _run_profile(uid, acct, profile_dir, executable, headless, shape, home_path,
-):
-    """一个设备画像走一遍：登录态校验 → 读状态 → 点领取（验证转人工）→ 回读。"""
+                  force=False):
+    """一个设备画像一轮：登录态校验 → 读状态 → 自动滑块领取 → 回读。"""
     token = account_token(acct)
     out = {"profile": shape["name"], "stage": "start"}
     session = make_session(acct, profile_dir, headless, executable, shape, home_path,
@@ -269,10 +278,11 @@ def _run_profile(uid, acct, profile_dir, executable, headless, shape, home_path,
             return out, session
         before = claim_state(session, token)
         out["before"] = before
-        if before.get("status") == "claimed":
+        if before.get("status") == "claimed" and not force:
             out["stage"] = "already_claimed"
             return out, session
-        if before.get("status") != "claimable":
+        if (before.get("status") != "claimable"
+                and not (force and before.get("status") == "claimed")):
             out["stage"] = "not_claimable"
             return out, session
         try:
@@ -282,12 +292,18 @@ def _run_profile(uid, acct, profile_dir, executable, headless, shape, home_path,
         after = claim_state(session, token)
         out["after"] = after
         code = (out.get("claim") or {}).get("code")
-        if after.get("status") == "claimed":
+        if after.get("status") == "claimed" and code != 1000204:
             out["stage"] = "claimed"
+        elif code == 1000204:
+            out["stage"] = "already_claimed"
+        elif code == 1000205:
+            out["stage"] = "processing"
+        elif out.get("uncertain") or code == 0:
+            out["stage"] = "unknown"
         elif code == 1000201:
             out["stage"] = "human_required"
         else:
-            out["stage"] = "unconfirmed"
+            out["stage"] = "human_required"
         return out, session
     except Exception as exc:
         out.update(stage="error", error=str(exc)[:700])
@@ -303,7 +319,7 @@ def _close(session):
 
 
 def run(uid, accounts_dir, profile_dir, executable, headless, wait_human,
-        output, home_path="/work/home", profiles=None):
+        output, home_path="/work/home", profiles=None, force=False):
     cfg, acct = load_account(accounts_dir, uid)
     result = {"target": uid, "stage": "start", "profile_dir": profile_dir,
               "attempts": []}
@@ -312,14 +328,14 @@ def run(uid, accounts_dir, profile_dir, executable, headless, wait_human,
                       message="账号处于风控冷却期，未启动领取")
         _save(output, result)
         return result
-    if profiles:
-        shapes = list(profiles)
-    else:
-        # 自动运行只用该账号持久化的唯一画像，不再依次轮换三套全局画像。
-        shapes = [ensure_browser_profile(acct)]
-    for shape in shapes:
+    shapes = list(profiles) if profiles else list(PROFILES)
+    # 每档最多 2 轮，顺序沿用 Bring5 实测成功的 android → iphone → desktop。
+    plan = [shape for shape in shapes for _ in range(2)]
+    account_profile_dir = os.path.join(profile_dir, str(uid))
+    for shape in plan:
         attempt_out, session = _run_profile(
-            uid, acct, profile_dir, executable, headless, shape, home_path,
+            uid, acct, account_profile_dir, executable, headless, shape, home_path,
+            force=force,
             )
         result["attempts"].append(attempt_out)
         result["profile"] = shape["name"]
@@ -327,7 +343,17 @@ def run(uid, accounts_dir, profile_dir, executable, headless, wait_human,
         if stage in ("claimed", "already_claimed"):
             result.update(stage=stage, ok=True,
                           claim=attempt_out.get("claim"),
+                          captchaVerified=bool(attempt_out.get("captchaVerified")),
                           after=attempt_out.get("after") or attempt_out.get("before"))
+            _close(session)
+            _save(output, result)
+            return result
+        if stage in ("processing", "unknown"):
+            result.update(stage=stage, ok=False,
+                          claim=attempt_out.get("claim"),
+                          captchaVerified=bool(attempt_out.get("captchaVerified")),
+                          message=attempt_out.get("message") or "领取结果待核验，未重放",
+                          after=attempt_out.get("after"))
             _close(session)
             _save(output, result)
             return result
@@ -377,10 +403,12 @@ def main(argv=None):
     parser.add_argument("--executable", default=EXECUTABLE)
     parser.add_argument("--headed", action="store_true")
     parser.add_argument("--wait-human", action="store_true")
+    parser.add_argument("--force", action="store_true",
+                        help="已领取时仍走一轮自动滑块（只读自检，不重复加分）")
     parser.add_argument("--output", default="")
     parser.add_argument("--home-path", default="/work/home")
     parser.add_argument("--profiles", default="",
-                        help="逗号分隔的设备画像顺序，默认 chrome-desktop,iphone-safari,android-webview")
+                        help="逗号分隔的设备画像顺序，默认 android-webview,iphone-safari,chrome-desktop")
     args = parser.parse_args(argv)
     shapes = None
     if args.profiles:
@@ -388,9 +416,400 @@ def main(argv=None):
         shapes = [p for p in PROFILES if p["name"] in wanted] or None
     result = run(args.uid, args.accounts_dir, args.profile, args.executable,
                  headless=not args.headed, wait_human=args.wait_human,
-                 output=args.output, home_path=args.home_path, profiles=shapes)
+                 output=args.output, home_path=args.home_path, profiles=shapes,
+                 force=args.force)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("ok") else 1
+
+
+# ---- Aliyun slider auto-claim helpers (whitelisted live path) ----
+CAPTCHA_SCRIPT = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js"
+CAPTCHA_SCENE_ID = "1pkmy0x3"
+CAPTCHA_PREFIX = "hk1r5l"
+SUCCESS_CODES = (0, 1000204)
+
+
+def _claim_code(state):
+    value = state.get("claimCode") if isinstance(state, dict) else None
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _jitter(rng, low, high):
+    return low + (high - low) * rng.random()
+
+
+def human_trajectory(start_x, start_y, end_x, rng=None):
+    """Return Bring5's curved, variable-speed slider drag points (x, y, delay_ms)."""
+    rng = rng or random
+    distance = end_x - start_x
+    controls = []
+
+    def add_point(ratio, x, y, delay_ms):
+        controls.append({
+            "x": start_x + distance * ratio + x,
+            "y": start_y + y,
+            "delayMs": max(4.0, delay_ms),
+        })
+
+    def arc_phase(count, from_ratio, to_ratio, y_amplitude, flip,
+                  pace_min, pace_max, drift=False):
+        for index in range(1, count + 1):
+            progress = index / count
+            eased = (2 * progress * progress if progress < 0.5
+                     else 1 - 2 * (1 - progress) ** 2)
+            ratio = from_ratio + (to_ratio - from_ratio) * eased
+            variance = _jitter(rng, 0.85, 1.35)
+            arc = flip * y_amplitude * variance * math.sin(progress * math.pi)
+            sway = (flip * y_amplitude * 0.4 * variance
+                    * math.sin(progress * math.pi * 2.0))
+            drift_y = ((0.85 if index % 2 else -0.55) * _jitter(rng, 0.5, 1.2)
+                       if drift else 0.0)
+            add_point(ratio, _jitter(rng, -0.6, 0.6),
+                      arc + sway + drift_y + _jitter(rng, -0.3, 0.3),
+                      _jitter(rng, pace_min, pace_max))
+
+    for index in range(8):
+        progress = (index + 1) / 8
+        add_point(progress * 0.035, _jitter(rng, -0.8, 0.8),
+                  math.sin(progress * math.pi) * 0.9 + _jitter(rng, -0.3, 0.3),
+                  _jitter(rng, 14, 30))
+    arc_phase(10, 0.035, 0.165, 2.4, -1, 10, 24, True)
+    controls.append({
+        "x": start_x + distance * 0.165 + _jitter(rng, -0.8, 0.8),
+        "y": start_y + _jitter(rng, -0.9, 0.9),
+        "delayMs": _jitter(rng, 85, 165),
+    })
+    arc_phase(16, 0.165, 0.545, 2.8, 1, 6, 18, True)
+    arc_phase(16, 0.545, 0.9, 2.2, -1, 8, 22, True)
+    arc_phase(12, 0.9, 0.982, 1.4, 1, 13, 30, False)
+    add_point(0.992 + rng.random() * 0.012, _jitter(rng, -0.5, 0.5),
+              _jitter(rng, -1.2, 1.2), _jitter(rng, 12, 22))
+    add_point(1.028 + rng.random() * 0.012, _jitter(rng, -0.4, 0.4),
+              _jitter(rng, -1.5, 1.5), _jitter(rng, 16, 30))
+    controls.append({
+        "x": end_x + distance * 0.007,
+        "y": start_y + _jitter(rng, -0.9, 0.9),
+        "delayMs": _jitter(rng, 24, 46),
+    })
+    arc_phase(8, 1.04, 1.0, 0.7, 1, 14, 28, False)
+    add_point(1.0, _jitter(rng, -0.35, 0.35), _jitter(rng, -0.6, 0.6),
+              _jitter(rng, 18, 36))
+    return controls
+
+
+def warm_up_mouse(page, count=6, rng=None):
+    """Move the pointer around before touching the slider, like a real hand."""
+    rng = rng or random
+    viewport = page.viewport_size or {"width": 1280, "height": 720}
+    for _ in range(count):
+        page.mouse.move(
+            _jitter(rng, 240, viewport["width"] - 120),
+            _jitter(rng, 100, viewport["height"] - 100),
+            steps=max(1, round(_jitter(rng, 8, 18))),
+        )
+        time.sleep(_jitter(rng, 0.04, 0.11))
+
+
+def drag_slider(page, rng=None):
+    """Drag the official Aliyun slider handle to the right end of its track."""
+    rng = rng or random
+    slider = page.locator("#aliyunCaptcha-sliding-slider")
+    track = page.locator("#aliyunCaptcha-sliding-text-box")
+    slider.wait_for(state="visible", timeout=10_000)
+    slider_box = slider.bounding_box()
+    track_box = track.bounding_box()
+    if not slider_box or not track_box:
+        raise RuntimeError("无法读取滑块几何信息")
+
+    viewport = page.viewport_size or {"width": 1280, "height": 720}
+    start_x = slider_box["x"] + slider_box["width"] / 2
+    start_y = slider_box["y"] + slider_box["height"] / 2
+    end_x = min(track_box["x"] + track_box["width"] + 8,
+                viewport["width"] - 3)
+
+    page.mouse.move(start_x - _jitter(rng, 34, 68),
+                    start_y + _jitter(rng, 16, 34), steps=6)
+    time.sleep(_jitter(rng, 0.05, 0.11))
+    page.mouse.move(start_x - _jitter(rng, 14, 30),
+                    start_y + _jitter(rng, 8, 20), steps=5)
+    time.sleep(_jitter(rng, 0.045, 0.10))
+    page.mouse.move(start_x, start_y, steps=4)
+    time.sleep(_jitter(rng, 0.09, 0.19))
+    page.mouse.down()
+    try:
+        time.sleep(_jitter(rng, 0.06, 0.13))
+        for point in human_trajectory(start_x, start_y, end_x, rng):
+            page.mouse.move(point["x"], point["y"])
+            time.sleep(point["delayMs"] / 1000.0)
+        time.sleep(_jitter(rng, 0.18, 0.32))
+    finally:
+        page.mouse.up()
+
+
+_READ_STATE_JS = """() => {
+  const state = window.__rc || {};
+  const visible = (element) => Boolean(
+    element && element.offsetWidth > 0 &&
+    getComputedStyle(element).display !== "none" &&
+    getComputedStyle(element).visibility !== "hidden"
+  );
+  const claim = state.claim || null;
+  return {
+    ready: state.ready === true,
+    error: state.error || "",
+    close: state.close || "",
+    events: (state.events || []).slice(-40),
+    claim,
+    claimCode: claim ? Number((claim.payload || {}).code) : null,
+    sliderVisible: visible(document.getElementById("aliyunCaptcha-sliding-slider")),
+    refreshVisible: visible(document.getElementById("aliyunCaptcha-sliding-refresh")),
+  };
+}"""
+
+
+def read_state(page):
+    try:
+        return page.evaluate(_READ_STATE_JS) or {}
+    except Exception:
+        return {}
+
+
+def wait_for_state(page, timeout_ms=20_000, need_slider=False):
+    """Wait for the SDK state; with need_slider keep waiting past traceless 1000201."""
+    deadline = time.time() + timeout_ms / 1000.0
+    last = {}
+    while time.time() < deadline:
+        last = read_state(page)
+        code = _claim_code(last)
+        if need_slider and last.get("sliderVisible"):
+            return last
+        if last.get("error") or last.get("close"):
+            return last
+        if last.get("claim"):
+            if not need_slider or code in SUCCESS_CODES:
+                return last
+        time.sleep(0.12)
+    return last
+
+
+_INSTALL_BEFORE_JS = """() => {
+  window.initAliyunCaptcha = undefined;
+  window.AliyunCaptcha = undefined;
+  window.AliyunCaptchaConfig = {region: "cn", prefix: CAPTCHA_PREFIX_VALUE};
+  try { window.__rcCaptcha && window.__rcCaptcha.destroyCaptcha && window.__rcCaptcha.destroyCaptcha(); } catch (e) {}
+  document.querySelectorAll("#aliyunCaptcha-window-popup, #aliyunCaptcha-mask").forEach((e) => e.remove());
+  const oldHost = document.getElementById("rc-captcha-host");
+  if (oldHost) oldHost.remove();
+  window.__rc = {ready: false, error: "", close: "", claim: null, events: []};
+}"""
+
+
+_INSTALL_CAPTCHA_JS = """async ({accessToken, preparedToken, sceneId}) => {
+  const state = window.__rc;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const push = (text) => {
+    if (state.events.length < 80) state.events.push(String(text).slice(0, 240));
+  };
+  window.addEventListener("error", (event) => push("window.error " + (event.message || "")));
+  window.addEventListener("unhandledrejection", (event) => push("unhandledrejection " + (event.reason || "")));
+  try {
+    const host = document.createElement("div");
+    host.id = "rc-captcha-host";
+    const button = document.createElement("button");
+    button.id = "rc-captcha-button";
+    button.type = "button";
+    button.textContent = "安全验证";
+    button.style.cssText = "position:fixed;left:12px;top:12px;z-index:2147483647;padding:8px 12px";
+    host.append(button);
+    document.body.append(host);
+
+    const config = {
+      SceneId: sceneId,
+      mode: "popup",
+      element: "#rc-captcha-host",
+      button: "#rc-captcha-button",
+      language: "cn",
+      slideStyle: {width: 320, height: 40},
+      rem: Math.min(1, (window.innerWidth - 32) / 320),
+      getInstance(instance) {
+        window.__rcCaptcha = instance;
+        state.ready = Boolean(instance);
+        push("getInstance");
+      },
+      async captchaVerifyCallback(param) {
+        push("captchaVerifyCallback");
+        try {
+          const response = await fetch("/api/web/points/v2/daily-claim", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              Accept: "application/json",
+              Authorization: "Bearer " + accessToken,
+              "Content-Type": "application/json",
+              "X-Raccoon-Language": "zh"
+            },
+            body: JSON.stringify({claim_token: preparedToken, captcha_param: param})
+          });
+          const payload = await response.json().catch(() => ({}));
+          state.claim = {status: response.status, payload};
+          const code = Number(payload && payload.code);
+          return {
+            captchaResult: code === 0 || code === 1000204 || code === 1000206,
+            bizResult: code === 0
+          };
+        } catch (error) {
+          state.error = String((error && error.message) || error).slice(0, 200);
+          return {captchaResult: false, bizResult: false};
+        }
+      },
+      onBizResultCallback(value) {
+        state.business = value === true;
+      },
+      onError(value) {
+        state.error = String((value && (value.message || value.msg)) || value || "验证码 SDK 错误").slice(0, 300);
+        push("onError " + JSON.stringify(value || null).slice(0, 200));
+      },
+      onClose(value) {
+        state.close = String(value || "closed").slice(0, 100);
+      }
+    };
+    let ret;
+    try {
+      ret = window.initAliyunCaptcha(config);
+    } catch (error) {
+      state.error = "initAliyunCaptcha 抛出异常：" + String((error && error.message) || error).slice(0, 240);
+      return {ready: false, error: state.error, events: state.events};
+    }
+    if (ret && typeof ret.then === "function") {
+      try {
+        await Promise.race([
+          ret,
+          sleep(12000).then(() => { throw new Error("init timeout"); })
+        ]);
+      } catch (error) {
+        if (!state.error) state.error = String((error && error.message) || error).slice(0, 200);
+      }
+    }
+    for (let i = 0; i < 24 && !state.ready && !state.error; i += 1) {
+      await sleep(250);
+    }
+    return {ready: state.ready, error: state.error, events: state.events.slice(-20)};
+  } catch (error) {
+    state.error = String((error && error.message) || error).slice(0, 240);
+    return {ready: false, error: state.error, events: state.events};
+  }
+}"""
+
+
+def install_captcha(page, token, claim_token):
+    """Load the official Aliyun SDK and register our claim callback."""
+    before = _INSTALL_BEFORE_JS.replace("CAPTCHA_PREFIX_VALUE",
+                                        '"%s"' % CAPTCHA_PREFIX)
+    page.evaluate(before)
+    try:
+        page.add_script_tag(url=CAPTCHA_SCRIPT)
+        page.wait_for_function("() => typeof window.initAliyunCaptcha === 'function'",
+                               timeout=15_000)
+    except Exception as exc:
+        raise RuntimeError("验证码初始化失败：脚本未就绪 (%s)" % str(exc)[:200])
+    return page.evaluate(_INSTALL_CAPTCHA_JS,
+                         {"accessToken": token, "preparedToken": claim_token,
+                          "sceneId": CAPTCHA_SCENE_ID})
+
+
+def claim_summary(state):
+    """Normalize the page-side claim response into the worker's summary shape."""
+    claim = (state or {}).get("claim") or {}
+    payload = claim.get("payload") or {}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    try:
+        code = int(payload.get("code"))
+    except (TypeError, ValueError):
+        code = None
+    return {
+        "httpStatus": claim.get("status") or 0,
+        "code": code,
+        "bizCode": payload.get("biz_code") or payload.get("bizCode"),
+        "message": payload.get("message") or payload.get("msg") or "",
+        "granted_points": data.get("granted_points"),
+        "available_points": data.get("available_points"),
+        "status": data.get("status"),
+    }
+
+
+def auto_claim(session, token, claim_token, timeout_ms=20_000):
+    """One slider round: install captcha, drag, submit inside the SDK callback.
+
+    Returns a dict with ``claim`` (summary or None), ``captchaVerified``,
+    ``dragAttempts``, ``message`` and ``uncertain``. ``uncertain`` is true when
+    a drag may have submitted a claim but no definite response was observed;
+    callers must only re-read state and must not replay daily-claim.
+    """
+    page = session.page
+    result = {"claim": None, "captchaVerified": False, "dragAttempts": 0,
+              "message": "", "uncertain": False}
+    try:
+        init = install_captcha(page, token, claim_token)
+        if not init.get("ready"):
+            result["message"] = "验证码初始化失败：%s" % (
+                init.get("error") or "未收到 getInstance")
+            return result
+        warm_up_mouse(page, 6)
+        page.locator("#rc-captcha-button").click()
+        state = wait_for_state(page, timeout_ms, need_slider=True)
+        code = _claim_code(state)
+        if state.get("claim") and code in SUCCESS_CODES:
+            result["claim"] = claim_summary(state)
+            result["captchaVerified"] = True
+            return result
+        if not state.get("sliderVisible"):
+            result["message"] = ("未出现滑块：%s" %
+                                 (state.get("error") or state.get("close") or "验证码窗口未加载"))
+            return result
+        time.sleep(_jitter(random, 0.9, 1.4))
+        page.evaluate("() => { if (window.__rc) window.__rc.claim = null; }")
+
+        for drag_attempt in range(1, 4):
+            if drag_attempt > 1:
+                refresh = page.locator("#aliyunCaptcha-sliding-refresh")
+                try:
+                    if not refresh.is_visible():
+                        break
+                    refresh.click()
+                except Exception:
+                    break
+                time.sleep(_jitter(random, 0.5, 0.9))
+            warm_up_mouse(page, 2)
+            drag_slider(page)
+            result["dragAttempts"] = drag_attempt
+            state = wait_for_state(page, timeout_ms)
+            if state.get("claim"):
+                break
+            if state.get("error"):
+                break
+
+        if state.get("claim"):
+            summary = claim_summary(state)
+            result["claim"] = summary
+            code = summary.get("code")
+            if code in SUCCESS_CODES:
+                result["captchaVerified"] = True
+                return result
+            result["message"] = "领取失败：code=%s %s" % (code, summary.get("message") or "")
+            if code not in (1000201, 1000202, 1000206):
+                result["uncertain"] = True
+            return result
+
+        result["message"] = "滑块验证未通过：%s" % (state.get("error") or "未收到领取响应")
+        result["uncertain"] = result["dragAttempts"] > 0
+        return result
+    except Exception as exc:
+        result["message"] = "浏览器领取异常：%s" % str(exc)[:600]
+        result["uncertain"] = result["dragAttempts"] > 0
+        return result
 
 
 if __name__ == "__main__":

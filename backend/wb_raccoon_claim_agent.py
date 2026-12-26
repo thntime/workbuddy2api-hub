@@ -224,7 +224,8 @@ def main(argv=None):
     parser.add_argument("--profile", default=DEFAULT_PROFILE_ROOT)
     parser.add_argument("--executable", default=DEFAULT_EXECUTABLE)
     parser.add_argument("--uids", default="")
-    parser.add_argument("--profiles", default="chrome-desktop,iphone-safari")
+    parser.add_argument("--profiles",
+                        default="android-webview,iphone-safari,chrome-desktop")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--output", default="")

@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8.2-2496ED?style=flat-square" alt="Version 2.8.8.2"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8.3-2496ED?style=flat-square" alt="Version 2.8.8.3"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -205,13 +205,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 415 个套件：315 个 Python + 100 个 JS（`node` 须在 `PATH` 上）。
+- 416 个套件：316 个 Python + 100 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
 ### Unreleased
 
+- **小浣熊每日积分自动过阿里云滑块（v2.8.8.3）**：`wb_raccoon_claim_live.py` 的自动领取改为 Bring5/raccoon-checkin 实测成功路线：官方工作台 `prepare` 后走官方阿里云验证码，`captchaVerifyCallback` 内直接提交 `daily-claim`，按 android-webview → iphone-safari → chrome-desktop 三档（每档最多 2 轮、每轮最多 3 次拖动）用拟人轨迹拖滑块；成功以 `setting_info` 回读 `claimed` 为准，`1000205` / 未知只读核验不重放，失败仍保留 `human_required` 与 `--wait-human`。`daily_claim_browser` 默认仍关闭，新增仅 CLI 的 `--force` 自检；新增 `tests/_test_raccoon_claim_slider.py`（9 项本地假页/假 SDK 测试）。全套 416 个套件：415 passed / 1 failed（既有 `_test_quwork_credits.py` 时间边界）/ 0 skipped。
+- **v2.8.8.3 (English)**: `wb_raccoon_claim_live.py` now follows the Bring5/raccoon-checkin path: after the official workbench `prepare`, call the official Aliyun captcha and submit `daily-claim` directly from `captchaVerifyCallback`; try android-webview → iphone-safari → chrome-desktop, at most two rounds per profile and three drags per round, with a human-like trajectory. Success is only reported after `setting_info` reads back `claimed`; `1000205` or an unknown result is read back without replaying, and a real failure still falls back to `human_required` / `--wait-human`. `daily_claim_browser` stays off by default; a CLI-only `--force` self-check is added, plus `tests/_test_raccoon_claim_slider.py` (9 local fake-page/fake-SDK tests). 416 test suites: 415 passed / 1 failed (pre-existing `_test_quwork_credits.py` time-boundary failure) / 0 skipped.
 - **账号列表显示并编辑保留积分 + 轮播下拉按出口过滤（v2.8.8.2）**：CodeArts 账号表新增可编辑「保留积分」列：单账号覆盖优先，留空时 placeholder 显示设置 → 账号限额解析出的继承门槛，0 = 不保留；小浣熊 / QuWork 同口径。保存账号限额后自动重取各出口账号列表，不刷新整页也生效。API Key 编辑里绑定固定出口并选轮播模式时，「选择要加入的账号」下拉只列该出口且不在轮播名单里的账号，切换出口即时刷新。Python 与 Go 两个内核都按单账号覆盖优先判定保留线。全套 415 个套件通过。
 - **v2.8.8.2 (English)**: The CodeArts account table now has an editable "Reserved credits" column: per-account overrides win, a blank value shows the inherited threshold from account limits as placeholder, and 0 means no reserve; Raccoon / QuWork follow the same rules. Saving account limits refreshes all account lists without a full page reload. When editing an API key bound to a fixed exit in rotation mode, the add-account dropdown lists only unselected accounts from that exit and refreshes when the exit changes. Both the Python pools and the Go gateway honor per-account overrides. Full suite: 415 test suites.
 - **账号限额扩到五出口（v2.8.7.6）**：设置 → 账号限额新增 CodeArts / 小浣熊 / QuWork 三列，四条账号护栏（保留积分、每日 Token、每日积分、按模型每日 Token）都支持五出口作用域，留空继承 global、0 = 关闭；临期两条不适用显示「—」且后端拒绝三出口作用域。Python 三池与 Go 原生网关都按 (realm, uid) 每日统计生效：保存立即重算、每请求前带 TTL 刷新，达线自动换号，全池被限额回含「限额」的 429，未知不拦，0 点恢复；账号行 / 总览健康数同步。小浣熊 / QuWork 的今日已耗积分按余额快照下降额记账（口径与误差见 PROGRESS.md）。全套 413 个套件通过。
