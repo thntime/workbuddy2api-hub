@@ -501,18 +501,259 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("quwork: 0, models: 0 };", out6)
         self.assertEqual(out6.count("var lastResizedAt"), 1)
 
+    def test_accounts_conflict_v288_keeps_rotation_sync_with_new_path_lock(self):
+        ours1 = (
+            "        created = False\n"
+            "        with self._lock:\n"
+            "            existing = self.get(account.uid)\n"
+        )
+        theirs1 = (
+            "        # Outermost per-uid _account_path_lock (RLock) serializes file write + pool list\n"
+            "        # swap against concurrent add/remove of the SAME uid. pool._lock is only held\n"
+            "        # briefly inside for list reads/writes, NEVER across flock/save IO waits.\n"
+            "        with _account_path_lock(self.dir, account.uid):\n"
+            "            with self._lock:\n"
+            "                existing = self.get(account.uid)\n"
+        )
+        out1 = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours1, theirs1), "2.8.8"
+        )
+        self.assertIn("with _account_path_lock(self.dir, account.uid):", out1)
+        self.assertNotIn("created = False", out1)
+
+        ours2 = (
+            "                    created = True\n"
+            "                try:\n"
+            "                    account.save(self.dir)\n"
+            "        if created:\n"
+            "            try:\n"
+            "                wb_settings.add_account_to_rotation_keys(\n"
+            '                    self.dir, account.uid, getattr(account, "realm", ""))\n'
+            "            except Exception as exc:\n"
+            '                self.log("rotation list sync on add failed for %s: %s"\n'
+            '                         % (str(getattr(account, "uid", ""))[:8], exc))\n'
+            "        return account\n"
+            "    def remove(self, uid):\n"
+            "        removed = False\n"
+            "        if removed:\n"
+            "            try:\n"
+            "                wb_settings.remove_account_from_rotation_keys(self.dir, uid)\n"
+            "        return removed\n"
+        )
+        theirs2 = (
+            "                if prev is not None and prev is not account:\n"
+            "                    prev._retired = True\n"
+            "        self.apply_proxy_slots()\n"
+            "        self.apply_reserve_credits()\n"
+            "        self.apply_expiring_window()\n"
+            "        return account\n"
+            "\n"
+            "    def remove(self, uid):\n"
+            "        with _account_path_lock(self.dir, uid):\n"
+            "            with self._lock:\n"
+            "                account = self.get(uid)\n"
+            "            if account is None:\n"
+            "                return False\n"
+            "            account._retired = True\n"
+            "            with self._lock:\n"
+            "                self.accounts[:] = [a for a in self.accounts if a.uid != uid]\n"
+            "            return True\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours2, theirs2), "2.8.8"
+        )
+        self.assertIn("if existing is None:", out2)
+        self.assertIn("wb_settings.add_account_to_rotation_keys(", out2)
+        self.assertIn("wb_settings.remove_account_from_rotation_keys(self.dir, uid)", out2)
+        self.assertNotIn("created = True", out2)
+        self.assertNotIn("<<<<<<<", out2)
+        self.assertLess(out2.index("self.apply_expiring_window()"),
+                        out2.index("wb_settings.add_account_to_rotation_keys("))
+        self.assertIn("        return True\n", out2)
+
+    def test_codearts_conflict_v288_keeps_state_fields_and_file_lock(self):
+        ours1 = (
+            '                "checkin": acct.checkin,\n'
+            '                "credits_remain": acct._credit_remain,\n'
+            '                "credits_at": acct._credit_at,\n'
+            "            })\n"
+        )
+        theirs1 = (
+            "        with self._state_io_lock:\n"
+            "            for acct in accounts:\n"
+            "                items.append({\n"
+            '                    "checkin": acct.checkin,\n'
+            '                    "note": acct.note,\n'
+            '                    "model_unusable": {mid: [reason, at]\n'
+            "                                       for mid, (reason, at) in acct.model_unusable.items()},\n"
+            "                })\n"
+        )
+        out1 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours1, theirs1), "2.8.8"
+        )
+        self.assertIn("with self._state_io_lock:", out1)
+        self.assertIn('"next_checkin_at": acct.next_checkin_at,', out1)
+        self.assertIn('"credits_remain": acct._credit_remain,', out1)
+        self.assertIn('"credits_at": acct._credit_at,', out1)
+
+        ours2 = (
+            "        self.save_state()\n"
+            "        try:\n"
+            "            wb_settings.add_account_to_rotation_keys(\n"
+            "                self.accounts_dir, acct.uid, \"codearts\")\n"
+            "        except Exception:\n"
+            "            pass\n"
+        )
+        theirs2 = (
+            "        with self._lifecycle_lock:\n"
+            "            acct = CodeArtsAccount(auth, self)\n"
+            "            if existing is None:\n"
+            "                self.save_state()\n"
+            "                self.apply_proxy_slots()\n"
+            "                return acct\n"
+            "    def remove(self, uid):\n"
+            "        with self._lifecycle_lock:\n"
+            "            delete_auth(self.accounts_dir, uid)\n"
+            "            self.save_state()\n"
+            "            return True\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours2, theirs2), "2.8.8"
+        )
+        self.assertIn("with self._lifecycle_lock:", out2)
+        self.assertIn("wb_settings.add_account_to_rotation_keys(", out2)
+        self.assertIn("wb_settings.remove_account_from_rotation_keys(self.accounts_dir, uid)", out2)
+        self.assertNotIn("<<<<<<<", out2)
+
+        ours3 = (
+            "@contextlib.contextmanager\n"
+            "def _refresh_file_lock(acct):\n"
+            "    yield\n"
+            "\n"
+            "\n"
+            "def _read_auth_file(acct):\n"
+            "    return None\n"
+        )
+        theirs3 = (
+            'def _adopt_newer_disk_auth(acct, failed_token=""):\n'
+            "    return True\n"
+        )
+        out3 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours3, theirs3), "2.8.8"
+        )
+        self.assertIn("def _refresh_file_lock(acct):", out3)
+        self.assertIn("def _read_auth_file(acct):", out3)
+        self.assertIn("def _adopt_newer_disk_auth(acct, failed_token=\"\"):", out3)
+        self.assertIn("return None\n\n\ndef _adopt_newer_disk_auth", out3)
+
+        ours4 = (
+            "        with _refresh_file_lock(acct):\n"
+            "            disk = _read_auth_file(acct)\n"
+            "            return True\n"
+        )
+        theirs4 = (
+            '        current_rt = str(acct.auth.get("refresh_token") or "")\n'
+            '        uncertain_rt = getattr(acct, "_refresh_uncertain_rt", "")\n'
+            "        if auth_error is None:\n"
+            "            acct.update_auth(token)\n"
+            "            return True\n"
+            "    # 走出 _refresh_lock 后才调用 note_auth_failure（锁序无 _refresh_lock -> pool._lock）。\n"
+            "    acct.pool.note_auth_failure(acct, str(auth_error))\n"
+            "    raise auth_error\n"
+        )
+        out4 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours4, theirs4), "2.8.8"
+        )
+        self.assertIn("        with _refresh_file_lock(acct):\n", out4)
+        self.assertIn("            disk = _read_auth_file(acct)\n", out4)
+        self.assertIn('            current_rt = str(acct.auth.get("refresh_token") or "")\n', out4)
+        self.assertIn('            uncertain_rt = getattr(acct, "_refresh_uncertain_rt", "")\n', out4)
+        self.assertIn("            if auth_error is None:\n", out4)
+        self.assertIn("    acct.pool.note_auth_failure(acct, str(auth_error))\n", out4)
+        self.assertIn("    raise auth_error\n", out4)
+
+    def test_dispatch_conflict_keeps_rotation_accounts_clone(self):
+        ours = (
+            "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n"
+            "\t// Keep only the release identity alive, not the config or client input.\n"
+        )
+        theirs = (
+            "\t// Keep only the release identity and session key alive, not the client input.\n"
+            "\t// Bind only on confirmed upstream 2xx and demote only on account-fault statuses.\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/internal/dispatch/dispatch.go", conflict(ours, theirs), "2.8.8"
+        )
+        self.assertTrue(out.startswith("\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n"))
+        self.assertIn("session key", out)
+        self.assertNotIn("release identity alive", out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_dashboard_conflict_v288_keeps_early_margin_and_settings_refresh(self):
+        ours1 = (
+            "    await postJSON('/settings/save', {\n"
+            "      model_fallback: {enabled, auto_chain, chains},\n"
+            "      free_cap_early_margin_m: earlyMargin,\n"
+            "    });\n"
+            "    toast(enabled ? '已保存并启用模型 6004 降级链' : '已保存模型降级链配置（当前未启用）', 'ok');\n"
+        )
+        theirs1 = (
+            "    const r = await postJSON('/settings/save', {model_fallback: {enabled, auto_chain, chains}});\n"
+            "    if(r && r.policy_pending === true) toast('已保存，等待 Go 同步', 'warn');\n"
+            "    else toast(enabled ? '已保存并启用模型 6004 降级链' : '已保存模型降级链配置（当前未启用）', 'ok');\n"
+        )
+        out1 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours1, theirs1), "2.8.8"
+        )
+        self.assertIn("    const r = await postJSON('/settings/save', {\n", out1)
+        self.assertIn("      free_cap_early_margin_m: earlyMargin,\n", out1)
+        self.assertIn("policy_pending", out1)
+        self.assertEqual(out1.count("const r = await postJSON"), 1)
+        self.assertNotIn("<<<<<<<", out1)
+
+        ours2 = (
+            "  // 账号新增/导入/删除会自动维护轮播列表；切回 Key 管理页时重拉一次\n"
+            "  if(tab === 'api' && prevTab !== 'api' && PANEL_READY\n"
+            "      && typeof loadSettings === 'function'){\n"
+            "    try { loadSettings(false, {deferSecondary: true}); } catch(e){}\n"
+            "  }\n"
+            "  if(tab === 'gateway' && typeof initAcctColResize === 'function'){\n"
+            "    var runModelResize = function(){ initAcctColResize('models'); };\n"
+        )
+        theirs2 = (
+            "  if(tab === 'gateway'){\n"
+            "    if(PANEL_READY && _modelsLoadedRealm !== window.VIEW_REALM && typeof loadModels === 'function'){\n"
+            "      loadModels();\n"
+            "    }\n"
+            "    if(typeof initAcctColResize === 'function'){\n"
+            "      var runModelResize = function(){ initAcctColResize('models'); };\n"
+            "    }\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours2, theirs2), "2.8.8"
+        )
+        self.assertIn("loadSettings(false, {deferSecondary: true})", out2)
+        self.assertIn("_modelsLoadedRealm", out2)
+        self.assertIn("if(tab === 'api'", out2)
+        self.assertLess(out2.index("if(tab === 'api'"),
+                        out2.index("if(tab === 'gateway'){"))
+        self.assertNotIn("tab === 'gateway' && typeof initAcctColResize", out2)
+        self.assertNotIn("<<<<<<<", out2)
+
     def test_new_conflict_rules_are_registered(self):
         for path in (
             "backend/wb_accounts.py",
             "backend/wb_codearts.py",
             "frontend/dashboard.html",
             "gateway/cmd/wb-gateway/catalog_metadata.go",
+            "gateway/internal/dispatch/dispatch.go",
         ):
             self.assertIn(path, S.CONFLICT_RULES)
             self.assertIn(path, S.CONFLICT_MERGERS)
         S.check_conflict_paths(["backend/wb_accounts.py", "backend/wb_codearts.py",
                                 "frontend/dashboard.html",
-                                "gateway/cmd/wb-gateway/catalog_metadata.go"])
+                                "gateway/cmd/wb-gateway/catalog_metadata.go",
+                                "gateway/internal/dispatch/dispatch.go"])
 
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")

@@ -79,6 +79,8 @@ CONFLICT_RULES = {
     "backend/wb_codearts.py": [],
     "frontend/dashboard.html": [],
     "gateway/cmd/wb-gateway/catalog_metadata.go": [],
+    # v2.8.8 起：上游重写会话亲和注释，本地保留轮播账号名单的拷贝。
+    "gateway/internal/dispatch/dispatch.go": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -195,6 +197,50 @@ def _merge_expiring_priority_conflict(ours, theirs):
 
 def _merge_wb_accounts_conflict(ours, theirs):
     """wb_accounts.py：上游按账号文件锁/回滚 + 本地轮播名单同步。"""
+    if "created = False" in ours and "Outermost per-uid _account_path_lock" in theirs:
+        # v2.8.8 把 add() 的最外层锁提前到 per-uid 文件锁，列表更新改为保存成功后
+        # 重新按 uid 查找。本地不再需要 created 变量：轮播名单同步改用
+        # existing is None 判断（见下一分支），这里直接采用上游的锁结构。
+        return theirs
+    if ("wb_settings.add_account_to_rotation_keys" in ours
+            and "if prev is not None and prev is not account:" in theirs):
+        # v2.8.8：add() 改为先落盘、成功后才在 _lock 内替换/追加池列表（失败不污染
+        # 内存）。以上游新结构为骨架，在新增账号的成功路径补回本地轮播名单同步；
+        # remove() 同样在成功后同步轮播名单。
+        marker = "        self.apply_expiring_window()\n        return account\n"
+        if marker not in theirs:
+            raise SystemExit("wb_accounts.py 新增账号冲突形状已变化，需人工处理")
+        out = theirs.replace(
+            marker,
+            "        self.apply_expiring_window()\n"
+            "        if existing is None:\n"
+            "            try:\n"
+            "                wb_settings.add_account_to_rotation_keys(\n"
+            '                    self.dir, account.uid, getattr(account, "realm", ""))\n'
+            "            except Exception as exc:\n"
+            '                self.log("rotation list sync on add failed for %s: %s"\n'
+            '                         % (str(getattr(account, "uid", ""))[:8], exc))\n'
+            "        return account\n",
+            1,
+        )
+        old_remove = (
+            "            with self._lock:\n"
+            "                self.accounts[:] = [a for a in self.accounts if a.uid != uid]\n"
+            "            return True\n"
+        )
+        new_remove = (
+            "            with self._lock:\n"
+            "                self.accounts[:] = [a for a in self.accounts if a.uid != uid]\n"
+            "        try:\n"
+            "            wb_settings.remove_account_from_rotation_keys(self.dir, uid)\n"
+            "        except Exception as exc:\n"
+            '            self.log("rotation list sync on remove failed for %s: %s"\n'
+            '                     % (str(uid or "")[:8], exc))\n'
+            "        return True\n"
+        )
+        if old_remove not in out:
+            raise SystemExit("wb_accounts.py 删除账号冲突形状已变化，需人工处理")
+        return out.replace(old_remove, new_remove, 1)
     if "created = True" in ours and "_account_path_lock" in theirs:
         # 上游把 add() 改成持锁写入并在失败时回滚；本地在成功添加后同步
         # 「轮播列表」。把 created 标记放回 append 分支，后面的本地同步代码
@@ -229,6 +275,96 @@ def _merge_wb_accounts_conflict(ours, theirs):
 
 def _merge_wb_codearts_conflict(ours, theirs):
     """wb_codearts.py：本地跨进程刷新锁 + 上游 strict_refresh 返回值约定。"""
+    # v2.8.8：上游新增 _state_io_lock（快照与写盘同锁）与 _lifecycle_lock /
+    # 分段加锁的 add()/remove()，同时新增 _adopt_newer_disk_auth 与不确定退避。
+    # 本地仍保留 next_checkin_at/credits 快照、轮播名单同步、跨进程刷新锁。
+    if "_state_io_lock" in theirs and "credits_remain" in ours:
+        out = theirs.replace(
+            '                    "checkin": acct.checkin,\n',
+            '                    "checkin": acct.checkin,\n'
+            '                    "next_checkin_at": acct.next_checkin_at,\n',
+            1,
+        )
+        out = out.replace(
+            "                })\n",
+            '                    "credits_remain": acct._credit_remain,\n'
+            '                    "credits_at": acct._credit_at,\n'
+            "                })\n",
+            1,
+        )
+        if '"next_checkin_at"' not in out or '"credits_remain"' not in out:
+            raise SystemExit("wb_codearts.py 状态快照冲突形状已变化，需人工处理")
+        return out
+    if "_lifecycle_lock" in theirs and "add_account_to_rotation_keys" in ours:
+        old_new = (
+            "            if existing is None:\n"
+            "                self.save_state()\n"
+            "                self.apply_proxy_slots()\n"
+            "                return acct\n"
+        )
+        new_new = (
+            "            if existing is None:\n"
+            "                self.save_state()\n"
+            "                self.apply_proxy_slots()\n"
+            "                try:\n"
+            "                    wb_settings.add_account_to_rotation_keys(\n"
+            '                        self.accounts_dir, acct.uid, "codearts")\n'
+            "                except Exception:\n"
+            "                    # 设置文件坏了不能反过来阻断一次有效登录/导入。\n"
+            "                    pass\n"
+            "                return acct\n"
+        )
+        if old_new not in theirs:
+            raise SystemExit("wb_codearts.py 新增账号冲突形状已变化，需人工处理")
+        out = theirs.replace(old_new, new_new, 1)
+        old_remove = (
+            "            delete_auth(self.accounts_dir, uid)\n"
+            "            self.save_state()\n"
+            "            return True\n"
+        )
+        new_remove = (
+            "            delete_auth(self.accounts_dir, uid)\n"
+            "            self.save_state()\n"
+            "            try:\n"
+            "                wb_settings.remove_account_from_rotation_keys(self.accounts_dir, uid)\n"
+            "            except Exception:\n"
+            "                pass\n"
+            "            return True\n"
+        )
+        if old_remove not in out:
+            raise SystemExit("wb_codearts.py 删除账号冲突形状已变化，需人工处理")
+        return out.replace(old_remove, new_remove, 1)
+    if "def _refresh_file_lock" in ours and "def _adopt_newer_disk_auth" in theirs:
+        # 上游新增「采纳磁盘上更新的凭证」助手；本地的跨进程文件锁与
+        # _read_auth_file 助手照旧保留，两个函数块都留。
+        return ours.rstrip("\n") + "\n\n\n" + theirs.lstrip("\n")
+    if "with _refresh_file_lock(acct):" in ours and "_refresh_uncertain_rt" in theirs:
+        # 上游重写了 _ensure_token 的刷新失败分类与不确定退避（锁外记失败）。
+        # 在它的锁体内再包一层本地的跨进程文件锁，并在拿锁后重读磁盘：
+        # 另一个进程刚换过凭证就直接复用。上游的函数体整体多缩进一级。
+        marker = "    # 走出 _refresh_lock 后才调用 note_auth_failure"
+        index = theirs.find(marker)
+        if index < 0:
+            raise SystemExit("wb_codearts.py _ensure_token 冲突形状已变化，需人工处理")
+        body = theirs[:index]
+        tail = theirs[index:]
+        indented = "".join(
+            ("    " + line) if line.strip() else line
+            for line in body.splitlines(keepends=True)
+        )
+        disk_read = (
+            "            # 另一个进程可能刚刷新过：拿锁后先重读磁盘，已换过就直接用。\n"
+            "            disk = _read_auth_file(acct)\n"
+            '            if disk and (disk.get("cloud_dragon_token") != acct.auth.get("cloud_dragon_token")\n'
+            '                         or disk.get("refresh_token") != acct.auth.get("refresh_token")):\n'
+            "                acct.auth.update(disk)\n"
+            '                if (failed_token and acct.auth.get("cloud_dragon_token") != failed_token\n'
+            "                        and not acct.expired()):\n"
+            "                    return True\n"
+            "                if not force and not acct.expiring_soon() and not acct.expired():\n"
+            "                    return True\n"
+        )
+        return "        with _refresh_file_lock(acct):\n" + disk_read + indented + tail
     if "@contextlib.contextmanager" in ours and "strict_refresh=False" in theirs:
         lock_line = '    folder = os.path.join(accounts_path(acct.pool.accounts_dir), ".locks")\n'
         if lock_line not in ours:
@@ -301,8 +437,33 @@ def _merge_catalog_metadata_conflict(ours, theirs):
     raise SystemExit("catalog_metadata.go 冲突形状已变化，需人工处理")
 
 
+def _merge_dispatch_conflict(ours, theirs):
+    """dispatch.go：上游重写会话亲和注释，本地保留轮播账号名单的拷贝。"""
+    if ("k.RotationAccounts = slices.Clone(k.RotationAccounts)" in ours
+            and "session key" in theirs):
+        return "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n" + theirs
+    raise SystemExit("dispatch.go 冲突形状已变化，需人工处理")
+
+
 def _merge_dashboard_conflict(ours, theirs):
     """dashboard.html：上游 rc-v2 总览卡片 + 本地 QuWork 卡片与刷新联动。"""
+    if "free_cap_early_margin_m: earlyMargin" in ours and "policy_pending" in theirs:
+        # 上游把模型降级链保存改成看返回的 policy_pending 再提示；本地仍把
+        # free_cap_early_margin_m 一起提交。把本地的多行调用嵌回上游结构。
+        end = ours.index("    });\n") + len("    });\n")
+        call = ours[:end].replace("    await postJSON", "    const r = await postJSON", 1)
+        old_call = ("    const r = await postJSON('/settings/save', "
+                    "{model_fallback: {enabled, auto_chain, chains}});\n")
+        if old_call not in theirs:
+            raise SystemExit("dashboard.html 模型降级链保存冲突形状已变化，需人工处理")
+        return theirs.replace(old_call, call, 1)
+    if "_modelsLoadedRealm" in theirs and "loadSettings(false, {deferSecondary: true})" in ours:
+        # 上游给 gateway 页补了「切出口时重载模型」；本地保留切回 API Key
+        # 管理页时重拉 /settings 的块。两边各留，上游 gateway 块原样接在后面。
+        head, sep, _rest = ours.partition("  if(tab === 'gateway'")
+        if not sep:
+            raise SystemExit("dashboard.html gateway 页切换冲突形状已变化，需人工处理")
+        return head + theirs
     if 'const tQw = document.getElementById("tabQuwork");' in ours and "rc-v2" in theirs:
         return '  const tQw = document.getElementById("tabQuwork");\n' + theirs
     if "vbIntl" in ours and not theirs.strip():
@@ -379,6 +540,7 @@ CONFLICT_MERGERS = {
     "backend/wb_codearts.py": _merge_wb_codearts_conflict,
     "frontend/dashboard.html": _merge_dashboard_conflict,
     "gateway/cmd/wb-gateway/catalog_metadata.go": _merge_catalog_metadata_conflict,
+    "gateway/internal/dispatch/dispatch.go": _merge_dispatch_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
