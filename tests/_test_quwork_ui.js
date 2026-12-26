@@ -246,6 +246,22 @@ check(!('setEnabled' in fakeApi), 'QuWorkAccounts must not export the account-se
   check(typeof fakeApi[name] === 'function', 'QuWorkAccounts missing state method ' + name);
 });
 
+// 保留积分：单账号覆盖优先；覆盖留空时 placeholder 显示设置里继承到的 reserve_limit。
+const qwReserveRow = extra => fakeApi.rowHtml(Object.assign(
+  {uid: 'qw-reserve', nickname: 'QuWork保留', disabled: false}, extra));
+const qwInheritedRow = qwReserveRow({reserve_credits: null, reserve_limit: 77});
+check(qwInheritedRow.includes('placeholder="77"'), 'QuWork 空覆盖时 placeholder 应显示继承的 77');
+check(!qwInheritedRow.includes('placeholder="不保留"'), 'QuWork 继承 77 时不能显示不保留');
+check(qwInheritedRow.includes('data-sort="77"'), 'QuWork 继承门槛应参与排序值');
+const qwOverrideRow = qwReserveRow({reserve_credits: 20, reserve_limit: 77});
+check(qwOverrideRow.includes('value="20"') && qwOverrideRow.includes('placeholder=""'),
+      'QuWork 有单账号覆盖时应显示 20 而不是继承值');
+check(qwReserveRow({reserve_credits: null, reserve_limit: 0}).includes('placeholder="不保留"'),
+      'QuWork 继承到的门槛为 0 时仍显示不保留');
+const qwZeroOverrideRow = qwReserveRow({reserve_credits: 0, reserve_limit: 77});
+check(qwZeroOverrideRow.includes('value="0"') && !qwZeroOverrideRow.includes('placeholder="77"'),
+      'QuWork 显式覆盖 0 时不能回落成继承的 77');
+
 // ---- QuWork 账号区补齐（08:40 任务）：共享组件、工具栏、列、反馈、真实接口契约 ----
 const qwSectionStart = html.indexOf('id="quworkAccountsSection"');
 const qwSectionEnd = html.indexOf('id="quworkLoginModal"');

@@ -18,10 +18,12 @@ const script = dashboardScript();
 const dom = require('./_dom_stub.js');
 
 let sent = null;
+const fetched = [];
 dom.installDom({
   fetch: (url, options) => {
     const body = options && options.body ? JSON.parse(options.body) : null;
     if(url === '/settings/save' && body) sent = body;
+    fetched.push(String(url));
     const payload = {current: 'intl', accounts: [], slots: [], data: [],
                      results: [], byAccount: []};
     return Promise.resolve({status: 200, ok: true,
@@ -33,6 +35,7 @@ dom.installDom({
 const realLog = console.log;
 console.log = () => {};
 const api = new Function(script + `
+  window.updateUI = function(){};
   return {
     LIMIT_FIELDS: LIMIT_FIELDS,
     LIMIT_SCOPES: LIMIT_SCOPES,
@@ -251,6 +254,22 @@ const api = new Function(script + `
   // 8. 收起分版本只隐藏两列，不动全局列。
   api.toggleLimitRealms(false);
   api.toggleLimitRealms(true);
+
+  // 9. 保存限额成功后要重取四个账号列表：否则账号页的保留积分门槛不会联动。
+  fetched.length = 0;
+  let qwRefreshed = 0;
+  window.QuWorkAccounts = {refresh: function(){ qwRefreshed += 1; }};
+  dom.byId('setLimitsPerRealm').checked = false;
+  api.limitEl('Global', 'Reserve').value = '20';
+  await api.saveLimits(null);
+  await new Promise(function(resolve){ setImmediate(resolve); });
+  assert.ok(fetched.some(u => u.indexOf('/accounts') === 0),
+            'saveLimits 成功后应重取 /accounts');
+  assert.ok(fetched.some(u => u.indexOf('/codearts/overview') >= 0),
+            'saveLimits 成功后应重取 CodeArts 账号列表');
+  assert.ok(fetched.some(u => u.indexOf('/raccoon/overview') >= 0),
+            'saveLimits 成功后应重取小浣熊账号列表');
+  assert.equal(qwRefreshed, 1, 'saveLimits 成功后应调用 QuWorkAccounts.refresh');
 
   console.log = realLog;
   console.log('limit realm assertions passed');

@@ -141,4 +141,43 @@ check(!rotationHtml.includes('>上移</button>') && !rotationHtml.includes('>移
 check(rotationHtml.includes('title="上移"') && rotationHtml.includes('title="移除"'),
       '图标按钮应保留悬停提示');
 
+// 7. 固定出口的轮播 Key：添加账号下拉只列当前出口、且不在轮播名单里的账号。
+rotationRow._accountOptions = [
+  {uid: 'ca-11111111', nickname: 'CA 一', realm: 'codearts'},
+  {uid: 'ca-22222222', nickname: 'CA 二', realm: 'codearts'},
+  {uid: 'in-11111111', nickname: 'IN 一', realm: 'intl'},
+  {uid: 'cn-11111111', nickname: 'CN 一', realm: 'cn'},
+  {uid: 'rc-11111111', nickname: 'RC 一', realm: 'raccoon'},
+  {uid: 'qw-11111111', nickname: 'QW 一', realm: 'quwork'},
+];
+rotationRow.rotation_accounts = ['ca-11111111'];
+rotationRow.realm = 'codearts';
+rotationEls.editKeyRealm_0 = {value: 'codearts'};
+renderRotation(0, rotationRow._accountOptions);
+const realmPick = rotationEls.editKeyRotationAdd_0.innerHTML;
+check(realmPick.includes('value="ca-22222222"'), '当前出口未选的 CodeArts 账号应在下拉里');
+for(const uid of ['in-11111111', 'cn-11111111', 'rc-11111111', 'qw-11111111']){
+  check(!realmPick.includes('value="' + uid + '"'), '轮播下拉不应混入其它出口账号 ' + uid);
+}
+check(!realmPick.includes('value="ca-11111111"'), '已在轮播名单里的账号不应再出现在下拉');
+check(html.includes('onchange="onKeyRealmChange('), '出口下拉应绑定 onchange 以即时刷新轮播下拉');
+const realmHandlerStart = html.indexOf('function onKeyRealmChange(i){');
+const realmHandlerEnd = html.indexOf('function setKeyAccountMode(i, mode){', realmHandlerStart);
+assert.ok(realmHandlerStart >= 0 && realmHandlerEnd > realmHandlerStart, '缺少 onKeyRealmChange');
+const onRealmChange = new Function('API_KEY_ROWS', 'renderKeyRotationPicker',
+  html.slice(realmHandlerStart, realmHandlerEnd) + '\nreturn onKeyRealmChange;')(
+    [rotationRow], renderRotation);
+rotationEls.editKeyRealm_0.value = 'raccoon';   // 还没保存，row.realm 仍是 codearts
+onRealmChange(0);
+const raccoonPick = rotationEls.editKeyRotationAdd_0.innerHTML;
+check(raccoonPick.includes('value="rc-11111111"'), '换到小浣熊出口后下拉应立刻变成小浣熊未选号');
+check(!raccoonPick.includes('value="ca-22222222"'), '换出口后不能还留着旧出口账号');
+rotationEls.editKeyRealm_0.value = '';          // 跟随面板：保持原样列全部未选号
+onRealmChange(0);
+const allPick = rotationEls.editKeyRotationAdd_0.innerHTML;
+for(const uid of ['ca-22222222', 'in-11111111', 'cn-11111111', 'rc-11111111', 'qw-11111111']){
+  check(allPick.includes('value="' + uid + '"'), '出口为空时下拉应保留全部未选账号 ' + uid);
+}
+check(!allPick.includes('value="ca-11111111"'), '出口为空时也不应列出已在轮播名单的账号');
+
 console.log('OK ' + checks + ' checks');

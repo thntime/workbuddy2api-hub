@@ -377,6 +377,10 @@
     for(var wi = 1; wi <= 10; wi++) weightOpts += '<option value="' + wi + '"' + (weight === wi ? " selected" : "") + '>' + wi + '</option>';
     if(weight > 10) weightOpts += '<option value="' + weight + '" selected>' + weight + '</option>';
     var rcVal = (a.reserve_credits !== null && a.reserve_credits !== undefined && a.reserve_credits !== "") ? Number(a.reserve_credits) : null;
+    // 覆盖留空时显示设置里继承到的门槛（reserve_limit），0 才叫不保留。
+    var rcInherited = Math.max(0, Number(a.reserve_limit || 0) || 0);
+    var rcSort = rcVal !== null ? rcVal : rcInherited;
+    var rcPlaceholder = rcVal !== null ? '' : (rcInherited > 0 ? String(rcInherited) : '不保留');
     var creditsHtml;
     if(a.credits && a.credits.remain != null){
       creditsHtml = '<div class="credit-stack"><div class="credit-main"><b>' + qwEsc(qwFmtCredits(a.credits.remain)) + '</b></div>'
@@ -417,7 +421,7 @@
       + '<td data-label="签到" style="text-align:center">' + checkinCell + '</td>'
       + '<td data-label="出口" style="text-align:center">' + qwSlotSelectHtml(a) + '</td>'
       + '<td data-label="权重" style="text-align:center;white-space:nowrap"><select class="mini-select" title="权重越高，新会话分发越优先" onchange="QuWorkAccounts.setWeight(&quot;' + uidSafe + '&quot;, this.value, this)">' + weightOpts + '</select></td>'
-      + '<td data-label="保留积分" style="text-align:center;white-space:nowrap" data-sort="' + Number(rcVal !== null ? rcVal : 0) + '"><input type="number" class="acct-reserve-input" min="0" step="1" inputmode="numeric" value="' + (rcVal !== null ? qwEsc(String(rcVal)) : '') + '" placeholder="不保留" title="余额降至该阈值及以下时自动暂停分发（留空或 0 表示不限制）" onchange="QuWorkAccounts.setReserve(&quot;' + uidSafe + '&quot;, this.value, this)"></td>'
+      + '<td data-label="保留积分" style="text-align:center;white-space:nowrap" data-sort="' + Number(rcSort) + '"><input type="number" class="acct-reserve-input" min="0" step="1" inputmode="numeric" value="' + (rcVal !== null ? qwEsc(String(rcVal)) : '') + '" placeholder="' + qwEsc(rcPlaceholder) + '" title="单账号保留积分覆盖：留空 = 继承全局/分版本设置；0 = 不保留（允许耗尽至 0）；正整数 = 余额降到该值及以下时暂停接单（免费模型除外）。" onchange="QuWorkAccounts.setReserve(&quot;' + uidSafe + '&quot;, this.value, this)"></td>'
       + '<td data-label="积分" style="text-align:center"' + (a.credits && a.credits.remain != null ? ' data-sort="' + Number(a.credits.remain) + '"' : '') + '>' + creditsHtml + '</td>'
       + '<td data-label="总用量" style="text-align:center" data-sort="' + usage.totalSort + '" title="' + qwEsc(usage.totalTip) + '">' + usage.totalHtml + '</td>'
       + '<td data-label="今日用量" style="text-align:center" data-sort="' + usage.todaySort + '" title="' + qwEsc(usage.todayTip) + '">' + usage.todayHtml + '</td>'

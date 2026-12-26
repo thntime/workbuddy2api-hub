@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8.0-2496ED?style=flat-square" alt="Version 2.8.8.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8.1-2496ED?style=flat-square" alt="Version 2.8.8.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -212,6 +212,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- **账号列表显示保留积分 + 轮播下拉按出口过滤（v2.8.8.1）**：CodeArts 账号表新增只读「保留积分」列（显示设置 → 账号限额解析出的生效门槛，0 = 不保留），小浣熊 / QuWork 在未设单账号覆盖时 placeholder 显示继承值；保存账号限额后自动重取各出口账号列表，不刷新整页也生效。API Key 编辑里绑定固定出口并选轮播模式时，「选择要加入的账号」下拉只列该出口且不在轮播名单里的账号，切换出口即时刷新。全套 415 个套件通过。
+- **v2.8.8.1 (English)**: The CodeArts account table now shows a read-only "Reserved credits" column with the effective setting value (0 = no reserve), and Raccoon / QuWork placeholders show the inherited threshold when no per-account override is set; saving account limits refreshes all account lists without a full page reload. When editing an API key bound to a fixed exit in rotation mode, the add-account dropdown lists only unselected accounts from that exit and refreshes when the exit changes. Full suite: 415 test suites.
 - **账号限额扩到五出口（v2.8.7.6）**：设置 → 账号限额新增 CodeArts / 小浣熊 / QuWork 三列，四条账号护栏（保留积分、每日 Token、每日积分、按模型每日 Token）都支持五出口作用域，留空继承 global、0 = 关闭；临期两条不适用显示「—」且后端拒绝三出口作用域。Python 三池与 Go 原生网关都按 (realm, uid) 每日统计生效：保存立即重算、每请求前带 TTL 刷新，达线自动换号，全池被限额回含「限额」的 429，未知不拦，0 点恢复；账号行 / 总览健康数同步。小浣熊 / QuWork 的今日已耗积分按余额快照下降额记账（口径与误差见 PROGRESS.md）。全套 413 个套件通过。
 - **v2.8.7.6 (English)**: Account limits now cover CodeArts / Raccoon / QuWork: the four account guards accept five outlet scopes (blank inherits global, 0 disables), while the two expiring-preference rows show "—" and reject outlet scopes. Both the Python pools and the native Go gateway apply per-(realm, uid) daily usage: settings save recomputes immediately, every request refreshes with TTL, blocked accounts rotate out, an all-limited pool returns a readable 429 mentioning the limit, unknown usage never blocks and limits reset at local midnight. Account rows and overview health reflect the limits. Raccoon / QuWork daily credit spend is tracked from balance-snapshot drops. Full suite: 413 test suites.
 - **QuWork 账号自动维护轮播 Key**：新号写盘成功后追加进 `realm=quwork`、`account_mode=rotation` 的未删除 Key（原顺序保留、重登不重复），删号同步移除；设置写入失败不挡账号操作。**用量页请求列表加「渠道类型」列**：`#recentList` 按行 realm 显示国际版 / 国内版 / CodeArts / 小浣熊 / QuWork，缺失或未知显示 `—`，表头四列可读且 1400/390 宽不溢出。**API 等价补回 CodeArts**：Go chat 行按 realm 写 `codearts:unpriced` / `raccoon:unpriced` / `quwork:unpriced`，缺字段的历史/Go 行在估价入口按 realm 兼容推断（不改账本），旧聚合缓存随统计口径版本自动失效重折；intl/cn/raccoon/quwork 基线与未知模型不变。**QuWork 出口开关只留设置页**：账号区批量操作里的 `#quworkEnabledToggle` 及其文案包装、`QuWorkAccounts.setEnabled`/回填/导出删除，逐账号与批量启用停用保留，`#setQuworkEnabled` 保存切换有效。全套 412 个套件通过。

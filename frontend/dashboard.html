@@ -12066,6 +12066,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts table.codearts-table col.cc-status{width:76px}
   #codeartsAccounts table.codearts-table col.cc-token{width:98px}
   #codeartsAccounts table.codearts-table col.cc-egress{width:112px}
+  #codeartsAccounts table.codearts-table col.cc-reserve{width:64px}
   #codeartsAccounts table.codearts-table col.cc-credits{width:96px}
   #codeartsAccounts table.codearts-table col.cc-conc{width:44px}
   #codeartsAccounts table.codearts-table col.cc-checkin{width:56px}
@@ -12143,6 +12144,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts table.codearts-table col.cc-status{width:84px}
   #codeartsAccounts table.codearts-table col.cc-token{width:110px}
   #codeartsAccounts table.codearts-table col.cc-egress{width:136px}
+  #codeartsAccounts table.codearts-table col.cc-reserve{width:64px}
   #codeartsAccounts table.codearts-table col.cc-credits{width:116px}
   #codeartsAccounts table.codearts-table col.cc-conc{width:52px}
   #codeartsAccounts table.codearts-table col.cc-checkin{width:76px}
@@ -12207,7 +12209,8 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #codeartsAccounts.cc-hide-7 :is(col,th,td:not([colspan])):nth-child(7),
   #codeartsAccounts.cc-hide-8 :is(col,th,td:not([colspan])):nth-child(8),
   #codeartsAccounts.cc-hide-9 :is(col,th,td:not([colspan])):nth-child(9),
-  #codeartsAccounts.cc-hide-10 :is(col,th,td:not([colspan])):nth-child(10){display:none!important}
+  #codeartsAccounts.cc-hide-10 :is(col,th,td:not([colspan])):nth-child(10),
+  #codeartsAccounts.cc-hide-11 :is(col,th,td:not([colspan])):nth-child(11){display:none!important}
   html[data-ui="next"] #raccoonAccountsBody #chooseRaccoonCols,
   html[data-ui="next"] #codeartsAccountsSection #chooseCodeartsCols{display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.2}
   html[data-ui="next"] #raccoonAccountsBody #chooseRaccoonCols.is-custom,
@@ -18208,11 +18211,11 @@ function renderCodeartsAccounts(r){
   const allChecked = nSel > 0 && nSel === accounts.length;
   let html = '<div class="table-wrap"><table id="codeartsAccountsTable" class="codearts-table"><colgroup>'
     + '<col class="cc-check"><col class="cc-account"><col class="cc-status"><col class="cc-token"><col class="cc-egress">'
-    + '<col class="cc-credits"><col class="cc-conc"><col class="cc-checkin"><col class="cc-usage"><col class="cc-today"><col class="cc-actions">'
+    + '<col class="cc-reserve"><col class="cc-credits"><col class="cc-conc"><col class="cc-checkin"><col class="cc-usage"><col class="cc-today"><col class="cc-actions">'
     + '</colgroup>'
     + '<thead><tr>'
     + '<th class="acct-check" style="text-align:center"><input type="checkbox" id="codeartsSelAll" onchange="toggleCodeartsSelAll(this)"' + (allChecked ? ' checked' : '') + '></th>'
-    + '<th>账号</th><th>状态</th><th>Token</th><th>出口</th><th>积分</th><th>并发</th><th>签到</th>'
+    + '<th>账号</th><th>状态</th><th>Token</th><th>出口</th><th style="text-align:center">保留积分</th><th>积分</th><th>并发</th><th>签到</th>'
     + '<th style="text-align:center" title="历史累计 Token · 请求数 · 缓存">总用量</th>'
     + '<th style="text-align:center" title="今日（本地 0 点起）Token · 请求数 · 缓存">今日用量</th><th>操作</th>'
     + '</tr></thead><tbody>';
@@ -18250,6 +18253,12 @@ function renderCodeartsAccounts(r){
               + '</div>'
             : ''))
       : "—";
+    // 保留积分门槛来自「设置 → 账号限额」解析出的生效值（reserve_limit）。
+    // CodeArts 没有单账号覆盖，这里只读展示；0 表示未设保留线。
+    const reserveLimit = Number(a.reserve_limit) || 0;
+    const reserveCell = reserveLimit > 0
+      ? '<b>' + escapeHtml(String(reserveLimit)) + '</b>'
+      : '<span style="color:var(--dim)">不保留</span>';
     const conc = (a.active_concurrent != null ? a.active_concurrent : 0)
       + "/" + (a.max_concurrent != null ? a.max_concurrent : "—")
       + (a.rpm_1m > 0 ? '<div style="font-size:11px;color:var(--dim)">1m: ' + a.rpm_1m + '次</div>' : '');
@@ -18315,6 +18324,7 @@ function renderCodeartsAccounts(r){
       + '<td style="text-align:center">' + status + reason + '</td>'
       + '<td class="cc-token">' + token + '</td>'
       + '<td style="text-align:center">' + codeartsSlotSelectHtml(a) + '</td>'
+      + '<td style="text-align:center;white-space:nowrap" data-label="保留积分" data-sort="' + reserveLimit + '">' + reserveCell + '</td>'
       + '<td style="text-align:center">' + credits + '</td>'
       + '<td style="text-align:center;white-space:nowrap">' + conc + '</td>'
       + '<td class="cc-checkin" style="text-align:center">' + checkin + '</td>'
@@ -19216,6 +19226,11 @@ function raccoonAccountRowHtml(a){
   if(weight > 10) weightOpts += '<option value="' + weight + '" selected>' + weight + '</option>';
   const rcVal = (a.reserve_credits !== null && a.reserve_credits !== undefined && a.reserve_credits !== "")
     ? Number(a.reserve_credits) : null;
+  // 单账号覆盖为空时，门槛是设置里解析出的出口/全局值（reserve_limit）。
+  // placeholder 写出继承值，省得把空输入误看成「不限制」。
+  const rcInherited = Math.max(0, Number(a.reserve_limit || 0) || 0);
+  const rcSort = rcVal !== null ? rcVal : rcInherited;
+  const rcPlaceholder = rcVal !== null ? '' : (rcInherited > 0 ? String(rcInherited) : '不保留');
   const usage = (typeof USAGE_BY_ACCOUNT === "object" && USAGE_BY_ACCOUNT && USAGE_BY_ACCOUNT[uidRaw])
     || {requests: 0, total_tokens: 0, cached_tokens: 0};
   const todayUsage = (typeof USAGE_TODAY_BY_ACCOUNT === "object" && USAGE_TODAY_BY_ACCOUNT && USAGE_TODAY_BY_ACCOUNT[uidRaw])
@@ -19282,10 +19297,10 @@ function raccoonAccountRowHtml(a){
     + '<td style="text-align:center" data-label="出口">' + raccoonSlotSelectHtml(a) + '</td>'
     + '<td style="text-align:center;white-space:nowrap" data-label="权重">'
     +   '<select class="mini-select" title="权重越高，新会话分发越优先；保留会话粘性不变" onchange="raccoonSetWeight(&quot;' + uidSafe + '&quot;, this.value, this)">' + weightOpts + '</select></td>'
-    + '<td style="text-align:center;white-space:nowrap" data-label="保留积分" data-sort="' + Number(rcVal !== null ? rcVal : 0) + '">'
+    + '<td style="text-align:center;white-space:nowrap" data-label="保留积分" data-sort="' + Number(rcSort) + '">'
     +   '<input type="number" class="acct-reserve-input" min="0" step="1" inputmode="numeric"'
     +   ' value="' + (rcVal !== null ? esc(String(rcVal)) : '') + '"'
-    +   ' placeholder="不保留" title="余额降至该阈值及以下时自动暂停分发（留空或 0 表示不限制）"'
+    +   ' placeholder="' + esc(rcPlaceholder) + '" title="' + esc(RESERVE_OVERRIDE_TIP) + '"'
     +   ' onchange="raccoonSetReserve(&quot;' + uidSafe + '&quot;, this.value, this)"></td>'
     + '<td style="text-align:center;white-space:normal" data-label="积分"' + (cred && cred.remain != null ? ' data-sort="' + Number(cred.remain) + '"' : '') + '>' + creditsHtml + '</td>'
     + '<td style="text-align:center" data-label="总用量" data-sort="' + Number(usage.total_tokens || 0) + '"'
@@ -19448,7 +19463,7 @@ function renderRaccoonDisabled(r){
         who: who,
         scope: "整账号",
         kind: "保留积分暂停",
-        reason: "剩余积分已降至保留阈值 (" + fmtCredits(a.reserve_credits) + ") 以下",
+        reason: "剩余积分已降至保留阈值 (" + fmtCredits(a.reserve_credits != null ? a.reserve_credits : a.reserve_limit) + ") 以下",
         until: "充值或调整阈值后恢复",
       });
     } else if(a.cooling){
@@ -22688,7 +22703,7 @@ const SORT_COL_KINDS = {
   accounts:         [null, 'text', 'text', 'text', 'num', 'text', 'num', 'text', 'text', null, null, 'num', 'num', 'num', 'num', 'num', null],
   raccoonAccountsTable: [null, 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   quworkAccountsTable: [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
-  codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', 'num', 'num', null],
+  codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'num', 'text', 'num', 'num', null],
   // 名称 / 代理地址是 <input>（textContent 恒为空串，按它排等于没排）、启用是复选框、
   // 操作是按钮列——登记成 null，别让表头挂上一个点了没反应的箭头。
   slotList:         [null, null, 'text', null, 'num', null],
@@ -30994,6 +31009,14 @@ async function saveLimits(btn){
     await postJSON('/settings/save', {limits: payload});
     toast('限额已保存', 'ok');
     loadSettings();
+    // 限额保存后账号页要立刻看到新的「保留积分」门槛：主动重取四个列表，
+    // 不等下一轮轮询/整页刷新。哪个列表不存在就跳过（老页面/测试桩）。
+    try { if(typeof loadAccounts === 'function') loadAccounts(true); } catch(e) {}
+    try { if(typeof loadCodeartsOverview === 'function') loadCodeartsOverview(true); } catch(e) {}
+    try { if(typeof loadRaccoonOverview === 'function') loadRaccoonOverview(true); } catch(e) {}
+    try {
+      if(window.QuWorkAccounts && typeof window.QuWorkAccounts.refresh === 'function') window.QuWorkAccounts.refresh();
+    } catch(e) {}
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
   } finally {
@@ -33860,7 +33883,7 @@ function renderKeyRows(){
         +   '</div>'
         +   '<div>'
         +     '<div class="tw-api-field-label">出口绑定</div>'
-        +     '<select id="editKeyRealm_' + i + '" class="tw-api-input tw-api-input-fill">'
+        +     '<select id="editKeyRealm_' + i + '" class="tw-api-input tw-api-input-fill" onchange="onKeyRealmChange(' + i + ')">'
         +       options
         +       '</select>'
         +   '</div>'
@@ -34449,7 +34472,12 @@ function renderKeyRotationPicker(i, accounts){
   const addSelect = document.getElementById('editKeyRotationAdd_' + i);
   if(addSelect){
     const chosen = new Set(selected.map(uid => String(uid)));
-    const available = opts.filter(a => a && a.uid && !chosen.has(String(a.uid)));
+    // 绑定了固定出口的 Key：只列该出口的账号。当前出口读页面上正在选的值
+    // （还没保存时 row.realm 还是旧值）；出口为空 = 跟随面板，仍列全部。
+    const realmEl = document.getElementById('editKeyRealm_' + i);
+    const realm = String((realmEl ? realmEl.value : row.realm) || '').trim().toLowerCase();
+    const available = opts.filter(a => a && a.uid && !chosen.has(String(a.uid))
+      && (!realm || String(a.realm || '').toLowerCase() === realm));
     addSelect.innerHTML = available.length
       ? '<option value="">选择要加入的账号</option>' + available.map(a => {
           const uid = String(a.uid);
@@ -34495,6 +34523,13 @@ function renderKeyRotationPicker(i, accounts){
       + '<button type="button" class="sec mini tw-api-rotation-btn" title="移除" aria-label="移除" onclick="removeKeyRotationAccount(' + i + ',' + pos + ')">×</button>'
       + '</div>';
   }).join('');
+}
+function onKeyRealmChange(i){
+  const row = API_KEY_ROWS[i];
+  if(!row) return;
+  if(typeof renderKeyRotationPicker === 'function'){
+    renderKeyRotationPicker(i, row._accountOptions || []);
+  }
 }
 function setKeyAccountMode(i, mode){
   const row = API_KEY_ROWS[i];
@@ -42920,11 +42955,12 @@ function groupLogAlerts(entries){
     <label><input type="checkbox" value="3" checked><span>状态</span></label>
     <label><input type="checkbox" value="4" checked><span>Token</span></label>
     <label><input type="checkbox" value="5" checked><span>出口</span></label>
-    <label><input type="checkbox" value="6" checked><span>积分</span></label>
-    <label><input type="checkbox" value="7" checked><span>并发</span></label>
-    <label><input type="checkbox" value="8" checked><span>签到</span></label>
-    <label><input type="checkbox" value="9" checked><span>总用量</span></label>
-    <label><input type="checkbox" value="10" checked><span>今日用量</span></label>
+    <label><input type="checkbox" value="6" checked><span>保留积分</span></label>
+    <label><input type="checkbox" value="7" checked><span>积分</span></label>
+    <label><input type="checkbox" value="8" checked><span>并发</span></label>
+    <label><input type="checkbox" value="9" checked><span>签到</span></label>
+    <label><input type="checkbox" value="10" checked><span>总用量</span></label>
+    <label><input type="checkbox" value="11" checked><span>今日用量</span></label>
   </div>
   <div class="pulse-head"><button type="button" id="codeartsEssentialCols">常用列</button><button type="button" class="sec" id="codeartsAllCols">全部列</button><button type="button" class="sec" id="resetCodeartsColWidths">重置列宽</button></div>
 </dialog>
@@ -43279,13 +43315,14 @@ function quickMatches(items, query){
     widthVar: '--rc-table-width', baseWidth: (document.documentElement.getAttribute('data-ui') === 'next' ? 514 : 606),
     colWidths: {3:150, 5:92, 6:130, 7:54, 8:64, 10:84, 11:80},
   });
+  // CodeArts 列号因插入「保留积分」整体后移：旧键里的列号会藏错列，换 v2 丢弃旧偏好。
   setupColumnChooser({
     boxId: 'codeartsAccounts', dialogId: 'codeartsColumnDialog', btnId: 'chooseCodeartsCols',
-    choicesId: 'codeartsColumnChoices', prefix: 'cc-hide-', storageKey: 'wb.codearts.hiddenColumns',
-    columns: [3,4,5,6,7,8,9,10], essentialId: 'codeartsEssentialCols', allId: 'codeartsAllCols',
-    essentialHidden: ['4','7','8'],
+    choicesId: 'codeartsColumnChoices', prefix: 'cc-hide-', storageKey: 'wb.codearts.hiddenColumns.v2',
+    columns: [3,4,5,6,7,8,9,10,11], essentialId: 'codeartsEssentialCols', allId: 'codeartsAllCols',
+    essentialHidden: ['4','8','9'],
     widthVar: '--cc-table-width', baseWidth: (document.documentElement.getAttribute('data-ui') === 'next' ? 370 : 466),
-    colWidths: {3:84, 4:110, 5:136, 6:116, 7:52, 8:76, 9:84, 10:84},
+    colWidths: {3:84, 4:110, 5:136, 6:64, 7:116, 8:52, 9:76, 10:84, 11:84},
   });
   setupColumnChooser({
     boxId: 'quworkAccounts', dialogId: 'quworkColumnDialog', btnId: 'chooseQuworkCols',

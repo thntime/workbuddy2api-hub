@@ -141,6 +141,33 @@ assert.ok(usageRow1.includes('data-tip="今日请求 1 次 · 今日 Token 678 �
 assert.ok(usageRow2.includes('acct-usage-empty'), '无用量账号应显示 —');
 assert.ok(!usageRow2.includes('data-sort="12345"'), '用量不能串到别的账号');
 
+// 保留积分列：只读显示设置里解析出的生效值 reserve_limit；0 显示「不保留」。
+const reserveAccount = function(uid, name, limit){
+  return {uid: uid, nickname: name, disabled: false, cooling: false, proxy_slot: '',
+          note: '', tasks_enabled: true, token_remaining: '1h0m0s', expires_at: '',
+          active_concurrent: 0, max_concurrent: 5, checkin: null, reserve_limit: limit};
+};
+api.renderCodeartsAccounts({stats: {total: 2, healthy: 2},
+  accounts: [reserveAccount('u-res-77', '保留77', 77), reserveAccount('u-res-0', '保留0', 0)]});
+assert.ok(box.innerHTML.includes('<th style="text-align:center">保留积分</th>'),
+  'CodeArts 账号表应有保留积分表头');
+const reserveRows = box.innerHTML.split('<tr');
+const reserveRow77 = reserveRows.find(r => r.includes('保留77')) || '';
+const reserveRow0 = reserveRows.find(r => r.includes('保留0')) || '';
+assert.ok(reserveRow77.includes('data-label="保留积分"'), 'CodeArts 账号行应有保留积分列');
+assert.ok(reserveRow77.includes('data-sort="77"') && reserveRow77.includes('>77<'),
+  '应显示生效的保留积分 77');
+assert.ok(!reserveRow77.includes('>不保留<'), '77 时不应显示不保留');
+assert.ok(reserveRow0.includes('data-sort="0"') && reserveRow0.includes('>不保留<'),
+  '保留积分为 0 应显示不保留');
+api.renderCodeartsAccounts({stats: {total: 1, healthy: 1},
+  accounts: [reserveAccount('u-res-88', '保留88', 88)]});
+assert.ok(box.innerHTML.includes('>88<'), '设置里的保留积分改成 88 后，再渲染应显示 88');
+assert.ok(/<label><input type="checkbox" value="6" checked><span>保留积分<\/span><\/label>/.test(html),
+  'CodeArts 显示列选择器应有保留积分且默认勾选');
+assert.ok(script.includes('wb.codearts.hiddenColumns.v2'),
+  '插列后隐藏列偏好应换新存储键，避免旧列号藏错列');
+
 // UID 来自服务端/上游，不能直接拼进 inline onclick 的 JS 字符串。HTML 转义
 // 不处理单引号，所以这里必须用只允许安全字符的 id 形态。
 api.renderCodeartsAccounts({

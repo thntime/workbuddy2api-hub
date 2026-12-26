@@ -78,7 +78,7 @@ assert.ok(
   && html.includes('#columnChoices,#raccoonColumnChoices,#codeartsColumnChoices'),
   '小浣熊 / CodeArts「显示列」弹窗未复用 WorkBuddy 弹窗样式');
 assert.ok(
-  script.includes("essentialHidden: ['4','7','8']")
+  script.includes("essentialHidden: ['4','8','9']")
   && script.includes('--rc-table-width')
   && script.includes('--cc-table-width'),
   'CodeArts 常用列或动态表宽变量未正确配置');
@@ -203,6 +203,22 @@ assert.ok(/>ⓘ 临期<\/span>/.test(raccoonExpiryRow(0.5 * 86400)),
 const raccoonOverOneDay = raccoonExpiryRow(1.5 * 86400);
 assert.ok(!/ⓘ/.test(raccoonOverOneDay) && />临期<\/span>/.test(raccoonOverOneDay),
   '小浣熊账号超过 1 天但仍在 3 天内不应带 ⓘ');
+
+// 保留积分：单账号覆盖优先；覆盖留空时 placeholder 显示设置里继承到的 reserve_limit。
+const rcReserveRow = extra => api.raccoonAccountRowHtml(Object.assign(
+  {uid: 'rc-reserve', nickname: '保留测试', disabled: false}, extra));
+const rcInheritedRow = rcReserveRow({reserve_credits: null, reserve_limit: 77});
+assert.ok(rcInheritedRow.includes('placeholder="77"'), '空覆盖时 placeholder 应显示继承的 77');
+assert.ok(!rcInheritedRow.includes('placeholder="不保留"'), '继承 77 时不能显示不保留');
+assert.ok(rcInheritedRow.includes('data-sort="77"'), '继承门槛应参与排序值');
+const rcOverrideRow = rcReserveRow({reserve_credits: 20, reserve_limit: 77});
+assert.ok(rcOverrideRow.includes('value="20"') && rcOverrideRow.includes('placeholder=""'),
+  '有单账号覆盖时应显示 20 而不是继承值');
+const rcZeroRow = rcReserveRow({reserve_credits: null, reserve_limit: 0});
+assert.ok(rcZeroRow.includes('placeholder="不保留"'), '继承到的门槛为 0 时仍显示不保留');
+const rcZeroOverrideRow = rcReserveRow({reserve_credits: 0, reserve_limit: 77});
+assert.ok(rcZeroOverrideRow.includes('value="0"') && !rcZeroOverrideRow.includes('placeholder="77"'),
+  '显式覆盖 0 时不能回落成继承的 77');
 
 api.setViewRealm('raccoon');
 api.updateUI();
