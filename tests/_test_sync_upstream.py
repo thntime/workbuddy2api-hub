@@ -671,6 +671,9 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("            if auth_error is None:\n", out4)
         self.assertIn("    acct.pool.note_auth_failure(acct, str(auth_error))\n", out4)
         self.assertIn("    raise auth_error\n", out4)
+        # 与上游约定一致：只有本调用真的刷新成功才返回 True；采纳磁盘上的
+        # 新凭证（另一个进程已刷新）属于「没刷新」，返回 False。
+        self.assertEqual(out4.count("                    return False\n"), 2)
 
     def test_dispatch_conflict_keeps_rotation_accounts_clone(self):
         ours = (

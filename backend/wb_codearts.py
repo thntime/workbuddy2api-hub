@@ -2832,9 +2832,9 @@ def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):
                 acct.auth.update(disk)
                 if (failed_token and acct.auth.get("cloud_dragon_token") != failed_token
                         and not acct.expired()):
-                    return True
+                    return False
                 if not force and not acct.expiring_soon() and not acct.expired():
-                    return True
+                    return False
             current_rt = str(acct.auth.get("refresh_token") or "")
             uncertain_rt = getattr(acct, "_refresh_uncertain_rt", "")
             # 非严格路径在上次刷新结果不确定后的退避期内，不盲目重放同一个 rt——

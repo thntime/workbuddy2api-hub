@@ -360,9 +360,9 @@ def _merge_wb_codearts_conflict(ours, theirs):
             "                acct.auth.update(disk)\n"
             '                if (failed_token and acct.auth.get("cloud_dragon_token") != failed_token\n'
             "                        and not acct.expired()):\n"
-            "                    return True\n"
+            "                    return False\n"
             "                if not force and not acct.expiring_soon() and not acct.expired():\n"
-            "                    return True\n"
+            "                    return False\n"
         )
         return "        with _refresh_file_lock(acct):\n" + disk_read + indented + tail
     if "@contextlib.contextmanager" in ours and "strict_refresh=False" in theirs:
