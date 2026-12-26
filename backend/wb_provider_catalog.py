@@ -64,6 +64,11 @@ def _clean_metadata_entry(row):
         val = row.get(key)
         if isinstance(val, str) and val.strip():
             out[key] = val.strip()[:512]
+    # 三出口的每日积分限额要按目录标价判免费（x0/x0.00）；把 credits 一并
+    # 持久化给 Go 网关读，别让 Go 只能按付费处理 CodeArts / 小浣熊的免费模型。
+    val = row.get("credits")
+    if isinstance(val, str) and val.strip():
+        out["credits"] = val.strip()[:32]
     for key in ("maxInputTokens", "maxOutputTokens"):
         val = row.get(key)
         if isinstance(val, (int, float)) and not isinstance(val, bool) and int(val) > 0:

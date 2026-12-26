@@ -189,7 +189,7 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 	return a, true
 }
 
-func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]string, p *deepPolicy, now int64) ([]dispatch.Account, error) {
+func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]string, p *deepPolicy, now int64, opts diskAccountOptions) ([]dispatch.Account, error) {
 	c, err := diskThirdPartySettings(realm, cfg)
 	if err != nil {
 		return nil, err
@@ -281,6 +281,17 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			// filter also discards wildcard grants when any denial is present.
 			if c.hidden && len(stamp.denied) == 0 {
 				a.Models = append(a.Models, "raccoon-*", "sn-?*")
+			}
+		}
+		// 三出口也要吃「保留积分」：余额快照已知才挂 Guard（未知不拦），
+		// 门槛来自同一张限额表的 realm 覆盖 → global → 旧顶层字段。
+		// 不给 FreeModels：保留线是三出口的整号护栏，免费模型同样暂停。
+		if reserve := opts.reserveFor(realm); reserve > 0 {
+			if entry, ok := state.entries[id]; ok && entry.CreditsRemain != nil && entry.CreditsAt > 0 {
+				remain := *entry.CreditsRemain
+				a.Guard = &dispatch.CreditGuard{
+					Remain: &remain, Reserve: reserve, Updated: entry.CreditsAt,
+				}
 			}
 		}
 		if len(a.Models) > 0 {

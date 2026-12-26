@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -53,6 +54,12 @@ func (o *diskAccountOptions) reserve(info diskAccountDetails, realm string) floa
 	if info.ReserveCreditsOverride != nil {
 		return *info.ReserveCreditsOverride
 	}
+	return o.reserveFor(realm)
+}
+
+// reserveFor 是三出口（没有账号级 reserve_credits_override）用的同一解析：
+// 本 realm 覆盖 → global → 旧顶层字段。
+func (o *diskAccountOptions) reserveFor(realm string) float64 {
 	scopes := o.Limits["reserve_credits"]
 	if n := scopes[realm]; n != nil {
 		return *n
@@ -61,6 +68,26 @@ func (o *diskAccountOptions) reserve(info diskAccountDetails, realm string) floa
 		return *n
 	}
 	return o.Reserve
+}
+
+// providerFreeModels reads the credits label Python persisted in each
+// provider-catalog.json's metadata and returns the model ids marked x0/x0.00.
+// QuWork has no price label, so its slice is nil and every model counts as paid.
+func providerFreeModels(dir, realm string) []string {
+	meta, _ := readProviderCatalogMetadata(dir, realm)
+	if len(meta) == 0 {
+		return nil
+	}
+	var out []string
+	for id, item := range meta {
+		credits, _ := item["credits"].(string)
+		switch strings.ToLower(strings.TrimSpace(credits)) {
+		case "x0.00", "x0", "0", "0.00":
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Match the bundled catalogue and let an explicit local price supersede it.

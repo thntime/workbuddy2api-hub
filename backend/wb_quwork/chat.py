@@ -9,6 +9,8 @@ import time
 import urllib.error
 import urllib.request
 
+import wb_outlet_limits
+
 from .accounts import REALM, ensure_llm_token, pool_for
 from .errors import (
     QuWorkAuthError,
@@ -383,7 +385,8 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
         acct = pool.pick(model=requested_model, session_key=session_key,
                          exclude=exclude, allowed_accounts=allowed_accounts)
         if acct is None:
-            busy = pool.busy_accounts(exclude=exclude, allowed_accounts=allowed_accounts)
+            busy = pool.busy_accounts(exclude=exclude, allowed_accounts=allowed_accounts,
+                                      model=requested_model)
             remaining = wait_deadline - time.time()
             if busy and remaining > 0.05:
                 pool.wait_for_slot(min(remaining, 0.5))
@@ -436,4 +439,19 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
             pass
     if last_error is not None:
         raise last_error
+    limit_blocked = []
+    now = time.time()
+    for acct in list(pool.accounts):
+        if acct.uid in exclude or acct.disabled or acct.needs_relogin:
+            continue
+        if acct.cool_until > now:
+            continue
+        reason = wb_outlet_limits.guard_reason(acct, requested_model)
+        if reason:
+            limit_blocked.append("%s 已达%s" % (
+                acct.nickname,
+                wb_outlet_limits.REASON_LABELS.get(reason, reason)))
+    if limit_blocked:
+        raise QuWorkBusy(
+            "QuWork 全部账号已达本地账号限额：" + "；".join(limit_blocked[:2]))
     raise RuntimeError("no usable account for %s" % requested_model)

@@ -940,6 +940,11 @@ def _daily_state_copy(source):
         "requests": dict(source.get("requests") or {}),
         "ok_tokens": dict(source.get("ok_tokens") or {}),
         "cached": dict(source.get("cached") or {}),
+        # 三出口的护栏按 (realm, uid) 取数：三出口的 uid 与主池可能撞号，
+        # 只按 uid 汇总会把别人的用量算到它头上。旧缓存没有这三项时给空表。
+        "rtokens": dict(source.get("rtokens") or {}),
+        "rcredits": dict(source.get("rcredits") or {}),
+        "rmodels": {k: dict(v) for k, v in (source.get("rmodels") or {}).items()},
     }
 
 
@@ -966,6 +971,8 @@ def _scan_daily_usage(offset, state):
         uid = row.get("account")
         if not uid:
             return
+        realm = str(row.get("realm") or "")
+        rkey = (realm, uid) if realm else None
         state["tokens"][uid] = state["tokens"].get(uid, 0) + tokens
         credit = row.get("credit") or 0
         if credit:
@@ -974,6 +981,16 @@ def _scan_daily_usage(offset, state):
         if mid:
             per = state["models"].setdefault(uid, {})
             per[mid] = per.get(mid, 0) + tokens
+        if rkey:
+            rtokens = state.setdefault("rtokens", {})
+            rcredits = state.setdefault("rcredits", {})
+            rmodels = state.setdefault("rmodels", {})
+            rtokens[rkey] = rtokens.get(rkey, 0) + tokens
+            if credit:
+                rcredits[rkey] = rcredits.get(rkey, 0.0) + credit
+            if mid:
+                rper = rmodels.setdefault(rkey, {})
+                rper[mid] = rper.get(mid, 0) + tokens
         if not row.get("error"):
             n = int(row.get("_agg_count") or 1)
             requests = state.setdefault("requests", {})
@@ -1014,7 +1031,8 @@ def daily_usage_stats(ttl=None):
             state = app._daily_state_copy(c)
         else:
             state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {},
-                     "requests": {}, "ok_tokens": {}, "cached": {}}
+                     "requests": {}, "ok_tokens": {}, "cached": {},
+                     "rtokens": {}, "rcredits": {}, "rmodels": {}}
         offset = int(c["offset"] or 0)
         log_key = app._usage_log_key(app.USAGE_LOG)
         pruned_stamp = wb_usage_io.pruned_stamp(app.USAGE_LOG)
@@ -1025,7 +1043,8 @@ def daily_usage_stats(ttl=None):
                 and app._log_offset_holds(c["key"], log_key, offset)
                 and app._log_tail_signature(offset, app.USAGE_LOG) == c["tail"])):
             state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {},
-                     "requests": {}, "ok_tokens": {}, "cached": {}}
+                     "requests": {}, "ok_tokens": {}, "cached": {},
+                     "rtokens": {}, "rcredits": {}, "rmodels": {}}
             offset = 0
             state["_skip_pruned"] = False
         else:
@@ -1050,6 +1069,9 @@ def daily_usage_stats(ttl=None):
                              "requests": state["requests"],
                              "ok_tokens": state["ok_tokens"],
                              "cached": state["cached"],
+                             "rtokens": state["rtokens"],
+                             "rcredits": state["rcredits"],
+                             "rmodels": state["rmodels"],
                              "offset": offset,
                              "key": app._usage_log_key(app.USAGE_LOG),
                              "tail": app._log_tail_signature(offset, app.USAGE_LOG),
@@ -1230,3 +1252,22 @@ def apply_daily_guards(refresh=False):
     if model_on:
         published += 1
     return published
+
+
+def apply_outlet_guards(refresh=False):
+    """把同一套四条护栏推到 CodeArts / 小浣熊 / QuWork 三个独立池。
+
+    主池的 apply_daily_guards / apply_reserve_credits 只管 intl/cn；这三个
+    出口各有各的池与账号类，热路径要在选号前同样刷新一次。统计走
+    daily_usage_stats 的 (realm, uid) 视图；refresh=True 用在保存设置后，
+    把 0（关闭）也推下去，立刻覆盖账号上的旧限额。
+    """
+    keys = ("daily_token_limit", "daily_credit_limit",
+            "model_daily_token_limit", "reserve_credits")
+    guards = wb_settings.limit_values_many(app.ACCOUNTS_DIR, keys)
+    wants = any(v > 0 for key in keys for v in guards[key].values())
+    if not wants and not refresh:
+        return 0
+    stats = app.daily_usage_stats(ttl=0 if refresh else None) if wants else None
+    import wb_outlet_limits
+    return wb_outlet_limits.apply_all(app.ACCOUNTS_DIR, guards, stats=stats)

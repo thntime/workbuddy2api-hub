@@ -344,6 +344,16 @@ func isFreeModelPolicyRealm(p *deepPolicy, model, realm string) bool {
 		return false
 	}
 	r := strings.ToLower(strings.TrimSpace(realm))
+	// QuWork 目录没有 credits 标价：一律按付费处理，不能掉进下面按模型名
+	// 兜底的默认免费名单。CodeArts / 小浣熊在没有目录免费标价时同理。
+	if r == "quwork" {
+		return false
+	}
+	if p != nil && (r == "codearts" || r == "raccoon") {
+		if _, ok := p.FreeModelsByRealm[r]; !ok {
+			return false
+		}
+	}
 	// Prefer live catalog free sets whenever the policy covers this realm so
 	// non-zero catalog price overrides take precedence over fallback defaults.
 	if p != nil && r != "" && len(p.FreeModelsByRealm) > 0 {

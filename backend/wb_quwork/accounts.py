@@ -13,6 +13,8 @@ import secrets
 import threading
 import time
 
+import wb_outlet_limits
+
 from .errors import (
     QuWorkAuthError,
     QuWorkBadRequest,
@@ -379,7 +381,7 @@ def parse_credit(user_data):
 # 账号
 # ---------------------------------------------------------------------------
 
-class QuWorkAccount(object):
+class QuWorkAccount(wb_outlet_limits.OutletGuardMixin):
     realm = REALM
     product = REALM
     chat_path = CHAT_PATH
@@ -416,6 +418,15 @@ class QuWorkAccount(object):
         self.group = ""
         self.weight = 1
         self.reserve_credits = None
+        # 账号限额（wb_outlet_limits.apply_pool_limits 推送，不落盘）
+        self.daily_token_limit = 0
+        self.daily_tokens_today = None
+        self.daily_credit_limit = 0
+        self.daily_credits_today = None
+        self.model_daily_token_limit = 0
+        self.model_daily_tokens = None
+        self.reserve_limit = 0
+        self.free_models = frozenset()
         self.disabled_models = []
         self.tasks_enabled = True
         self.checkin = None
@@ -461,7 +472,9 @@ class QuWorkAccount(object):
         阈值未设、<=0（= 不设保留线）或余额未知（还没成功刷新过）都不拦。
         """
         rc = self.reserve_credits
-        if rc is None or rc <= 0:
+        if rc is None:
+            rc = getattr(self, "reserve_limit", 0) or 0
+        if rc <= 0:
             return False
         avail = self.available_credits()
         if avail is None:
@@ -494,6 +507,8 @@ class QuWorkAccount(object):
             # 调整阈值后自动恢复，不需要重启。
             return False
         if self.credit_exhausted(now):
+            return False
+        if self.daily_limit_blocked():
             return False
         return ((not self.disabled) and (not self.needs_relogin) and now >= self.cool_until)
 
@@ -646,6 +661,17 @@ class QuWorkAccount(object):
             "reserve_credits": self.reserve_credits,
             "reserve_hit": self.reserve_hit(),
             "credit_exhausted": self.credit_exhausted(now),
+            "daily_token_limit": int(self.daily_token_limit or 0),
+            "daily_tokens_today": self.daily_tokens_today,
+            "daily_limit_blocked": self.daily_limit_blocked(),
+            "daily_credit_limit": int(self.daily_credit_limit or 0),
+            "daily_credits_today": (round(float(self.daily_credits_today), 2)
+                                    if isinstance(self.daily_credits_today, (int, float))
+                                    else None),
+            "credit_limit_reached": self.credit_limit_reached(),
+            "model_daily_token_limit": int(self.model_daily_token_limit or 0),
+            "blocked_models": sorted(self.blocked_model_names()),
+            "reserve_limit": int(self.reserve_limit or 0),
             "disabled_models": list(self.disabled_models),
             "tasks_enabled": bool(self.tasks_enabled),
             "access_token": _mask_token(auth.get("access_token") or ""),
@@ -775,7 +801,7 @@ class QuWorkPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = reserved = exhausted = 0
+        total = healthy = disabled = cooling = relogin = reserved = exhausted = limited = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -792,11 +818,13 @@ class QuWorkPool(object):
                 reserved += 1
             elif acct.credit_exhausted(now):
                 exhausted += 1
+            elif acct.daily_limit_blocked() or acct.credit_limit_reached():
+                limited += 1
             else:
                 healthy += 1
         return {"total": total, "healthy": healthy, "disabled": disabled,
                 "cooling": cooling, "needs_relogin": relogin,
-                "reserved": reserved, "exhausted": exhausted}
+                "reserved": reserved, "exhausted": exhausted, "limited": limited}
 
     def add(self, auth):
         doc = _sanitize_auth_doc(auth)
@@ -1035,6 +1063,7 @@ class QuWorkPool(object):
             cand = self.get(sticky_uid)
             if (cand and cand.healthy(now) and cand.has_model(model)
                     and cand.model_usable(model, now)
+                    and not cand.model_guard_blocked(model)
                     and cand.active_concurrent < cand.max_concurrent
                     and (int(self.config.get("hourly_limit", 0) or 0) <= 0
                          or cand.hourly_request_count(now) < int(self.config.get("hourly_limit", 0) or 0))):
@@ -1049,6 +1078,7 @@ class QuWorkPool(object):
             and not a.reserve_hit()
             and a.active_concurrent < a.max_concurrent
             and a.model_usable(model, now)
+            and not a.model_guard_blocked(model)
             and (int(self.config.get("hourly_limit", 0) or 0) <= 0
                  or a.hourly_request_count(now) < int(self.config.get("hourly_limit", 0) or 0))
         ]
@@ -1095,7 +1125,7 @@ class QuWorkPool(object):
         with self._release_cond:
             return self._release_cond.wait(max(0.0, float(timeout)))
 
-    def busy_accounts(self, exclude=None, allowed_accounts=None):
+    def busy_accounts(self, exclude=None, allowed_accounts=None, model=None):
         exclude = set(exclude or ())
         now = time.time()
         with self._lock:
@@ -1104,6 +1134,7 @@ class QuWorkPool(object):
                 if a.uid not in exclude
                 and (allowed_accounts is None or a.uid in allowed_accounts)
                 and a.healthy(now)
+                and (model is None or not a.model_guard_blocked(model))
                 and a.active_concurrent >= a.max_concurrent]
 
     def note_success(self, acct, model=""):

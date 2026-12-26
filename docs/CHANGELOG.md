@@ -1,3 +1,9 @@
+## v2.8.7.6
+- **设置 → 账号限额新增 CodeArts / 小浣熊 / QuWork 三列**：四条账号护栏（保留积分、每日 Token 限额、每日积分限额、按模型每日 Token 限额）都支持 global / intl / cn / codearts / raccoon / quwork 作用域，留空继承 global，填 0 = 该出口关闭；临期积分优先、临期优先份额上限对三出口不适用：列显示「—」且禁用，后端也拒绝三出口作用域（credit_guard 仍只支持 global / intl / cn）。
+- **Python 与 Go 两个内核都真实生效**：三出口池在每次请求选号前刷新带 TTL 的今日统计，按 (realm, uid) 与主池同 uid 分开；保存设置后立即重算并下发（清零也立即恢复）；本地 0 点统计归零自动恢复。达线自动换号；全池被限额挡住时返回含「限额」的 429 可读错误；读不到用量 / 积分按未知不拦，页面显示「—」。账号行 / 总览健康数与 stats 同步（被限额号不再计健康）。
+- **小浣熊 / QuWork 每日积分记账**：usage 行没有 credit，改按账号余额快照的下降额累计「今日已耗积分」，写 auth 跨重启保留；只在余额刷新时计入增量，余额回升不冲减（口径与误差见 PROGRESS.md）。Go 侧由 provider state 的 credits_remain / credits_at 挂 reserve Guard；CodeArts / 小浣熊的目录 credits 持久化到 provider-catalog metadata，Go 用同一免费模型口径（QuWork 无标价按付费）。
+- **测试与发布**：新增 `tests/_test_outlet_limits.py`（13 tests）与 Go `outlet_limits_test.go`；`_test_limit_realms.{py,js}` 按五作用域契约加严改写；全量 **413 个套件：314 个 Python + 99 个 JS**，0 failed / 0 skipped。
+
 ## v2.8.7.5
 - **QuWork 账号自动维护轮播 Key**：`QuWorkPool.add` 新号写盘成功后把 UID 追加进 realm=quwork / account_mode=rotation 的未删除 Key（保序、重登不重复），`remove` 同步移除；设置写入失败不遮挡账号新增/删除；allow、空 realm、其他出口 Key 不变。
 - **用量页实时活动流加「渠道类型」列**：`#recentList` 每行按 realm 显示国际版 / 国内版 / CodeArts / 小浣熊 / QuWork，缺失/未知显示 `—`；新增四列表头，桌面 1400 与手机 390 宽实测无溢出。

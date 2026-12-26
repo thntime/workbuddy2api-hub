@@ -35,7 +35,11 @@ class LimitStorageTests(unittest.TestCase):
             self.assertEqual(wb_settings.daily_token_limit(d, "intl"), 1000)
             self.assertEqual(wb_settings.daily_token_limit(d, "cn"), 1000)
             self.assertEqual(wb_settings.limit_values(d, "daily_token_limit"),
-                             {"global": 1000, "intl": 1000, "cn": 1000})
+                             {"global": 1000, "intl": 1000, "cn": 1000,
+                              "codearts": 1000, "raccoon": 1000, "quwork": 1000})
+            self.assertEqual(wb_settings.daily_token_limit(d, "codearts"), 1000)
+            self.assertEqual(wb_settings.daily_token_limit(d, "raccoon"), 1000)
+            self.assertEqual(wb_settings.daily_token_limit(d, "quwork"), 1000)
 
     def test_override_wins_for_its_realm_only(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:
@@ -44,7 +48,8 @@ class LimitStorageTests(unittest.TestCase):
             self.assertEqual(wb_settings.daily_token_limit(d, "intl"), 1000)
             self.assertEqual(wb_settings.daily_token_limit(d, "cn"), 50)
             self.assertEqual(wb_settings.limit_values(d, "daily_token_limit"),
-                             {"global": 1000, "intl": 1000, "cn": 50})
+                             {"global": 1000, "intl": 1000, "cn": 50,
+                              "codearts": 1000, "raccoon": 1000, "quwork": 1000})
 
     def test_zero_override_is_distinct_from_inherit(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:
@@ -53,7 +58,8 @@ class LimitStorageTests(unittest.TestCase):
             self.assertEqual(wb_settings.reserve_credits(d, "cn"), 0)
             self.assertEqual(wb_settings.reserve_credits(d, "intl"), 10)
             self.assertEqual(wb_settings.limit_values(d, "reserve_credits"),
-                             {"global": 10, "intl": 10, "cn": 0})
+                             {"global": 10, "intl": 10, "cn": 0,
+                              "codearts": 10, "raccoon": 10, "quwork": 10})
 
     def test_clearing_an_override_falls_back_to_the_global(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:
@@ -74,7 +80,8 @@ class LimitStorageTests(unittest.TestCase):
             snapshot = wb_settings.limits_snapshot(d)
             self.assertEqual(set(snapshot), set(wb_settings.LIMIT_KEYS))
             for entry in snapshot.values():
-                self.assertEqual(set(entry), {"global", "intl", "cn"})
+                self.assertEqual(set(entry), {"global", "intl", "cn",
+                                              "codearts", "raccoon", "quwork"})
 
     def test_junk_and_negatives_collapse(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:
@@ -312,7 +319,8 @@ class SettingsSaveTests(unittest.TestCase):
             self.assertEqual(request.reply["reserve_credits"], 5)
             self.assertEqual(
                 request.reply["limits"]["reserve_credits"],
-                {"global": 5, "intl": 2, "cn": None})
+                {"global": 5, "intl": 2, "cn": None,
+                 "codearts": None, "raccoon": None, "quwork": None})
 
     def test_flat_payload_still_sets_the_global(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:
@@ -341,6 +349,9 @@ class SettingsSaveTests(unittest.TestCase):
                 {"limits": {"reserve_credits": {"intl": -1}}},
                 {"limits": {"reserve_credits": {"global": True}}},
                 {"daily_token_limit": "abc"},
+                # 临期两条偏好不适用三出口：后端也不收三出口作用域。
+                {"limits": {"expiring_window_days": {"codearts": 3}}},
+                {"limits": {"expiring_share_cap": {"raccoon": 3}}},
             ]
             for payload in cases:
                 request = self._save(d, payload)
@@ -362,7 +373,8 @@ class SettingsSaveTests(unittest.TestCase):
             with mock.patch.object(proxy, "ACCOUNTS_DIR", d):
                 view = proxy.runtime_settings_view()
             self.assertEqual(view["limits"]["daily_token_limit"],
-                             {"global": 7, "intl": 3, "cn": None})
+                             {"global": 7, "intl": 3, "cn": None,
+                              "codearts": None, "raccoon": None, "quwork": None})
             # The flat keys stay for older panel builds; they read the global.
             self.assertEqual(view["daily_token_limit"], 7)
 

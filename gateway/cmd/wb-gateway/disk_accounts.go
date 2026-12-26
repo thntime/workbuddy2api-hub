@@ -79,6 +79,21 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 		// needs the free-model exemptions on the per-account guard.
 		free[realm] = models
 	}
+	// 三出口的目录标价：Python 把 credits 写进各自 provider-catalog.json 的
+	// metadata，这里读出来给每日积分限额的免费模型豁免用。QuWork 没有标价，
+	// 空表 = 全按付费处理（保守）。
+	for _, realm := range []string{"codearts", "raccoon", "quwork"} {
+		models := providerFreeModels(dir, realm)
+		if len(models) > 0 {
+			freeByRealm[realm] = models
+			for _, m := range models {
+				if lm := strings.ToLower(strings.TrimSpace(m)); lm != "" {
+					freeSet[lm] = true
+				}
+			}
+		}
+		free[realm] = models
+	}
 	if len(freeByRealm) > 0 {
 		p.FreeModelsByRealm = freeByRealm
 		allFree := make([]string, 0, len(freeSet))

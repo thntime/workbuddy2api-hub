@@ -313,6 +313,11 @@ def _limits_and_schedule(app, handler, payload, reply):
         else:
             continue
         for scope, raw in scopes.items():
+            if (key in wb_settings.LIMIT_PREFERENCE_KEYS
+                    and scope not in ("global",) + wb_settings.LIMIT_PREFERENCE_REALMS):
+                return handler._error(
+                    400, "%s does not accept a %s override" % (key, scope),
+                    "invalid_request_error")
             if scope == "global":
                 if isinstance(raw, bool) or raw is None:
                     return handler._error(400, "%s must be a whole number" % key,
@@ -362,6 +367,9 @@ def _limits_and_schedule(app, handler, payload, reply):
             app.apply_daily_guards(refresh=True)
         if any(k in touched for k in ("expiring_window_days", "expiring_share_cap")) and app.POOL:
             app.POOL.apply_expiring_window()
+        if touched.intersection(("reserve_credits", "daily_token_limit",
+                                 "daily_credit_limit", "model_daily_token_limit")):
+            app.apply_outlet_guards(refresh=True)
 
     if "pricing_enabled" in payload:
         raw = payload.get("pricing_enabled")

@@ -190,6 +190,7 @@ from wb_usage_performance import (
     _perf_rebuild, _perf_trim_states, _perf_stats_incremental, _daily_state_copy, _scan_daily_usage,
     daily_usage_stats, daily_tokens_by_account, usage_today_by_account, seconds_until_local_midnight, apply_daily_token_limit,
     apply_daily_credit_limit, apply_reserve_credits, apply_model_daily_token_limit, apply_daily_guards,
+    apply_outlet_guards,
     initialize as _init_usage_performance,
 )
 from wb_usage_remaining import (
@@ -476,7 +477,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.7.5"
+    server_version = "wb-proxy/2.8.7.6"
 
 
 def agents_module():
@@ -543,7 +544,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.7.5",
+        "version": "2.8.7.6",
         # 运行信息里的两行：项目名与更新源。两者原先只存在于前端读取端，
         # 后端从不返回，页面只能画成 "-"。
         "project": "WorkBuddy2API-Hub",
@@ -715,6 +716,7 @@ def _bootstrap_runtime(args):
     import wb_chat_scheduling
     wb_chat_scheduling.initialize(_management_runtime)
     apply_daily_guards()
+    apply_outlet_guards(refresh=True)
     load_persisted_realm()
     global SCHEDULER
     from wb_scheduler import Scheduler

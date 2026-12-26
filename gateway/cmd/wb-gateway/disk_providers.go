@@ -90,7 +90,7 @@ func diskProviders(dir string, raw []byte, p *deepPolicy) error {
 			candidates = append(candidates, rows...)
 			continue
 		}
-		rows, err := diskThirdPartyRows(filepath.Join(dir, realm), realm, cfg, slots, p, now)
+		rows, err := diskThirdPartyRows(filepath.Join(dir, realm), realm, cfg, slots, p, now, opts)
 		if err != nil {
 			return err
 		}

@@ -118,6 +118,7 @@ wb_usage_archive.py
 wb_usage_cache.py
 wb_usage_events.py
 wb_usage_performance.py
+wb_outlet_limits.py
 wb_usage_recent.py
 wb_usage_remaining.py
 wb_usage_series.py

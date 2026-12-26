@@ -35,7 +35,8 @@ def check(label, cond, extra=""):
 
 print("== settings ==")
 check("REALMS includes codearts", "codearts" in wb_settings.REALMS)
-check("limit realms unchanged", wb_settings.LIMIT_REALMS == ("intl", "cn"))
+check("limit realms cover five exits", wb_settings.LIMIT_REALMS == ("intl", "cn", "codearts", "raccoon", "quwork"))
+check("credit guard realms stay two", wb_settings.CREDIT_GUARD_REALMS == ("intl", "cn"))
 check("not configured by default", wb_settings.codearts_configured(ACCOUNTS) is False)
 
 entry = wb_settings._clean_key_entry({"key": "abcd1234", "realm": "codearts"})

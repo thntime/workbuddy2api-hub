@@ -44,16 +44,31 @@ const api = new Function(script + `
   };`)();
 
 (async () => {
-  // 1. 每条护栏 × 每个作用域都在 HTML 里有一个输入框。
-  for(const field of api.LIMIT_FIELDS){
+  // 1. 四条账号护栏 × 五个作用域都有输入框；两条临期偏好只有 global/intl/cn，
+  //    三出口列是「—」而不是输入框。
+  const guardFields = api.LIMIT_FIELDS.filter(f => !f.pref);
+  const prefFields = api.LIMIT_FIELDS.filter(f => f.pref);
+  assert.equal(guardFields.length, 4, '四条账号护栏');
+  assert.equal(prefFields.length, 2, '两条临期偏好');
+  for(const field of guardFields){
     for(const scope of api.LIMIT_SCOPES){
       const id = 'limit' + scope.prefix + field.id;
       assert.ok(html.includes('id="' + id + '"'), '缺少输入框 ' + id);
     }
   }
+  for(const field of prefFields){
+    for(const scope of api.LIMIT_SCOPES.slice(0, 3)){
+      const id = 'limit' + scope.prefix + field.id;
+      assert.ok(html.includes('id="' + id + '"'), '缺少输入框 ' + id);
+    }
+    for(const scope of api.LIMIT_SCOPES.slice(3)){
+      const id = 'limit' + scope.prefix + field.id;
+      assert.ok(!html.includes('id="' + id + '"'), '临期偏好不应有三出口输入框 ' + id);
+    }
+  }
   assert.equal(api.LIMIT_FIELDS.length, 6, '六条护栏');
   assert.deepStrictEqual(api.LIMIT_SCOPES.map(s => s.scope),
-                         ['global', 'intl', 'cn']);
+                         ['global', 'intl', 'cn', 'codearts', 'raccoon', 'quwork']);
 
   // 1b. 手机上这张表要跟着看板的「表 → 卡片」走：表要带 data-cards，每个作用域格
   //     要有自己的 data-label 当行名，否则它会撑出 720px 的下限、把整个页面拉出
@@ -85,14 +100,25 @@ const api = new Function(script + `
       for(const hit of cell.matchAll(/id="(limit[A-Za-z]+)"/g)) labelById.set(hit[1], label);
     }
   }
-  assert.equal(labelById.size, api.LIMIT_FIELDS.length * api.LIMIT_SCOPES.length,
-               '限额表里应有 5 条护栏 × 3 个作用域的输入框');
-  for(const field of api.LIMIT_FIELDS){
+  assert.equal(labelById.size,
+               guardFields.length * api.LIMIT_SCOPES.length + prefFields.length * 3,
+               '限额表里应有 4 条护栏 × 5 个作用域 + 2 条临期偏好 × 3 个作用域的输入框');
+  for(const field of guardFields){
     for(const scope of api.LIMIT_SCOPES){
       const id = 'limit' + scope.prefix + field.id;
       assert.equal(labelById.get(id), scope.label,
                    field.label + ' 的「' + scope.label + '」格必须自己带 data-label');
     }
+  }
+  for(const field of prefFields){
+    for(const scope of api.LIMIT_SCOPES.slice(0, 3)){
+      const id = 'limit' + scope.prefix + field.id;
+      assert.equal(labelById.get(id), scope.label,
+                   field.label + ' 的「' + scope.label + '」格必须自己带 data-label');
+    }
+  }
+  for(const label of ['CodeArts', '小浣熊', 'QuWork']){
+    assert.ok(tableHtml.includes('data-label="' + label + '"'), '缺少作用域列 ' + label);
   }
 
   // 护栏名与说明占整块那条规则：按选择器与声明的意义找，不比对一条写死的 CSS 文本，
@@ -128,10 +154,10 @@ const api = new Function(script + `
 
   // 2. 载入时：全局填进全局列，覆盖值填进对应版本列，留空的写回继承提示。
   api.applyLimits({limits: {
-    reserve_credits: {global: 10, intl: 3, cn: null},
-    daily_token_limit: {global: 1000, intl: null, cn: null},
-    daily_credit_limit: {global: 0, intl: null, cn: null},
-    model_daily_token_limit: {global: 0, intl: null, cn: null},
+    reserve_credits: {global: 10, intl: 3, cn: null, codearts: 7, raccoon: null, quwork: 2},
+    daily_token_limit: {global: 1000, intl: null, cn: null, codearts: null, raccoon: null, quwork: null},
+    daily_credit_limit: {global: 0, intl: null, cn: null, codearts: null, raccoon: null, quwork: null},
+    model_daily_token_limit: {global: 0, intl: null, cn: null, codearts: null, raccoon: null, quwork: null},
   }});
   assert.equal(api.limitEl('Global', 'Reserve').value, '10');
   assert.equal(api.limitEl('Intl', 'Reserve').value, '3');
@@ -139,7 +165,12 @@ const api = new Function(script + `
   assert.equal(api.limitEl('Cn', 'Reserve').placeholder, '继承 10');
   assert.equal(api.limitEl('Intl', 'DailyToken').placeholder, '继承 1,000');
   assert.equal(dom.byId('setLimitsPerRealm').checked, true, '有覆盖时勾上分版本');
-  assert.equal(dom.byId('setReserveState').textContent, '(全局 10 · 国际版 3)');
+  assert.equal(api.limitEl('Codearts', 'Reserve').value, '7');
+  assert.equal(api.limitEl('Raccoon', 'Reserve').value, '');
+  assert.equal(api.limitEl('Raccoon', 'Reserve').placeholder, '继承 10');
+  assert.equal(api.limitEl('Quwork', 'Reserve').value, '2');
+  assert.equal(dom.byId('setReserveState').textContent,
+               '(全局 10 · 国际版 3 · CodeArts 7 · QuWork 2)');
   assert.equal(dom.byId('setDailyTokenState').textContent, '(全局 1,000)');
 
   // 3. 没有覆盖时：分版本收起，两个版本列都留空。
@@ -159,8 +190,13 @@ const api = new Function(script + `
   await api.saveLimits(null);
   assert.ok(sent && sent.limits, '保存必须发 limits');
   assert.deepStrictEqual(sent.limits.reserve_credits,
-                         {global: 20, intl: null, cn: null},
-                         '收起分版本 = 两个覆盖一起清回继承');
+                         {global: 20, intl: null, cn: null,
+                          codearts: null, raccoon: null, quwork: null},
+                         '收起分版本 = 五个覆盖一起清回继承');
+  assert.deepStrictEqual(Object.keys(sent.limits.expiring_window_days).sort(),
+                         ['cn', 'global', 'intl'], '临期偏好只发 global/intl/cn');
+  assert.deepStrictEqual(Object.keys(sent.limits.expiring_share_cap).sort(),
+                         ['cn', 'global', 'intl'], '临期偏好只发 global/intl/cn');
   assert.deepStrictEqual(Object.keys(sent.limits).sort(), [
     'daily_credit_limit', 'daily_token_limit',
     'expiring_share_cap', 'expiring_window_days',
@@ -172,10 +208,13 @@ const api = new Function(script + `
   api.limitEl('Global', 'Reserve').value = '20';
   api.limitEl('Intl', 'Reserve').value = '5';
   api.limitEl('Cn', 'Reserve').value = '';
+  api.limitEl('Codearts', 'Reserve').value = '7';
+  api.limitEl('Quwork', 'Reserve').value = '2';
   sent = null;
   await api.saveLimits(null);
   assert.deepStrictEqual(sent.limits.reserve_credits,
-                         {global: 20, intl: 5, cn: null});
+                         {global: 20, intl: 5, cn: null,
+                          codearts: 7, raccoon: null, quwork: 2});
 
   // 6. 非法输入直接拦下，不发请求。
   sent = null;

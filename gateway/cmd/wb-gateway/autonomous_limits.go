@@ -27,7 +27,9 @@ func (p *deepPolicy) localLimits(raw []byte) error {
 	if s.Beijing {
 		p.zone = time.FixedZone("UTC+8", 8*3600)
 	}
-	for _, realm := range []string{"intl", "cn"} {
+	// 五个出口共用同一张账号限额表：三出口（CodeArts / 小浣熊 / QuWork）
+	// 的 Go 原生路径也要按 realm 覆盖 → global → 旧顶层字段的顺序取值。
+	for _, realm := range []string{"intl", "cn", "codearts", "raccoon", "quwork"} {
 		var g dailyGuard
 		for name, dest := range map[string]*int64{"daily_token_limit": &g.tokens, "daily_credit_limit": &g.credits, "model_daily_token_limit": &g.model} {
 			scopes := s.Limits[name]

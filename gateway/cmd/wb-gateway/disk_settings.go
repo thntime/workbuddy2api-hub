@@ -146,7 +146,8 @@ func diskSupportedGuards(m diskFields) bool {
 			return false
 		}
 		for scope, raw := range scopes {
-			if scope != "global" && scope != "cn" && scope != "intl" {
+			if scope != "global" && scope != "cn" && scope != "intl" &&
+				scope != "codearts" && scope != "raccoon" && scope != "quwork" {
 				return false
 			}
 			if string(raw) != "null" && !diskGuardValue(name, raw) {

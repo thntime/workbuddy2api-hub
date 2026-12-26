@@ -40,6 +40,7 @@ import wb_provider_catalog
 import wb_socks5
 
 import wb_activity
+import wb_outlet_limits
 import wb_settings
 import wb_time
 import wb_codearts_crypto as crypto
@@ -560,7 +561,7 @@ def _fmt_duration(seconds):
 # 账号
 # ---------------------------------------------------------------------------
 
-class CodeArtsAccount(object):
+class CodeArtsAccount(wb_outlet_limits.OutletGuardMixin):
     """一个华为云 CodeArts 账号；也是 wb-hub 回程处理器需要的账号表面。"""
 
     uid = ""
@@ -628,6 +629,15 @@ class CodeArtsAccount(object):
         self._credit_explicit_pending = 0.0
         self._credit_remain = None
         self._credit_at = 0.0
+        # 账号限额（wb_outlet_limits.apply_pool_limits 推送，不落盘）
+        self.daily_token_limit = 0
+        self.daily_tokens_today = None
+        self.daily_credit_limit = 0
+        self.daily_credits_today = None
+        self.model_daily_token_limit = 0
+        self.model_daily_tokens = None
+        self.reserve_limit = 0
+        self.free_models = frozenset()
 
     def chat_base_url(self):
         return SNAP_HOST
@@ -736,6 +746,18 @@ class CodeArtsAccount(object):
             "proxy": self.proxy,
             "note": self.note,
             "tasks_enabled": bool(self.tasks_enabled),
+            "daily_token_limit": int(self.daily_token_limit or 0),
+            "daily_tokens_today": self.daily_tokens_today,
+            "daily_limit_blocked": self.daily_limit_blocked(),
+            "daily_credit_limit": int(self.daily_credit_limit or 0),
+            "daily_credits_today": (round(float(self.daily_credits_today), 2)
+                                    if isinstance(self.daily_credits_today, (int, float))
+                                    else None),
+            "credit_limit_reached": self.credit_limit_reached(),
+            "model_daily_token_limit": int(self.model_daily_token_limit or 0),
+            "blocked_models": sorted(self.blocked_model_names()),
+            "reserve_limit": int(self.reserve_limit or 0),
+            "reserve_hit": self.reserve_hit(),
         }
 
     def healthy(self, now=None):
@@ -747,8 +769,21 @@ class CodeArtsAccount(object):
         now = now or time.time()
         if self.credit_exhausted(now):
             return False
+        if self.reserve_hit():
+            return False
+        if self.daily_limit_blocked():
+            return False
         return ((not self.disabled) and (not self.needs_relogin)
                 and now >= self.cool_until)
+
+    def available_credits(self):
+        """当前余额快照；未知返回 None（保留积分判定据此不拦）。"""
+        if self._credit_remain is None:
+            return None
+        try:
+            return float(self._credit_remain)
+        except (TypeError, ValueError):
+            return None
 
     def credit_exhausted(self, now=None):
         """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
@@ -981,7 +1016,7 @@ class CodeArtsPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = exhausted = 0
+        total = healthy = disabled = cooling = relogin = exhausted = limited = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -994,11 +1029,13 @@ class CodeArtsPool(object):
                 cooling += 1
             elif acct.credit_exhausted(now):
                 exhausted += 1
+            elif acct.reserve_hit() or acct.daily_limit_blocked() or acct.credit_limit_reached():
+                limited += 1
             else:
                 healthy += 1
         return {"total": total, "healthy": healthy, "disabled": disabled,
                 "cooling": cooling, "needs_relogin": relogin,
-                "exhausted": exhausted}
+                "exhausted": exhausted, "limited": limited}
 
     # ---- 增删启停 ----
     def add(self, auth):
@@ -1131,6 +1168,7 @@ class CodeArtsPool(object):
                 and (allowed_accounts is None or a.uid in allowed_accounts)
                 and a.healthy(now) and a.active_concurrent < a.max_concurrent
                 and a.model_usable(model, now)
+                and not a.model_guard_blocked(model)
             ]
             capable = [a for a in candidates if a.has_model(model)]
             pool = capable or candidates
@@ -1145,12 +1183,14 @@ class CodeArtsPool(object):
                 acct = self.get(uid)
                 if acct and acct.healthy(now) and acct.has_model(model) \
                         and acct.model_usable(model, now) \
+                        and not acct.model_guard_blocked(model) \
                         and acct.active_concurrent < acct.max_concurrent:
                     return acct
         candidates = [a for a in accounts
                       if a.uid not in exclude and (allowed_accounts is None or a.uid in allowed_accounts) and a.healthy(now)
                       and a.active_concurrent < a.max_concurrent
-                      and a.model_usable(model, now)]
+                      and a.model_usable(model, now)
+                      and not a.model_guard_blocked(model)]
         capable = [a for a in candidates if a.has_model(model)]
         pool = capable or candidates
         if not pool:
@@ -1198,7 +1238,7 @@ class CodeArtsPool(object):
         with self._release_cond:
             return self._release_cond.wait(max(0.0, float(timeout)))
 
-    def busy_accounts(self, exclude=None, allowed_accounts=None):
+    def busy_accounts(self, exclude=None, allowed_accounts=None, model=None):
         """健康、允许使用、但并发名额已满的账号。
 
         用来区分「账号池是空的/全在冷却」和「账号都在忙」：只有后者值得
@@ -1212,6 +1252,7 @@ class CodeArtsPool(object):
                 if acct.uid not in exclude
                 and (allowed_accounts is None or acct.uid in allowed_accounts)
                 and acct.healthy(now)
+                and (model is None or not acct.model_guard_blocked(model))
                 and acct.active_concurrent >= acct.max_concurrent]
 
     def note_success(self, acct):
@@ -3195,7 +3236,8 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
                 if misses <= 4:
                     continue
             busy = pool.busy_accounts(exclude=exclude,
-                                      allowed_accounts=allowed_accounts)
+                                      allowed_accounts=allowed_accounts,
+                                      model=model)
             if not busy and candidate is not None:
                 busy = [candidate]
             if not busy:
@@ -3306,6 +3348,7 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
     if last_error is not None:
         raise last_error
     reasons = []
+    limit_reasons = []
     now = time.time()
     for acct in list(pool.accounts):
         if acct.disabled:
@@ -3316,12 +3359,24 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
                            % (acct.nickname, acct.last_error or "refresh_token 已失效"))
         elif acct.cool_until > now:
             reasons.append("%s 冷却中：%s" % (acct.nickname, acct.last_error or "稍后重试"))
+        elif wb_outlet_limits.guard_reason(acct, model):
+            reason = wb_outlet_limits.guard_reason(acct, model)
+            text = "%s 已达%s（本地限额）" % (
+                acct.nickname,
+                wb_outlet_limits.REASON_LABELS.get(reason, reason))
+            reasons.append(text)
+            limit_reasons.append(text)
         elif not acct.model_usable(model):
             # 账号是健康的，只是这个号没这个模型。单独说清楚，别和「账号全废了」
             # 混成一句话——客户端据此决定是换模型还是换配置。
             reasons.append("%s 无此模型权限：%s"
                            % (acct.nickname, acct.model_unusable_reason(model) or "该模型不可用"))
     if reasons:
+        if len(limit_reasons) == len(reasons):
+            # 全部账号都被本地限额挡住：429 可重试，文案说清是限额而不是
+            # 「没有账号」——后者会让客户端当成配置错误。
+            raise CodeArtsBusy(
+                "CodeArts 全部账号已达本地账号限额：" + "；".join(reasons[:2]))
         raise CodeArtsUnavailable(
             "没有可用的 CodeArts 账号：" + "；".join(reasons[:2]))
     raise CodeArtsUnavailable(

@@ -1276,6 +1276,10 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
   table.data-cards td:not([data-label])::before{content:none}
   /* 限额表：护栏名与说明占整块，三个作用域各一行 */
   table.limits-cards td.limit-name{display:block;padding-bottom:6px}
+  /* 三出口列（CodeArts/小浣熊/QuWork）默认收起；勾上「分别设置各出口」由
+     toggleLimitRealms 给表加 .limit-show-realms 才显示。不用 inline style，
+     免得把设置页的 inline style 数推过 tailwind pilot 的上限。 */
+  table.limits-cards:not(.limit-show-realms) .limit-outlet-col{display:none}
   table.data-cards td[colspan]{grid-column:span 6;justify-content:center;text-align:center!important}
   table.data-cards td[colspan]::before{content:none}
   /* 冷却 / 达限整行走左对齐：它属于账号卡片的一部分，跟账号名对齐才像同一块
@@ -5301,6 +5305,9 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "；需要时可单独给某一版本设值，留空即": "; optionally override per realm—leave blank to",
     "。每条护栏填 0 表示关闭该项。": ". Set any guardrail to 0 to disable it.",
     "分别设置国际版 / 国内版": "Configure Global / China separately",
+    "分别设置各出口": "Configure per exit",
+    "CodeArts、小浣熊、QuWork 三个出口同样适用这四条账号护栏（临期两条不适用）。": "The same four account guardrails also apply to CodeArts, Raccoon and QuWork (the two expiring-credit rules do not apply).",
+    "不适用于该出口": "Not applicable to this exit",
     "保存限额": "Save limits",
     "护栏": "Guardrail",
     "账号当日消耗的 token 达到该值后暂停接单，请求自动切到其他账号；本地时间 0 点后自动恢复。与「保留积分」各自独立，任一命中都会暂停接单。": "Pauses routing to an account once its daily token total reaches this value and fails over automatically; resets at local midnight. Independent from Reserve credits—either rule pauses the account.",
@@ -13579,6 +13586,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <option value="disabled">已停用</option>
         <option value="reserve">保留积分暂停</option>
         <option value="exhausted">额度耗尽</option>
+        <option value="daily">每日 Token 限额</option>
+        <option value="credit">每日积分限额</option>
+        <option value="modellimit">按模型限额</option>
       </select>
       <select id="quworkGroupFilter" aria-label="账号分组" onchange="QuWorkAccounts.filterChange('group', this.value)">
         <option value="">全部分组</option>
@@ -14990,14 +15000,14 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div>
           <h2 class="tw-section-title">账号限额 <em id="setLimitsState"></em></h2>
           <div class="tw-help">
-            六条护栏默认按<b>全局默认</b>生效，同时作用于<b>国际版</b>与<b>国内版</b>；需要时可单独给某一版本设值，留空即<b>继承全局</b>。每条护栏填 0 表示关闭该项。
+            六条护栏默认按<b>全局默认</b>生效，同时作用于<b>国际版</b>与<b>国内版</b>；需要时可单独给某一版本设值，留空即<b>继承全局</b>。每条护栏填 0 表示关闭该项。CodeArts、小浣熊、QuWork 三个出口同样适用这四条账号护栏（临期两条不适用）。
           </div>
         </div>
         <div class="tw-form-actions">
           <label class="tw-check-row">
             <input id="setLimitsPerRealm" type="checkbox" class="tw-check"
                    onchange="toggleLimitRealms(this.checked)">
-            分别设置国际版 / 国内版
+            分别设置各出口
           </label>
           <button onclick="saveLimits(this)">保存限额</button>
         </div>
@@ -15007,10 +15017,13 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <table class="data-cards limits-cards">
           <thead>
             <tr>
-              <th style="min-width:240px;width:46%">护栏</th>
-              <th style="width:18%">全局默认</th>
-              <th class="limit-realm-col" style="width:18%;display:none">国际版</th>
-              <th class="limit-realm-col" style="width:18%;display:none">国内版</th>
+              <th style="min-width:200px;width:28%">护栏</th>
+              <th style="width:12%">全局默认</th>
+              <th class="limit-realm-col" style="width:12%;display:none">国际版</th>
+              <th class="limit-realm-col" style="width:12%;display:none">国内版</th>
+              <th class="limit-realm-col" style="width:12%;display:none">CodeArts</th>
+              <th class="limit-realm-col" style="width:12%;display:none">小浣熊</th>
+              <th class="limit-realm-col" style="width:12%;display:none">QuWork</th>
             </tr>
           </thead>
           <tbody>
@@ -15024,6 +15037,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalReserve" class="limit-input" type="number" min="0" step="1" value="0"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlReserve" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnReserve" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><input id="limitCodeartsReserve" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><input id="limitRaccoonReserve" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><input id="limitQuworkReserve" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
             </tr>
             <tr>
               <td class="limit-name">
@@ -15035,6 +15051,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalDailyToken" class="limit-input" type="number" min="0" step="1000000" value="0"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><input id="limitCodeartsDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><input id="limitRaccoonDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><input id="limitQuworkDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
             </tr>
             <tr>
               <td class="limit-name">
@@ -15046,6 +15065,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalDailyCredit" class="limit-input" type="number" min="0" step="1" value="0"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlDailyCredit" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnDailyCredit" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><input id="limitCodeartsDailyCredit" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><input id="limitRaccoonDailyCredit" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><input id="limitQuworkDailyCredit" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
             </tr>
             <tr>
               <td class="limit-name">
@@ -15057,6 +15079,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalModelDailyToken" class="limit-input" type="number" min="0" step="1000000" value="0"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlModelDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnModelDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><input id="limitCodeartsModelDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><input id="limitRaccoonModelDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><input id="limitQuworkModelDailyToken" class="limit-input" type="number" min="0" step="1000000" placeholder="继承全局"></td>
             </tr>
             <tr>
               <td class="limit-name">
@@ -15095,6 +15120,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalExpiringWindow" class="limit-input" type="number" min="0" step="1" value="7"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlExpiringWindow" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnExpiringWindow" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><span class="limit-na" title="不适用于该出口">—</span></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><span class="limit-na" title="不适用于该出口">—</span></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><span class="limit-na" title="不适用于该出口">—</span></td>
             </tr>
             <tr>
               <td class="limit-name">
@@ -15106,6 +15134,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td data-label="全局默认"><input id="limitGlobalExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" value="70"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="CodeArts"><span class="limit-na" title="不适用于该出口">—</span></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="小浣熊"><span class="limit-na" title="不适用于该出口">—</span></td>
+              <td class="limit-realm-col limit-outlet-col" data-label="QuWork"><span class="limit-na" title="不适用于该出口">—</span></td>
             </tr>
           </tbody>
         </table>
@@ -17347,7 +17378,9 @@ window.QuWorkAccounts = window.QuWorkAccounts || {
   isLoaded: function(){ return false; },
   healthy: function(a){
     if(!a) return false;
-    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted
+       || a.daily_limit_blocked || a.credit_limit_reached
+       || (a.blocked_models && a.blocked_models.length)) return false;
     return !String(a.last_error || a.reason || "").trim();
   },
   ensureLoaded: function(){ return Promise.resolve(null); },
@@ -18106,7 +18139,13 @@ function renderCodeartsAccounts(r){
     if(a.disabled) status = '<span class="badge bad mini" title="' + escapeHtml(a.reason || '') + '">已停用</span>';
     else if(a.needs_relogin) status = '<span class="badge bad mini" title="' + escapeHtml(a.reason || '') + '">需重新登录</span>';
     else if(a.cooling) status = '<span class="badge warn mini" title="' + escapeHtml(a.reason || '') + '">' + (a.cooldown_for ? '冷却 ' + fmtLeft(a.cooldown_for) : '冷却中') + '</span>';
+    else if(a.reserve_hit) status = '<span class="badge warn mini" title="余额已降至保留积分阈值以下，暂停接单">保留积分暂停</span>';
+    else if(a.daily_limit_blocked) status = '<span class="badge warn mini" title="今日 Token 已达本地每日 Token 限额，本地 0 点后自动恢复">每日 Token 限额</span>';
+    else if(a.credit_limit_reached) status = '<span class="badge warn mini" title="今日积分已达本地每日积分限额，仅目录标 x0 的免费模型继续放行">每日积分限额</span>';
     else if(a.credits && Number(a.credits.remain) <= 0) status = '<span class="badge warn mini" title="积分用尽，免费模型仍可用">额度耗尽</span>';
+    if(!a.disabled && !a.needs_relogin && !a.cooling && (a.blocked_models || []).length){
+      status += ' <span class="badge warn mini" title="达到按模型每日 Token 限额：' + escapeHtml(a.blocked_models.join(", ")) + '">模型限额(' + a.blocked_models.length + ')</span>';
+    }
     const reason = (a.disabled || a.needs_relogin || a.cooling) && a.reason
       ? '<div class="cc-reason" title="' + escapeHtml(a.reason) + '">' + escapeHtml(a.reason) + '</div>'
       : '';
@@ -19000,6 +19039,11 @@ function raccoonAccountRowHtml(a){
   else if(a.reserve_hit) status = '<span class="badge warn mini" title="余额已降至保留积分阈值以下">保留积分暂停</span>';
   else if(a.cooling) status = '<span class="badge warn mini">冷却中</span>';
   else if(a.credit_exhausted) status = '<span class="badge warn mini" title="积分已耗尽，刷新余额或签到到账后自动恢复">额度耗尽</span>';
+  else if(a.daily_limit_blocked) status = '<span class="badge warn mini" title="今日 Token 已达本地每日 Token 限额，本地 0 点后自动恢复">每日 Token 限额</span>';
+  else if(a.credit_limit_reached) status = '<span class="badge warn mini" title="今日积分已达本地每日积分限额，仅目录标 x0 的免费模型继续放行">每日积分限额</span>';
+  if(!a.disabled && !a.needs_relogin && !a.cooling && (a.blocked_models || []).length){
+    status += ' <span class="badge warn mini" title="达到按模型每日 Token 限额：' + escapeHtml(a.blocked_models.join(", ")) + '">模型限额(' + a.blocked_models.length + ')</span>';
+  }
   const mcKeys = a.model_cooldowns ? Object.keys(a.model_cooldowns) : [];
   if(!a.disabled && !a.needs_relogin && !a.cooling && mcKeys.length){
     const mcTip = mcKeys.map(k => k + " " + a.model_cooldowns[k] + "s").join(", ");
@@ -30512,14 +30556,20 @@ const LIMIT_FIELDS = [
   {key:'daily_token_limit',       id:'DailyToken',      label:'每日 Token 限额'},
   {key:'daily_credit_limit',      id:'DailyCredit',     label:'每日积分限额'},
   {key:'model_daily_token_limit', id:'ModelDailyToken', label:'按模型每日 Token 限额'},
-  {key:'expiring_window_days',    id:'ExpiringWindow',  label:'临期积分优先'},
-  {key:'expiring_share_cap',      id:'ExpiringShareCap',label:'临期优先份额上限'},
+  {key:'expiring_window_days',    id:'ExpiringWindow',  label:'临期积分优先', pref:true},
+  {key:'expiring_share_cap',      id:'ExpiringShareCap',label:'临期优先份额上限', pref:true},
 ];
 const LIMIT_SCOPES = [
-  {scope:'global', prefix:'Global', label:'全局默认'},
-  {scope:'intl',   prefix:'Intl',   label:'国际版'},
-  {scope:'cn',     prefix:'Cn',     label:'国内版'},
+  {scope:'global',   prefix:'Global',   label:'全局默认'},
+  {scope:'intl',     prefix:'Intl',     label:'国际版'},
+  {scope:'cn',       prefix:'Cn',       label:'国内版'},
+  {scope:'codearts', prefix:'Codearts', label:'CodeArts'},
+  {scope:'raccoon',  prefix:'Raccoon',  label:'小浣熊'},
+  {scope:'quwork',   prefix:'Quwork',   label:'QuWork'},
 ];
+// 积分保护（credit_guard）只服务 WorkBuddy 两出口；别跟着账号限额的
+// 五作用域一起扩，界面也只有 global/intl/cn 三组输入框。
+const CREDIT_GUARD_SCOPES = LIMIT_SCOPES.slice(0, 3);
 
 function limitEl(prefix, id){
   return document.getElementById('limit' + prefix + id);
@@ -30534,7 +30584,7 @@ function guardInput(scope, field){
 }
 
 function syncCreditGuard(){
-  for(const {scope} of LIMIT_SCOPES.slice(1)){
+  for(const {scope} of CREDIT_GUARD_SCOPES.slice(1)){
     const inherited = guardInput(scope, 'inherit').checked;
     for(const field of GUARD_FIELDS){
       const input = guardInput(scope, field);
@@ -30552,7 +30602,7 @@ function editCreditGuard(){
 }
 
 function applyCreditGuard(config){
-  for(const {scope} of LIMIT_SCOPES){
+  for(const {scope} of CREDIT_GUARD_SCOPES){
     const values = config?.[scope];
     if(scope !== 'global') guardInput(scope, 'inherit').checked = values == null;
     for(const field of GUARD_FIELDS){
@@ -30568,7 +30618,7 @@ function applyCreditGuard(config){
 
 async function saveCreditGuard(btn){
   const credit_guard = {};
-  for(const {scope} of LIMIT_SCOPES){
+  for(const {scope} of CREDIT_GUARD_SCOPES){
     if(scope !== 'global' && guardInput(scope, 'inherit').checked){
       credit_guard[scope] = null;
       continue;
@@ -30623,6 +30673,9 @@ function limitBadge(entry){
 function toggleLimitRealms(show){
   document.querySelectorAll('.limit-realm-col').forEach(el => {
     el.style.display = show ? '' : 'none';
+  });
+  document.querySelectorAll('.limits-cards').forEach(t => {
+    t.classList.toggle('limit-show-realms', !!show);
   });
 }
 
@@ -30681,7 +30734,8 @@ async function saveLimits(btn){
       toast('「' + field.label + '」的全局默认请填 0 或正整数', 'warn'); return;
     }
     const entry = {global: globalValue};
-    for(const {scope, prefix, label} of LIMIT_SCOPES.slice(1)){
+    const fieldScopes = field.pref ? LIMIT_SCOPES.slice(0, 3) : LIMIT_SCOPES;
+    for(const {scope, prefix, label} of fieldScopes.slice(1)){
       const raw = limitFormValue(prefix, field);
       // 收起分版本、或该版本留空，都表示“继承全局”；服务端收到 null 会清掉旧覆盖值。
       if(!showRealms || raw === ''){ entry[scope] = null; continue; }

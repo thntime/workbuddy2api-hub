@@ -33,6 +33,7 @@ import uuid
 
 import wb_settings
 import wb_activity
+import wb_outlet_limits
 import wb_go_outbound
 import wb_identity
 import wb_outbound
@@ -757,7 +758,7 @@ def delete_auth(accounts_dir, uid, path=None):
 # 账号与账号池
 # ---------------------------------------------------------------------------
 
-class RaccoonAccount(object):
+class RaccoonAccount(wb_outlet_limits.OutletGuardMixin):
     """一个商汤小浣熊账号。"""
 
     realm = "raccoon"
@@ -797,6 +798,15 @@ class RaccoonAccount(object):
         self.group = ""
         self.weight = 1
         self.reserve_credits = None
+        # 账号限额（wb_outlet_limits.apply_pool_limits 推送，不落盘）
+        self.daily_token_limit = 0
+        self.daily_tokens_today = None
+        self.daily_credit_limit = 0
+        self.daily_credits_today = None
+        self.model_daily_token_limit = 0
+        self.model_daily_tokens = None
+        self.reserve_limit = 0
+        self.free_models = frozenset()
         self.disabled_models = []
         self.tasks_enabled = True
         self.info = None
@@ -909,7 +919,9 @@ class RaccoonAccount(object):
     def reserve_hit(self):
         with self._lock:
             rc = self.reserve_credits
-        if rc is None or rc <= 0:
+        if rc is None:
+            rc = getattr(self, "reserve_limit", 0) or 0
+        if rc <= 0:
             return False
         avail = self.available_credits()
         if avail is None:
@@ -942,6 +954,8 @@ class RaccoonAccount(object):
         if self.reserve_hit():
             return False
         if self.credit_exhausted(now):
+            return False
+        if self.daily_limit_blocked():
             return False
         return ((not self.disabled) and (not self.needs_relogin)
                 and now >= self.cool_until)
@@ -1149,6 +1163,17 @@ class RaccoonAccount(object):
             "reserve_credits": self.reserve_credits,
             "reserve_hit": self.reserve_hit(),
             "credit_exhausted": self.credit_exhausted(now),
+            "daily_token_limit": int(self.daily_token_limit or 0),
+            "daily_tokens_today": self.daily_tokens_today,
+            "daily_limit_blocked": self.daily_limit_blocked(),
+            "daily_credit_limit": int(self.daily_credit_limit or 0),
+            "daily_credits_today": (round(float(self.daily_credits_today), 2)
+                                    if isinstance(self.daily_credits_today, (int, float))
+                                    else None),
+            "credit_limit_reached": self.credit_limit_reached(),
+            "model_daily_token_limit": int(self.model_daily_token_limit or 0),
+            "blocked_models": sorted(self.blocked_model_names()),
+            "reserve_limit": int(self.reserve_limit or 0),
             "disabled_models": list(self.disabled_models),
             "tasks_enabled": bool(self.tasks_enabled),
         }
@@ -1281,7 +1306,7 @@ class RaccoonPool(object):
 
     def stats(self):
         now = time.time()
-        total = healthy = disabled = cooling = relogin = exhausted = 0
+        total = healthy = disabled = cooling = relogin = exhausted = limited = 0
         with self._lock:
             accounts = list(self.accounts)
         for acct in accounts:
@@ -1294,6 +1319,8 @@ class RaccoonPool(object):
                 cooling += 1
             elif acct.credit_exhausted(now):
                 exhausted += 1
+            elif acct.reserve_hit() or acct.daily_limit_blocked() or acct.credit_limit_reached():
+                limited += 1
             else:
                 healthy += 1
         return {
@@ -1303,6 +1330,7 @@ class RaccoonPool(object):
             "cooling": cooling,
             "needs_relogin": relogin,
             "exhausted": exhausted,
+            "limited": limited,
         }
 
     def add(self, auth):
@@ -1509,6 +1537,7 @@ class RaccoonPool(object):
                 and a.healthy(now)
                 and a.active_concurrent < a.max_concurrent
                 and a.model_usable(model, now)
+                and not a.model_guard_blocked(model)
             ]
             capable = [a for a in candidates if a.has_model(model)]
             pool = capable or candidates
@@ -1521,6 +1550,7 @@ class RaccoonPool(object):
             acct = self.get(sticky_uid)
             if (acct and acct.healthy(now) and acct.has_model(model)
                     and acct.model_usable(model, now)
+                    and not acct.model_guard_blocked(model)
                     and acct.active_concurrent < acct.max_concurrent):
                 return acct
         candidates = [
@@ -1530,6 +1560,7 @@ class RaccoonPool(object):
             and a.healthy(now)
             and a.active_concurrent < a.max_concurrent
             and a.model_usable(model, now)
+            and not a.model_guard_blocked(model)
         ]
         capable = [a for a in candidates if a.has_model(model)]
         pool = capable or candidates
@@ -1582,7 +1613,7 @@ class RaccoonPool(object):
         with self._release_cond:
             return self._release_cond.wait(max(0.0, float(timeout)))
 
-    def busy_accounts(self, exclude=None, allowed_accounts=None):
+    def busy_accounts(self, exclude=None, allowed_accounts=None, model=None):
         exclude = set(exclude or ())
         now = time.time()
         with self._lock:
@@ -1592,6 +1623,7 @@ class RaccoonPool(object):
             if a.uid not in exclude
             and (allowed_accounts is None or a.uid in allowed_accounts)
             and a.healthy(now)
+            and (model is None or not a.model_guard_blocked(model))
             and a.active_concurrent >= a.max_concurrent
         ]
 
@@ -3083,6 +3115,10 @@ def fetch_models(acct, cfg=None, timeout=20.0):
                     meta["maxOutputTokens"] = int(item["max_tokens"])
                 if item.get("vision"):
                     meta["supportsImages"] = True
+                if item.get("credits"):
+                    # 给 Go 网关的每日积分限额用：目录里标 x0/x0.00 的模型
+                    # 在达线后仍放行。
+                    meta["credits"] = item["credits"]
                 if item.get("reasoning"):
                     meta["supportsReasoning"] = True
                     r_meta = {}
@@ -3728,7 +3764,8 @@ def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=
         acct = pool.pick(model=requested_model, session_key=session_key,
                          exclude=exclude, allowed_accounts=allowed_accounts)
         if acct is None:
-            busy = pool.busy_accounts(exclude=exclude, allowed_accounts=allowed_accounts)
+            busy = pool.busy_accounts(exclude=exclude, allowed_accounts=allowed_accounts,
+                                      model=requested_model)
             remaining = wait_deadline - time.time()
             if busy and remaining > 0.05:
                 pool.wait_for_slot(min(remaining, 0.5))
@@ -3825,6 +3862,22 @@ def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=
             raise
     if last_error is not None:
         raise last_error
+    limit_blocked = []
+    now = time.time()
+    for acct in list(pool.accounts):
+        if acct.uid in exclude or acct.disabled or acct.needs_relogin:
+            continue
+        if acct.cool_until > now:
+            continue
+        reason = wb_outlet_limits.guard_reason(acct, requested_model)
+        if reason:
+            limit_blocked.append("%s 已达%s" % (
+                acct.nickname,
+                wb_outlet_limits.REASON_LABELS.get(reason, reason)))
+    if limit_blocked:
+        raise RaccoonBusy(
+            "小浣熊全部账号已达本地账号限额：" + "；".join(limit_blocked[:2]),
+            status=429)
     raise RaccoonUnavailable(
         "没有可用的小浣熊账号：请在看板「账号」页添加并启用至少一个账号。")
 

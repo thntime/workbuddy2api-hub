@@ -36,7 +36,8 @@
     wechat_required: "需绑微信", not_claimable: "不可领", claim_failed: "签到失败",
     error: "失败", unknown: "未知", exhausted: "已领完", sold_out: "已领完", no_stock: "已领完"};
   var QW_STATUS_LABEL = {disabled: "已停用", relogin: "需重新登录", cooling: "冷却中",
-    reserve: "保留积分暂停", exhausted: "额度耗尽", error: "有错误", healthy: "可用"};
+    reserve: "保留积分暂停", exhausted: "额度耗尽", error: "有错误", healthy: "可用",
+    daily: "每日 Token 限额", credit: "每日积分限额", modellimit: "模型限额"};
   var QW_FILTERS = {query: "", status: "all", group: ""};
   var QW_USAGE_BY_ACCOUNT = {};
   var QW_USAGE_TODAY = {};
@@ -90,6 +91,9 @@
     if(a.cooling) return "cooling";
     if(a.reserve_hit) return "reserve";
     if(a.credit_exhausted) return "exhausted";
+    if(a.daily_limit_blocked) return "daily";
+    if(a.credit_limit_reached) return "credit";
+    if(a.blocked_models && a.blocked_models.length) return "modellimit";
     if(String(a.last_error || a.reason || "").trim()) return "error";
     return "healthy";
   };
@@ -292,7 +296,10 @@
     var label = QW_STATUS_LABEL[st] || st;
     var err = String(a.last_error || a.reason || "").trim();
     var tip = st === "cooling" ? (a.until ? "冷却至 " + a.until : "冷却中")
-      : (st === "error" ? err : (st === "reserve" ? "余额已降至保留积分阈值以下，暂停接单" : ""));
+      : (st === "error" ? err : (st === "reserve" ? "余额已降至保留积分阈值以下，暂停接单"
+      : (st === "daily" ? "今日 Token 已达本地每日 Token 限额，本地 0 点后自动恢复"
+      : (st === "credit" ? "今日积分已达本地每日积分限额，仅目录标 x0 的免费模型继续放行"
+      : (st === "modellimit" ? "达到按模型每日 Token 限额：" + (a.blocked_models || []).join(", ") : "")))));
     var out = '<span class="badge ' + cls + ' mini"' + (tip ? ' title="' + qwEsc(tip) + '"' : '') + '>' + label + '</span>';
     if(a.tasks_enabled === false) out += ' <span class="badge s mini" title="自动任务已关闭">任务关</span>';
     var active = (a.active_concurrent != null) ? a.active_concurrent : 0;
@@ -1469,7 +1476,9 @@
   /* 账号健康口径：概览卡、pulse 健康图、控制台健康条共用同一判断。 */
   function quworkHealthy(a){
     if(!a) return false;
-    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted) return false;
+    if(a.disabled || a.needs_relogin || a.cooling || a.reserve_hit || a.credit_exhausted
+       || a.daily_limit_blocked || a.credit_limit_reached
+       || (a.blocked_models && a.blocked_models.length)) return false;
     return !String(a.last_error || a.reason || "").trim();
   }
   function quworkSetFilters(patch){

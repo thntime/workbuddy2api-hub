@@ -1228,8 +1228,16 @@ def set_auth_disabled(accounts_dir, disabled):
 LIMIT_KEYS = ("reserve_credits", "daily_token_limit",
               "daily_credit_limit", "model_daily_token_limit",
               "expiring_window_days", "expiring_share_cap")
-LIMIT_REALMS = ("intl", "cn")
+LIMIT_REALMS = ("intl", "cn", "codearts", "raccoon", "quwork")
 LIMIT_SCOPES = ("global",) + LIMIT_REALMS
+# 临期积分偏好只服务 WorkBuddy 两出口；三条新出口没有积分包到期排序，
+# 不接受它们的作用域，界面在对应格写「—」。
+LIMIT_PREFERENCE_KEYS = ("expiring_window_days", "expiring_share_cap")
+LIMIT_PREFERENCE_REALMS = ("intl", "cn")
+# credit_guard 是 WorkBuddy 两出口的积分保护策略，和上面的账号限额不是
+# 同一套作用域：别跟着 LIMIT_REALMS 一起扩到三出口。
+CREDIT_GUARD_REALMS = ("intl", "cn")
+CREDIT_GUARD_SCOPES = ("global",) + CREDIT_GUARD_REALMS
 LIMITS_KEY = "limits"
 
 _CREDIT_GUARD_DEFAULT = {"new_session": 0, "precheck": False, "fallback": 0, "stale_hours": 0}
@@ -1253,10 +1261,10 @@ def _credit_guard_scope(scope, raw):
 
 def validate_credit_guard(raw):
     """Validate a full replacement. Omitted regional overrides revert to inheritance."""
-    if not isinstance(raw, dict) or raw.keys() - set(LIMIT_SCOPES):
+    if not isinstance(raw, dict) or raw.keys() - set(CREDIT_GUARD_SCOPES):
         raise ValueError("credit_guard must be an object with global and optional intl, cn")
     return {scope: None if scope != "global" and raw.get(scope) is None
-            else _credit_guard_scope(scope, raw.get(scope)) for scope in LIMIT_SCOPES}
+            else _credit_guard_scope(scope, raw.get(scope)) for scope in CREDIT_GUARD_SCOPES}
 
 
 def credit_guard_config(accounts_dir):
@@ -1264,7 +1272,7 @@ def credit_guard_config(accounts_dir):
     raw = load(accounts_dir).get("credit_guard")
     config = {"global": dict(_CREDIT_GUARD_DEFAULT), "intl": None, "cn": None}
     if isinstance(raw, dict):
-        for scope in LIMIT_SCOPES:
+        for scope in CREDIT_GUARD_SCOPES:
             if raw.get(scope) is not None:
                 try:
                     config[scope] = _credit_guard_scope(scope, raw[scope])
@@ -1276,7 +1284,7 @@ def credit_guard_config(accounts_dir):
 
 def credit_guard(accounts_dir, realm=None):
     config = credit_guard_config(accounts_dir)
-    if realm in LIMIT_REALMS and config[realm] is not None:
+    if realm in CREDIT_GUARD_REALMS and config[realm] is not None:
         return config[realm]
     return config["global"]
 
@@ -1305,7 +1313,8 @@ def _default_global(key):
 
 def _empty_limit_entry(key=None):
     """One guard: a global default plus a slot per realm (None = inherit)."""
-    return {"global": _default_global(key), "intl": None, "cn": None}
+    return {"global": _default_global(key),
+            **{realm: None for realm in LIMIT_REALMS}}
 
 
 def _coerce_global(value):
@@ -1362,11 +1371,14 @@ def _normalize_limits(raw):
         # kept as one, so a saved "off" never silently comes back on.
         global_value = (_default_global(key) if global_raw is None
                         else _coerce_global(global_raw))
-        limits[key] = {
-            "global": global_value,
-            "intl": _coerce_override(entry.get("intl")),
-            "cn": _coerce_override(entry.get("cn")),
-        }
+        row = {"global": global_value}
+        for realm in LIMIT_REALMS:
+            if (key in LIMIT_PREFERENCE_KEYS
+                    and realm not in LIMIT_PREFERENCE_REALMS):
+                row[realm] = None
+            else:
+                row[realm] = _coerce_override(entry.get(realm))
+        limits[key] = row
     return limits
 
 
@@ -1429,6 +1441,9 @@ def limit_values_many(accounts_dir, keys):
         global_value = entry.get("global") or 0
         values = {"global": global_value}
         for realm in LIMIT_REALMS:
+            if (key in LIMIT_PREFERENCE_KEYS
+                    and realm not in LIMIT_PREFERENCE_REALMS):
+                continue
             override = entry.get(realm)
             values[realm] = global_value if override is None else override
         out[key] = values
@@ -1455,6 +1470,8 @@ def set_limit(accounts_dir, key, scope, value):
         raise ValueError("unknown limit: %s" % key)
     if scope not in LIMIT_SCOPES:
         raise ValueError("unknown scope: %s" % scope)
+    if key in LIMIT_PREFERENCE_KEYS and scope not in ("global",) + LIMIT_PREFERENCE_REALMS:
+        raise ValueError("scope %s is not supported by %s" % (scope, key))
     with _lock:
         data = load(accounts_dir)
         raw = data.get(LIMITS_KEY)

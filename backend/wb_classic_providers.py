@@ -24,6 +24,7 @@ class ProviderRoutes:
             # 本地配置问题，按 400 回：502 会让人以为上游坏了。
             raise wb_codearts.CodeArtsBadRequest(
                 "CodeArts 出口未启用：请到设置页打开「启用 CodeArts 出口」。")
+        app.apply_outlet_guards()
         body = wb_codearts.build_chat_body(payload, session_key)
         stream, account, model = wb_codearts.open_chat(
             cfg, body, session_key, allowed_accounts=self._key_allowed_accounts())
@@ -211,6 +212,7 @@ class ProviderRoutes:
         if not wb_raccoon.configured_config(cfg):
             raise wb_raccoon.RaccoonBadRequest(
                 "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。")
+        app.apply_outlet_guards()
         body, turn_title = wb_raccoon.build_chat_body(payload, cfg)
         stream, account, model = wb_raccoon.open_chat(
             cfg, body, session_key, allowed_accounts=self._key_allowed_accounts(),
@@ -363,6 +365,7 @@ class ProviderRoutes:
         if not wb_quwork.configured_config(cfg):
             raise wb_quwork.QuWorkBadRequest(
                 "QuWork 出口未启用：请到设置页打开「启用 QuWork 出口」。")
+        app.apply_outlet_guards()
         body = wb_quwork.build_chat_body(payload, cfg)
         stream, account, model = wb_quwork.open_chat(
             cfg, body, session_key, allowed_accounts=self._key_allowed_accounts())
