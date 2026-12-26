@@ -281,6 +281,23 @@ class OutletGuardTests(unittest.TestCase):
                 acct.reserve_credits = None                # 回落新设置
                 self.assertFalse(acct.reserve_hit())
 
+    def test_codearts_manual_reserve_override(self):
+        with tempfile.TemporaryDirectory(prefix="outlet-g6ca-") as d:
+            wb_settings.set_limit(d, "reserve_credits", "codearts", 5)
+            acct = self._codearts("ca-manual", credits=10.0)
+            wb_outlet_limits.apply_pool_limits(self.pool, "codearts", _guards(d), stats=_stats())
+            self.assertEqual(acct.reserve_limit, 5)
+            self.assertFalse(acct.reserve_hit())   # 10 > 5，继承值未触发
+            acct.reserve_credits = 20               # 单账号覆盖更高：优先
+            self.assertTrue(acct.reserve_hit())
+            self.assertFalse(acct.healthy())
+            acct.reserve_credits = 0                # 显式 0 = 关闭保留
+            self.assertFalse(acct.reserve_hit())
+            acct.reserve_credits = None             # 留空回落设置 5
+            self.assertFalse(acct.reserve_hit())
+            acct._credit_remain = 5.0
+            self.assertTrue(acct.reserve_hit())
+
     def test_raccoon_quwork_credit_spend_from_balance_drop(self):
         for realm, cls in (("raccoon", wb_raccoon.RaccoonAccount),
                            ("quwork", quwork_accounts.QuWorkAccount)):

@@ -60,6 +60,7 @@ try {
             codeartsAccountAction: codeartsAccountAction,
             codeartsCheckinAll: codeartsCheckinAll,
             codeartsSetProxy: codeartsSetProxy,
+            codeartsSetReserve: codeartsSetReserve,
             refreshCodeartsCredits: refreshCodeartsCredits,
             loadCodeartsOverview: loadCodeartsOverview,
             setUsage: function(all, today){ USAGE_BY_ACCOUNT = all; USAGE_TODAY_BY_ACCOUNT = today; },
@@ -141,11 +142,14 @@ assert.ok(usageRow1.includes('data-tip="今日请求 1 次 · 今日 Token 678 �
 assert.ok(usageRow2.includes('acct-usage-empty'), '无用量账号应显示 —');
 assert.ok(!usageRow2.includes('data-sort="12345"'), '用量不能串到别的账号');
 
-// 保留积分列：只读显示设置里解析出的生效值 reserve_limit；0 显示「不保留」。
-const reserveAccount = function(uid, name, limit){
-  return {uid: uid, nickname: name, disabled: false, cooling: false, proxy_slot: '',
+// 保留积分列：可编辑单账号覆盖 reserve_credits；留空 placeholder 继承设置里
+// 解析出的生效值 reserve_limit，0 显示「不保留」。
+const reserveAccount = function(uid, name, limit, override){
+  const account = {uid: uid, nickname: name, disabled: false, cooling: false, proxy_slot: '',
           note: '', tasks_enabled: true, token_remaining: '1h0m0s', expires_at: '',
           active_concurrent: 0, max_concurrent: 5, checkin: null, reserve_limit: limit};
+  if(override !== undefined) account.reserve_credits = override;
+  return account;
 };
 api.renderCodeartsAccounts({stats: {total: 2, healthy: 2},
   accounts: [reserveAccount('u-res-77', '保留77', 77), reserveAccount('u-res-0', '保留0', 0)]});
@@ -155,14 +159,34 @@ const reserveRows = box.innerHTML.split('<tr');
 const reserveRow77 = reserveRows.find(r => r.includes('保留77')) || '';
 const reserveRow0 = reserveRows.find(r => r.includes('保留0')) || '';
 assert.ok(reserveRow77.includes('data-label="保留积分"'), 'CodeArts 账号行应有保留积分列');
-assert.ok(reserveRow77.includes('data-sort="77"') && reserveRow77.includes('>77<'),
-  '应显示生效的保留积分 77');
-assert.ok(!reserveRow77.includes('>不保留<'), '77 时不应显示不保留');
-assert.ok(reserveRow0.includes('data-sort="0"') && reserveRow0.includes('>不保留<'),
+assert.ok(reserveRow77.includes('data-sort="77"') && reserveRow77.includes('placeholder="77"'),
+  '留空时应显示继承的保留积分 77（placeholder）');
+assert.ok(reserveRow77.includes('class="acct-reserve-input"') && reserveRow77.includes('value=""'),
+  '保留积分列应是留空的数字输入框');
+assert.ok(reserveRow77.includes('onchange="codeartsSetReserve(&quot;u-res-77&quot;'),
+  '保留积分输入框应调用 codeartsSetReserve');
+assert.ok(!reserveRow77.includes('placeholder="不保留"'), '77 时不应显示不保留');
+assert.ok(reserveRow0.includes('data-sort="0"') && reserveRow0.includes('placeholder="不保留"'),
   '保留积分为 0 应显示不保留');
 api.renderCodeartsAccounts({stats: {total: 1, healthy: 1},
   accounts: [reserveAccount('u-res-88', '保留88', 88)]});
-assert.ok(box.innerHTML.includes('>88<'), '设置里的保留积分改成 88 后，再渲染应显示 88');
+assert.ok(box.innerHTML.includes('placeholder="88"'), '设置里的保留积分改成 88 后，再渲染应显示 88');
+api.renderCodeartsAccounts({stats: {total: 3, healthy: 3}, accounts: [
+  reserveAccount('u-res-override', '覆盖20', 77, 20),
+  reserveAccount('u-res-explicit-zero', '覆盖0', 77, 0),
+  reserveAccount('u-res-cleared', '已清空', 77, null),
+]});
+const overrideRows = box.innerHTML.split('<tr');
+const overrideRow = overrideRows.find(r => r.includes('覆盖20')) || '';
+const explicitZeroRow = overrideRows.find(r => r.includes('覆盖0')) || '';
+const clearedRow = overrideRows.find(r => r.includes('已清空')) || '';
+assert.ok(overrideRow.includes('value="20"') && overrideRow.includes('data-sort="20"'),
+  '单账号覆盖 20 应优先于设置值 77，并作为排序值');
+assert.ok(overrideRow.includes('placeholder=""'), '有单账号覆盖时 placeholder 应为空');
+assert.ok(explicitZeroRow.includes('value="0"') && explicitZeroRow.includes('data-sort="0"')
+  && explicitZeroRow.includes('placeholder=""'), '单账号显式 0 应优先并显示为 0');
+assert.ok(clearedRow.includes('value=""') && clearedRow.includes('placeholder="77"')
+  && clearedRow.includes('data-sort="77"'), '单账号覆盖为 null 时应回落继承 77');
 assert.ok(/<label><input type="checkbox" value="6" checked><span>保留积分<\/span><\/label>/.test(html),
   'CodeArts 显示列选择器应有保留积分且默认勾选');
 assert.ok(script.includes('wb.codearts.hiddenColumns.v2'),
@@ -216,6 +240,26 @@ assert.ok(evilHtml.includes("codeartsAccountAction('delete','xonmouseoveralert1'
   const note = POSTS.find(p => p.url.indexOf('/codearts/accounts/note') >= 0);
   assert.ok(note, '备注应 POST /codearts/accounts/note');
   assert.equal(note.body.note, 'hello', '备注应带上 note');
+
+  POSTS = [];
+  GETS = [];
+  await api.codeartsSetReserve('u1', '15', null);
+  const reserve = POSTS.find(p => p.url.indexOf('/codearts/accounts/reserve-credits') >= 0);
+  assert.ok(reserve, '单账号保留积分应 POST /codearts/accounts/reserve-credits');
+  assert.deepEqual(reserve.body, {uid: 'u1', reserve_credits: 15},
+    '单账号保留积分应带上 uid 与数字值');
+  assert.ok(GETS.some(u => u.includes('/codearts/overview')),
+    '保存单账号保留积分后应重取 CodeArts overview');
+
+  POSTS = [];
+  await api.codeartsSetReserve('u1', '', null);
+  const cleared = POSTS.find(p => p.url.indexOf('/codearts/accounts/reserve-credits') >= 0);
+  assert.ok(cleared && cleared.body.reserve_credits === null,
+    '留空应 POST reserve_credits:null 清除单账号覆盖');
+
+  POSTS = [];
+  await api.codeartsSetReserve('u1', '-5', null);
+  assert.equal(POSTS.length, 0, '负数不应发请求（后端也拒绝）');
 
   POSTS = [];
   await api.codeartsAccountAction('test', 'u1');

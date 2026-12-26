@@ -142,6 +142,42 @@ func TestProviderReserveGuardFromStateCredits(t *testing.T) {
 	}
 }
 
+func TestProviderReserveCreditsOverride(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	now := time.Now().Unix()
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{
+		"name": "ca", "credits_remain": 5.0, "credits_at": float64(now), "reserve_credits": 3.0,
+	}})
+	saveAuthority(t, filepath.Join(dir, "raccoon", "state.json"), []any{map[string]any{
+		"name": "rc", "credits_remain": 50.0, "credits_at": float64(now), "reserve_credits": 100.0,
+	}})
+	cfg["limits"] = map[string]any{"reserve_credits": map[string]any{"global": 10, "codearts": 20, "raccoon": 30}}
+	_, rows := outletPolicyForTest(t, dir, cfg)
+	ca, rc := rows["ca"], rows["rc"]
+	if ca.Guard == nil || ca.Guard.Reserve != 3 {
+		t.Fatalf("codearts per-account override should win: %+v", ca.Guard)
+	}
+	if rc.Guard == nil || rc.Guard.Reserve != 100 {
+		t.Fatalf("raccoon per-account override should win: %+v", rc.Guard)
+	}
+	// 显式 0 关闭导出值，即便设置里仍启用保留线。
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{
+		"name": "ca", "credits_remain": 5.0, "credits_at": float64(now), "reserve_credits": 0.0,
+	}})
+	_, rows = outletPolicyForTest(t, dir, cfg)
+	if rows["ca"].Guard != nil {
+		t.Fatalf("explicit zero override should clear the provider guard: %+v", rows["ca"].Guard)
+	}
+	// 留空（缺省）回落出口设置。
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{
+		"name": "ca", "credits_remain": 5.0, "credits_at": float64(now),
+	}})
+	_, rows = outletPolicyForTest(t, dir, cfg)
+	if rows["ca"].Guard == nil || rows["ca"].Guard.Reserve != 20 {
+		t.Fatalf("blank override should inherit outlet reserve 20: %+v", rows["ca"].Guard)
+	}
+}
+
 func TestProviderFreeModelsComeFromCatalogCredits(t *testing.T) {
 	dir, cfg := diskProviderFixture(t)
 	cat := map[string]any{

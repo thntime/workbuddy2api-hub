@@ -284,10 +284,16 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			}
 		}
 		// 三出口也要吃「保留积分」：余额快照已知才挂 Guard（未知不拦），
-		// 门槛来自同一张限额表的 realm 覆盖 → global → 旧顶层字段。
+		// 门槛默认来自同一张限额表的 realm 覆盖 → global → 旧顶层字段；
+		// 单账号 reserve_credits 非空时优先（含 0 = 显式关闭）。
 		// 不给 FreeModels：保留线是三出口的整号护栏，免费模型同样暂停。
-		if reserve := opts.reserveFor(realm); reserve > 0 {
-			if entry, ok := state.entries[id]; ok && entry.CreditsRemain != nil && entry.CreditsAt > 0 {
+		entry, hasEntry := state.entries[id]
+		reserve := opts.reserveFor(realm)
+		if hasEntry && entry.ReserveCredits != nil {
+			reserve = *entry.ReserveCredits
+		}
+		if reserve > 0 {
+			if hasEntry && entry.CreditsRemain != nil && entry.CreditsAt > 0 {
 				remain := *entry.CreditsRemain
 				a.Guard = &dispatch.CreditGuard{
 					Remain: &remain, Reserve: reserve, Updated: entry.CreditsAt,

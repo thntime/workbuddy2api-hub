@@ -654,6 +654,9 @@ table.account-cards td[data-label="权重"] .cs-arrow{margin-left:0}
 table.account-cards .acct-reserve-input{width:52px;max-width:100%;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--fg);font-size:12px;text-align:center;box-sizing:border-box;font-family:inherit}
 table.account-cards .acct-reserve-input:focus{outline:none;border-color:var(--accent)}
 table.account-cards .acct-reserve-input::placeholder{color:var(--dim);opacity:.75}
+#codeartsAccounts .acct-reserve-input{width:52px;max-width:100%;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--fg);font-size:12px;text-align:center;box-sizing:border-box;font-family:inherit}
+#codeartsAccounts .acct-reserve-input:focus{outline:none;border-color:var(--accent)}
+#codeartsAccounts .acct-reserve-input::placeholder{color:var(--dim);opacity:.75}
 .slot-input{width:100%;background:var(--panel2);border:1px solid var(--line);
   border-radius:8px;padding:6px 10px;color:var(--fg);font:inherit;font-size:13px}
 table.account-cards td[data-label="账号"]{padding-top:6px;padding-bottom:6px}
@@ -12120,6 +12123,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #raccoonAccounts .acct-chip-row > .badge{height:20px;line-height:16px;padding:1px 5px!important;font-size:10px!important;box-sizing:border-box}
   #raccoonAccounts .acct-chip-row .acct-deny-chip.has{grid-column:auto}
   #raccoonAccounts .acct-reserve-input{width:44px!important;padding:2px 3px!important}
+  #codeartsAccounts .acct-reserve-input{width:52px!important;padding:2px 3px!important}
   #raccoonAccounts .mini-select{padding:2px 2px;width:100%;font-size:11px}
   #raccoonAccounts .slot-select{max-width:100%;width:100%;padding:3px 4px;font-size:11px}
   #raccoonAccounts td[data-label="账号"]{overflow-wrap:anywhere}
@@ -18104,6 +18108,27 @@ async function codeartsSetProxy(uid, slotId, el){
   }
 }
 
+async function codeartsSetReserve(uid, value, el){
+  const raw = String(value == null ? '' : value).trim();
+  const num = raw === '' ? null : Number(raw);
+  if(num !== null && (!isFinite(num) || num < 0)){
+    toast('保留积分必须为非负数字或留空', 'bad');
+    if(el) el.value = '';
+    return;
+  }
+  const payload = {uid: uid, reserve_credits: num};
+  if(el) el.disabled = true;
+  try{
+    await postJSON('/codearts/accounts/reserve-credits', payload);
+    toast(raw === '' ? '已清除单账号保留积分' : ('保留积分已设为 ' + raw), 'ok');
+    await loadCodeartsOverview(true);
+  }catch(e){
+    toast('保存失败: ' + e.message, 'bad');
+  }finally{
+    if(el) el.disabled = false;
+  }
+}
+
 var CODEARTS_FILTERS = {query: '', status: 'all'};
 var CODEARTS_SELECTED = {};
 
@@ -18253,12 +18278,13 @@ function renderCodeartsAccounts(r){
               + '</div>'
             : ''))
       : "—";
-    // 保留积分门槛来自「设置 → 账号限额」解析出的生效值（reserve_limit）。
-    // CodeArts 没有单账号覆盖，这里只读展示；0 表示未设保留线。
-    const reserveLimit = Number(a.reserve_limit) || 0;
-    const reserveCell = reserveLimit > 0
-      ? '<b>' + escapeHtml(String(reserveLimit)) + '</b>'
-      : '<span style="color:var(--dim)">不保留</span>';
+    // 单账号覆盖 reserve_credits 优先；留空时继承「设置 → 账号限额」解析出的
+    // 生效门槛 reserve_limit，placeholder 显示继承值（0 显示「不保留」）。
+    const caReserveVal = (a.reserve_credits !== null && a.reserve_credits !== undefined && a.reserve_credits !== "")
+      ? Number(a.reserve_credits) : null;
+    const caReserveInherited = Math.max(0, Number(a.reserve_limit || 0) || 0);
+    const caReserveSort = caReserveVal !== null ? caReserveVal : caReserveInherited;
+    const caReservePlaceholder = caReserveVal !== null ? '' : (caReserveInherited > 0 ? String(caReserveInherited) : '不保留');
     const conc = (a.active_concurrent != null ? a.active_concurrent : 0)
       + "/" + (a.max_concurrent != null ? a.max_concurrent : "—")
       + (a.rpm_1m > 0 ? '<div style="font-size:11px;color:var(--dim)">1m: ' + a.rpm_1m + '次</div>' : '');
@@ -18324,7 +18350,11 @@ function renderCodeartsAccounts(r){
       + '<td style="text-align:center">' + status + reason + '</td>'
       + '<td class="cc-token">' + token + '</td>'
       + '<td style="text-align:center">' + codeartsSlotSelectHtml(a) + '</td>'
-      + '<td style="text-align:center;white-space:nowrap" data-label="保留积分" data-sort="' + reserveLimit + '">' + reserveCell + '</td>'
+      + '<td style="text-align:center;white-space:nowrap" data-label="保留积分" data-sort="' + Number(caReserveSort) + '">'
+      +   '<input type="number" class="acct-reserve-input" min="0" step="1" inputmode="numeric"'
+      +   ' value="' + (caReserveVal !== null ? esc(String(caReserveVal)) : '') + '"'
+      +   ' placeholder="' + esc(caReservePlaceholder) + '" title="' + esc(RESERVE_OVERRIDE_TIP) + '"'
+      +   ' onchange="codeartsSetReserve(&quot;' + uidSafe + '&quot;, this.value, this)"></td>'
       + '<td style="text-align:center">' + credits + '</td>'
       + '<td style="text-align:center;white-space:nowrap">' + conc + '</td>'
       + '<td class="cc-checkin" style="text-align:center">' + checkin + '</td>'

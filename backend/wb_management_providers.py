@@ -172,6 +172,9 @@ def codearts(app, handler, path, payload):
         elif path == "/codearts/accounts/tasks":
             result = wb_codearts.set_tasks_enabled(
                 cfg, uid, payload.get("enabled", True))
+        elif path == "/codearts/accounts/reserve-credits":
+            result = wb_codearts.set_reserve_credits(
+                cfg, uid, payload.get("reserve_credits"))
         elif path == "/codearts/accounts/test":
             result = wb_codearts.test_account(
                 cfg, uid, str(payload.get("model") or ""))

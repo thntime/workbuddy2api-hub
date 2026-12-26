@@ -1,3 +1,7 @@
+## v2.8.8.2
+- **CodeArts 账号保留积分改为可编辑单账号覆盖**：账号表「保留积分」列从只读展示改成数字输入框，留空继承设置值（placeholder 显示继承门槛），正整数覆盖，0 = 显式不保留；经 `/codearts/accounts/reserve-credits` 持久化到 `state.json` 并支持清空。Python CodeArts 池与 Go 原生网关都按「单账号覆盖 > 出口设置 > 全局设置」判定保留线；同时修 Go 侧 Raccoon / QuWork 账号级 `reserve_credits` 被忽略的问题（面板可编辑但 Go 此前只用出口门槛）。
+- **测试**：`_test_codearts_accounts.js`、`_test_outlet_limits.py`、`_test_codearts_admin.py` 与 Go `TestProviderReserveCreditsOverride` 补回归断言；全套 415 个套件通过。
+
 ## v2.8.8.1
 - **账号列表保留积分联动 + 轮播下拉按出口过滤**：CodeArts 账号表新增只读「保留积分」列（显示设置 → 账号限额解析出的生效门槛，0 = 不保留），并同步显示列选择器、列宽、排序与隐藏列存储键（旧列号不会藏错列）。小浣熊 / QuWork 在未设单账号覆盖时 placeholder 显示继承到的 `reserve_limit`（0 = 不保留，显式覆盖 0 仍优先）。保存账号限额成功后主动重取四个账号列表，无需刷新整页。API Key 编辑里绑定固定出口并选轮播模式时，「选择要加入的账号」下拉只列该出口且不在轮播名单里的账号，切换出口即时刷新（跟随面板时维持全部未选账号）。
 - **测试**：`_test_codearts_accounts.js`、`_test_raccoon_ui.js`、`_test_quwork_ui.js`、`_test_api_key_ui.js`、`_test_limit_realms.js` 补回归断言；全套 415 个套件通过。

@@ -246,6 +246,8 @@ type providerEntry struct {
 	// accounts while the snapshot is fresh (< 6h) so stale snapshots don't hide accounts.
 	CreditsRemain *float64 `json:"credits_remain"`
 	CreditsAt     float64  `json:"credits_at"`
+	// 账号级保留积分覆盖：nil = 继承出口/全局设置；数值（含 0）= 显式覆盖。
+	ReserveCredits *float64 `json:"reserve_credits"`
 }
 type providerState struct {
 	file    fileStamp

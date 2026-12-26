@@ -115,6 +115,34 @@ try:
                         {"uid": "u1", "enabled": False}, token=token)
     check("tasks disabled", status == 200
           and body.get("tasks_enabled") is False, (status, body))
+    status, body = call("POST", "/codearts/accounts/reserve-credits",
+                        {"uid": "u1", "reserve_credits": 15}, token=token)
+    check("reserve credits override saved", status == 200
+          and body.get("reserve_credits") == 15, (status, body))
+    status, body = call("GET", "/codearts/overview", token=token)
+    acct = (body.get("accounts") or [{}])[0]
+    check("overview exposes reserve override", acct.get("reserve_credits") == 15, acct)
+    state_path = os.path.join(C.accounts_path(ACCOUNTS), "state.json")
+    with open(state_path, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    check("reserve override persisted in state.json",
+          (saved[0] if isinstance(saved, list) else next(iter(saved.values()))).get("reserve_credits") == 15,
+          saved[:1] if isinstance(saved, list) else saved)
+    status, body = call("POST", "/codearts/accounts/reserve-credits",
+                        {"uid": "u1", "reserve_credits": -1}, token=token)
+    check("negative reserve credits rejected", status == 400, (status, body))
+    status, body = call("POST", "/codearts/accounts/reserve-credits",
+                        {"uid": "u1", "reserve_credits": "abc"}, token=token)
+    check("non-numeric reserve credits rejected", status == 400, (status, body))
+    status, body = call("POST", "/codearts/accounts/reserve-credits",
+                        {"uid": "u1", "reserve_credits": None}, token=token)
+    check("reserve credits override cleared", status == 200
+          and body.get("reserve_credits") is None, (status, body))
+    with open(state_path, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    check("reserve override cleared in state.json",
+          (saved[0] if isinstance(saved, list) else next(iter(saved.values()))).get("reserve_credits") is None,
+          saved[:1] if isinstance(saved, list) else saved)
     status, body = call("POST", "/codearts/accounts/test",
                         {"uid": "u1"}, token=token)
     check("account test", status == 200 and body.get("ok") is True,

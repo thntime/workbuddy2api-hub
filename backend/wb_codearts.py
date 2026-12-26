@@ -693,6 +693,9 @@ class CodeArtsAccount(wb_outlet_limits.OutletGuardMixin):
         self.model_daily_token_limit = 0
         self.model_daily_tokens = None
         self.reserve_limit = 0
+        # 单账号保留积分覆盖：None = 继承设置里解析出的 reserve_limit；
+        # 数字（含 0）= 显式覆盖。与其它出口的 reserve_credits 同名字段。
+        self.reserve_credits = None
         self.free_models = frozenset()
 
     def chat_base_url(self):
@@ -829,6 +832,7 @@ class CodeArtsAccount(wb_outlet_limits.OutletGuardMixin):
             "model_daily_token_limit": int(self.model_daily_token_limit or 0),
             "blocked_models": sorted(self.blocked_model_names()),
             "reserve_limit": int(self.reserve_limit or 0),
+            "reserve_credits": self.reserve_credits,
             "reserve_hit": self.reserve_hit(),
         }
 
@@ -856,6 +860,21 @@ class CodeArtsAccount(wb_outlet_limits.OutletGuardMixin):
             return float(self._credit_remain)
         except (TypeError, ValueError):
             return None
+
+    def reserve_hit(self):
+        """单账号覆盖值优先，留空回落到设置里解析出的 reserve_limit。"""
+        limit = self.reserve_credits
+        if limit is None:
+            limit = getattr(self, "reserve_limit", 0) or 0
+        if limit <= 0:
+            return False
+        avail = self.available_credits()
+        if avail is None:
+            return False
+        try:
+            return float(avail) <= float(limit)
+        except (TypeError, ValueError):
+            return False
 
     def credit_exhausted(self, now=None):
         """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
@@ -994,6 +1013,14 @@ class CodeArtsPool(object):
                 acct._credit_at = 0.0
             acct.note = str(entry.get("note") or "")[:200]
             acct.tasks_enabled = bool(entry.get("tasks_enabled", True))
+            raw_reserve = entry.get("reserve_credits")
+            if raw_reserve is None or raw_reserve == "":
+                acct.reserve_credits = None
+            else:
+                try:
+                    acct.reserve_credits = max(0.0, float(raw_reserve))
+                except (TypeError, ValueError):
+                    acct.reserve_credits = None
             if isinstance(entry.get("checkin"), dict):
                 acct.checkin = entry["checkin"]
             try:
@@ -1057,6 +1084,7 @@ class CodeArtsPool(object):
                     "next_checkin_at": acct.next_checkin_at,
                     "note": acct.note,
                     "tasks_enabled": bool(acct.tasks_enabled),
+                    "reserve_credits": acct.reserve_credits,
                     "model_unusable": {mid: [reason, at]
                                        for mid, (reason, at) in acct.model_unusable.items()},
                     "credits_remain": acct._credit_remain,
@@ -1246,6 +1274,25 @@ class CodeArtsPool(object):
         if acct is None:
             return False
         acct.tasks_enabled = bool(enabled)
+        self.save_state()
+        return True
+
+    def set_reserve_credits(self, uid, value):
+        acct = self.get(uid)
+        if acct is None:
+            return False
+        if value is None or str(value).strip() == "":
+            acct.reserve_credits = None
+        else:
+            if isinstance(value, bool):
+                raise CodeArtsBadRequest("reserve_credits must be a number")
+            try:
+                num = float(value)
+            except (TypeError, ValueError):
+                raise CodeArtsBadRequest("reserve_credits must be a number")
+            if num < 0:
+                raise CodeArtsBadRequest("reserve_credits cannot be negative")
+            acct.reserve_credits = round(num, 2)
         self.save_state()
         return True
 
@@ -4275,6 +4322,14 @@ def set_tasks_enabled(config, uid, enabled):
     invalidate_overview()
     return {"ok": True, "uid": uid,
             "tasks_enabled": bool(pool.get(uid).tasks_enabled)}
+
+
+def set_reserve_credits(config, uid, value):
+    pool = pool_for(config["accounts_dir"], trigger_auto=False)
+    if not pool.set_reserve_credits(uid, value):
+        raise CodeArtsNotFound("account not found")
+    invalidate_overview()
+    return {"ok": True, "uid": uid, "reserve_credits": pool.get(uid).reserve_credits}
 
 
 def refresh_credits(config):

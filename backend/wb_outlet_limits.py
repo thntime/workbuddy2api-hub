@@ -139,7 +139,7 @@ class OutletGuardMixin(object):
     def reserve_hit(self):
         """余额跌到「保留积分」线以下时暂停选号；余额未知不拦。
 
-        小浣熊 / QuWork 另外还有账号级手工 reserve_credits（覆盖默认值），
+        三个出口另有账号级手工 reserve_credits（覆盖默认值），
         它们在子类里重写了这个方法。
         """
         limit = getattr(self, "reserve_limit", 0) or 0
