@@ -1361,7 +1361,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if out.upstreamCode == 6004 {
 			saw6004 = true
 			if out.resetAt > 0 {
-				d.queueModelCap(a, model, out.resetAt, float64(time.Now().UnixNano())/1e9, &pendingCaps)
+				d.queueModelCap(a, model, float64(out.resetAt), float64(time.Now().UnixNano())/1e9, &pendingCaps)
 			}
 		}
 		if out.kind == "" {

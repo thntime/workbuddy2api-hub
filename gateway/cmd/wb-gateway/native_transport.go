@@ -418,7 +418,6 @@ type attemptResult struct {
 	status       int
 	kind         string
 	upstreamCode int64
-	resetAt      float64
 }
 
 // Only log fixed labels and numbers. Transport errors and upstream messages
@@ -698,9 +697,6 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			if len(detail) <= 16384 && (strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") || bytes.HasPrefix(bytes.TrimSpace(detail), []byte("{"))) {
 				code = upstreamFailureCode(detail)
 				out.upstreamCode = code
-				if code == 6004 {
-					out.resetAt = parseRateLimitReset(detail)
-				}
 			}
 			if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusForbidden {
 				out.channelRejected = isChannelRejection(res.StatusCode, detail)
