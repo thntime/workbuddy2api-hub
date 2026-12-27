@@ -150,7 +150,7 @@ func (p *Pool) sweepHealth(now time.Time) {
 // healthy sticky account takes precedence over latency and manual priority.
 // Unsampled and stale accounts get another opportunity to prove themselves.
 type preference struct {
-	degraded           bool
+	degraded, warming  bool
 	affinity, priority int
 }
 
@@ -160,6 +160,9 @@ func (a preference) better(b preference) bool {
 	}
 	if a.affinity != b.affinity {
 		return a.affinity < b.affinity
+	}
+	if a.warming != b.warming {
+		return !a.warming
 	}
 	return a.priority > b.priority
 }

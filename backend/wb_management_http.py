@@ -898,7 +898,17 @@ class ManagementRoutes:
         if not self._authorized():
             return
         state = (query.get("state") or [""])[0]
-        return self._json_panel(200, app.POOL.poll_login(state))
+        extra_bound = 0
+        if app.POOL is not None:
+            key = str(state or "").strip()
+            with app.POOL._lock:
+                info = app.POOL.logins.get(key) if isinstance(app.POOL.logins, dict) else None
+                slot_id = str(info.get("proxy_slot") or "").strip() if isinstance(info, dict) else ""
+            if slot_id:
+                extra_bound = wb_management_accounts._external_slot_bound_count(app, slot_id)
+        result = (app.POOL.poll_login(state, extra_bound=extra_bound)
+                  if extra_bound > 0 else app.POOL.poll_login(state))
+        return self._json_panel(200, result)
 
     def _get_usage_analytics(self, query):
         if not self._authorized():
@@ -1419,6 +1429,10 @@ class ManagementRoutes:
 
     def _route_tasks_run(self, payload):
         result = wb_management_tasks.tasks_run(app, payload)
+        return self._json_panel(200, result)
+
+    def _route_tasks_sweep(self, payload):
+        result = wb_management_tasks.tasks_sweep(app, payload)
         return self._json_panel(200, result)
 
     def _route_tasks_night(self, payload):

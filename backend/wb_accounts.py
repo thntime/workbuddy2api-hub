@@ -27,6 +27,7 @@ import wb_identity
 import wb_settings
 import wb_socks5
 import wb_tiers
+import wb_time
 import wb_upstream_pool
 import wb_webagent
 import wb_webprompts
@@ -489,6 +490,19 @@ class LoginProxySlotError(ValueError):
     """The proxy slot asked for by a login does not exist or is disabled."""
 
 
+class ProxySlotFullError(ValueError):
+    """Raised when binding or enabling an account would exceed a slot cap."""
+
+    def __init__(self, slot_id, bound, max_accounts):
+        self.slot_id = str(slot_id or "")
+        self.bound = int(bound)
+        self.max_accounts = int(max_accounts)
+        super(ProxySlotFullError, self).__init__(
+            "proxy slot %s is full (%d/%d enabled accounts)"
+            % (self.slot_id, self.bound, self.max_accounts)
+        )
+
+
 USER_AGENT = REALM_CONFIGS['intl']['chat_ua']
 
 #: 签到文案判据。10001 在本仓库**不是**「签到成功」专属码：活动补偿的
@@ -719,7 +733,7 @@ def deduction_end_text(acc):
     if stamp > 1e11:
         stamp /= 1000.0
     try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp))
+        return wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(stamp))
     except (OSError, ValueError):
         return ""
 
@@ -771,51 +785,115 @@ def desktop_effective_realm(hint, token, domain=None):
         return evidence
     return hint if hint in ("intl", "cn") else "intl"
 
-_DEVICE_TOKEN_CACHE = {"key": None, "token": "", "at": 0.0}
+_DEVICE_TOKEN_CACHE = {
+    "key": None,
+    "token": "",
+    "file_token": "",
+    "source": "none",
+    "at": 0.0,
+}
 _DEVICE_TOKEN_LOCK = threading.Lock()
-_DEVICE_TOKEN_TTL = 300
+_DEVICE_TOKEN_TTL = 60
 _DEVICE_TOKEN_MAX_BYTES = 1024
 
 
-def resolve_device_token(accounts_dir):
-    """X-Device-Token fallback: a literal value, or a desktop token file.
+def device_token_allowed_for_realm(accounts_dir, realm):
+    """Whether X-Device-Token may be sent for this realm.
 
-    Mirrors the panel's device_token.go: the desktop client writes its
-    token to a file, the gateway reads it (max 1KB, trimmed) and caches
-    the result for five minutes so the header hot path stays cheap.
-    Failures degrade to an empty token instead of breaking a request.
+    CN clients genuinely carry Turing Shield device tokens. Intl accounts
+    default to OFF to avoid cross-linking multiple accounts to one device
+    token; operators can opt in with upstream.device_token_intl=true.
+    """
+    if realm == "cn":
+        return True
+    if realm != "intl" or not accounts_dir:
+        return False
+    try:
+        return bool(wb_settings.upstream_config(accounts_dir).get("device_token_intl"))
+    except Exception:
+        return False
+
+
+def _read_device_token_file(path):
+    """Read a trimmed device token (<=1KB) from path, returning '' on failure."""
+    path = str(path or "").strip()
+    if not path:
+        return ""
+    try:
+        if os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _resolve_device_token_entry(accounts_dir):
+    """Return (effective_token, file_token, source, cached_at).
+
+    Precedence: non-empty device_token_file > literal device_token.
+    Cached for 60s so external Turing SDK feeders rotating every 3-4 min
+    are picked up promptly while keeping header construction cheap.
     """
     try:
         cfg = wb_settings.upstream_config(accounts_dir)
     except Exception:
-        return ""
+        return "", "", "none", 0
     literal = str(cfg.get("device_token") or "").strip()
     path = str(cfg.get("device_token_file") or "").strip()
-    key = literal or path
-    if not key:
-        return ""
+    key = (path, literal)
+    if not path and not literal:
+        return "", "", "none", 0
     now = time.time()
     with _DEVICE_TOKEN_LOCK:
         if (_DEVICE_TOKEN_CACHE["key"] == key
                 and now - _DEVICE_TOKEN_CACHE["at"] < _DEVICE_TOKEN_TTL):
-            return _DEVICE_TOKEN_CACHE["token"]
-    token = literal
-    if not token and path:
-        try:
-            if os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES:
-                with open(path, encoding="utf-8") as fh:
-                    token = fh.read().strip()
-        except Exception:
-            token = ""
+            return (
+                _DEVICE_TOKEN_CACHE["token"],
+                _DEVICE_TOKEN_CACHE["file_token"],
+                _DEVICE_TOKEN_CACHE["source"],
+                int(_DEVICE_TOKEN_CACHE["at"] or 0),
+            )
+    file_token = _read_device_token_file(path) if path else ""
+    if file_token:
+        token = file_token
+        source = "file"
+    elif literal:
+        token = literal
+        source = "literal"
+    elif path:
+        token = ""
+        source = "file"
+    else:
+        token = ""
+        source = "none"
     with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({"key": key, "token": token, "at": now})
+        _DEVICE_TOKEN_CACHE.update({
+            "key": key,
+            "token": token,
+            "file_token": file_token,
+            "source": source,
+            "at": now,
+        })
+    return token, file_token, source, int(now)
+
+
+def resolve_device_token(accounts_dir):
+    """X-Device-Token fallback: device_token_file first, then literal."""
+    token, _file_token, _source, _at = _resolve_device_token_entry(accounts_dir)
     return token
 
 
 def reload_device_token(accounts_dir):
     """Drop the shared token cache, then resolve the current token immediately."""
     with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({"key": None, "token": "", "at": 0.0})
+        _DEVICE_TOKEN_CACHE.update({
+            "key": None,
+            "token": "",
+            "file_token": "",
+            "source": "none",
+            "at": 0.0,
+        })
     return resolve_device_token(accounts_dir)
 
 
@@ -825,13 +903,10 @@ def device_token_status(accounts_dir):
         cfg = wb_settings.upstream_config(accounts_dir)
     except Exception:
         cfg = {}
-    literal = str(cfg.get("device_token") or "").strip()
     path = str(cfg.get("device_token_file") or "").strip()
-    token = resolve_device_token(accounts_dir)
-    with _DEVICE_TOKEN_LOCK:
-        cached_at = int(_DEVICE_TOKEN_CACHE.get("at") or 0)
+    token, _file_token, source, cached_at = _resolve_device_token_entry(accounts_dir)
     return {
-        "source": "literal" if literal else ("file" if path else "none"),
+        "source": source,
         "configured_file": path,
         "loaded": bool(token),
         "length": len(token),
@@ -1315,7 +1390,9 @@ class Account(object):
         # 上次实际生效的那条通道，而不是每次都回到预设。
         # 凭证档没有这个栏位、或值不合法时 normalize_product() 会回退到
         # WorkBuddy 独立桌面端 (workbuddy)，升级前就已存在的帐号行为不变。
-        self.product = wb_identity.normalize_product(data.get("product"))
+        raw_product = str(data.get("product") or "").strip().lower()
+        self._product_explicit = raw_product in wb_identity.VALID_PRODUCTS
+        self.product = wb_identity.normalize_product(raw_product)
         self.enterprise_id = str(data.get("enterpriseId") or "")
         self.access_token = token
         self.refresh_token = str(data.get("refreshToken") or "")
@@ -1332,12 +1409,19 @@ class Account(object):
         if not self.enterprise_id:
             self.enterprise_id = self.jwt_enterprise_id(token)
         self.added_at = data.get("addedAt") or time.time()
+        self._warmup_explicit = "warmupUntil" in data
+        try:
+            raw_wu = float(data.get("warmupUntil") or 0.0)
+            self.warmup_until = raw_wu if raw_wu > 0 else 0.0
+        except (TypeError, ValueError):
+            self.warmup_until = 0.0
         self.source = str(data.get("source")
                           or (SOURCE_API_KEY if self.is_api_key else "oauth"))
         self.proxy_slot = str(data.get("proxySlot") or "").strip()
         self.proxy_legacy = str(data.get("proxy") or "").strip()
         # Runtime-resolved value; recomputed by AccountPool.apply_proxy_slots().
-        self.proxy = self.proxy_legacy
+        self.proxy = (wb_settings.resolve_proxy_url(self.proxy_legacy, uid=self.uid)
+                      if self.proxy_legacy else "")
         self.enabled = data.get("enabled", True)
         # Task participation is independent of API dispatch: an account can be
         # disabled for traffic but still run check-in / growth / travel / daily
@@ -1610,7 +1694,7 @@ class Account(object):
             last_auth_error_at = self.last_auth_error_at
         with self._balance_lock:
             credits_copy = copy.deepcopy(self.credits)
-        return {
+        out = {
             "uid": self.uid,
             "nickname": self.nickname,
             "domain": self.domain,
@@ -1658,6 +1742,17 @@ class Account(object):
             "lastAuthError": last_auth_error,
             "lastAuthErrorAt": last_auth_error_at,
         }
+        if self.warmup_until > 0:
+            out["warmupUntil"] = self.warmup_until
+        return out
+
+    def in_login_warmup(self, now=None):
+        """Whether this account is still inside its post-login low-priority warm-up window."""
+        wu = float(getattr(self, "warmup_until", 0.0) or 0.0)
+        if wu <= 0:
+            return False
+        ts = time.time() if now is None else float(now)
+        return wu > ts
 
     def _throttle_snapshot(self, now):
         """Return one consistent view of account and per-model cooldowns."""
@@ -1806,6 +1901,10 @@ class Account(object):
             "failWindow": int(FAIL_WINDOW),
             "lastFailFor": (round(max(0.0, now - self.last_fail_at)) if self.last_fail_at else None),
             "addedAt": self.added_at,
+            "warmupUntil": self.warmup_until if self.warmup_until > 0 else 0,
+            "warmingUp": self.in_login_warmup(now),
+            "warmupRemainingSeconds": (max(0, int(self.warmup_until - now))
+                                       if self.in_login_warmup(now) else 0),
             "file": os.path.basename(self.path) if self.path else None,
             "credits": credit_snapshot,
             "expiringSeconds": (int(expiring_seconds) if expiring_seconds is not None else None),
@@ -2755,11 +2854,14 @@ class Account(object):
                 if self.is_api_key:
                     # 与 chat / billing 两条路口径一致：静态 Key 两个鉴权头都发。
                     headers["X-API-Key"] = self.access_token
-                # 国内版才发设备 token（国际版客户端本来就没有这个头，见 #448）；
-                # CLI 身份全包没有设备 token 逻辑。
-                device_token = (self._device_token()
-                                if self.realm == "cn" and not self.is_cli_identity()
-                                else "")
+                # 国内版默认发送设备 token，国际版默认关闭（可通过
+                # upstream.device_token_intl=true 显式开启）；CLI 身份一律不发。
+                device_token = (
+                    self._device_token()
+                    if (not self.is_cli_identity()
+                        and device_token_allowed_for_realm(accounts_dir, self.realm))
+                    else ""
+                )
                 if device_token:
                     headers["X-Device-Token"] = device_token
                 return headers
@@ -2792,8 +2894,13 @@ class Account(object):
                 headers["X-Product"] = "SaaS"
             if wb_identity.normalize_product(self.product) == wb_identity.PRODUCT_DESKTOP:
                 headers.update(wb_identity.desktop_client_headers(self.realm))
-            # 官方 CLI 全包没有设备 token 逻辑，CLI 身份一律不发。
-            device_token = self._device_token() if not self.is_cli_identity() else ""
+            # 官方 CLI 全包没有设备 token 逻辑，国际版默认关闭。
+            device_token = (
+                self._device_token()
+                if (not self.is_cli_identity()
+                    and device_token_allowed_for_realm(accounts_dir, self.realm))
+                else ""
+            )
             if device_token:
                 headers["X-Device-Token"] = device_token
             return headers
@@ -2835,11 +2942,14 @@ class Account(object):
                 "Accept-Language": "en-US" if self.realm == "intl" else "zh-CN",
             }
         headers.update(identity)
-        # 国际版不发 X-Device-Token（#448）；国内版保留真实 token 语义。
+        # 国内版默认发送 X-Device-Token，国际版需 upstream.device_token_intl=true；
         # VSCode 非企业号仍按官方 token || error 的失败态发占位（#431）。
-        device_token = (self._device_token()
-                        if self.realm == "cn" and not self.is_cli_identity()
-                        else "")
+        device_token = (
+            self._device_token()
+            if (not self.is_cli_identity()
+                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            else ""
+        )
         if device_token:
             headers["X-Device-Token"] = device_token
         elif (self.product == wb_identity.PRODUCT_VSCODE
@@ -2852,15 +2962,19 @@ class Account(object):
         return headers
 
     def _device_token(self):
-        """Optional X-Device-Token: account value, then literal, then file."""
+        """Optional X-Device-Token: live file > account value > global literal."""
+        directory = (getattr(self, "accounts_dir", "")
+                     or (os.path.dirname(self.path) if self.path else ""))
+        file_token = ""
+        fallback_token = ""
+        if directory:
+            fallback_token, file_token, _src, _at = _resolve_device_token_entry(directory)
+        if file_token:
+            return sanitize_header_value(file_token)
         token = str(getattr(self, "device_token", "") or "").strip()
         if token:
             return sanitize_header_value(token)
-        directory = (getattr(self, "accounts_dir", "")
-                     or (os.path.dirname(self.path) if self.path else ""))
-        if not directory:
-            return ""
-        return sanitize_header_value(resolve_device_token(directory))
+        return sanitize_header_value(fallback_token)
 
     def sync_nickname(self):
         """Manual web-console nickname refresh.
@@ -2943,7 +3057,14 @@ class Account(object):
             headers["X-Enterprise-Id"] = self.enterprise_id
         headers.update(wb_identity.desktop_client_headers(self.realm))
         headers.update(wb_identity.trace_headers(with_parent=False))
-        device_token = self._device_token()
+        accounts_dir = (getattr(self, "accounts_dir", "")
+                        or (os.path.dirname(self.path) if self.path else ""))
+        device_token = (
+            self._device_token()
+            if (not self.is_cli_identity()
+                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            else ""
+        )
         if device_token:
             headers["X-Device-Token"] = device_token
         try:
@@ -3021,7 +3142,7 @@ class Account(object):
             return False
         if not self.last_checkin:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_checkin).startswith(today_str)
 
     def can_daily_chat(self):
@@ -3033,7 +3154,7 @@ class Account(object):
             return False
         if not self.last_daily_chat:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_daily_chat).startswith(today_str)
 
     def can_report_activity(self):
@@ -3047,7 +3168,7 @@ class Account(object):
             return False
         if not self.last_activity_report:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_activity_report).startswith(today_str)
 
     def web_headers(self):
@@ -3771,7 +3892,7 @@ class Account(object):
                             "每日活跃对话：网页通道证书校验失败，已回退对话活跃上报（%s）"
                             % (fb.get("msg") or ""))
         if web_ok:
-            self.last_daily_chat = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.last_daily_chat = wb_time.strftime("%Y-%m-%d %H:%M:%S")
             if self.path and os.path.exists(os.path.dirname(self.path)):
                 self.save(os.path.dirname(self.path))
         return result
@@ -3789,6 +3910,13 @@ class Account(object):
         if self.is_enterprise():
             return {"ok": False, "error": "enterprise accounts do not support checkin"}
         res = self._checkin_upstream()
+        if res.get("ok"):
+            # 签到成功即刷新积分快照：面板的剩余积分与积分包列表跟着变，
+            # 不用等下一轮后台刷新。刷新失败不影响签到结果。
+            try:
+                self.fetch_credits()
+            except Exception:
+                pass
         wb_activity.record_attempt(self, wb_activity.TASK_CHECKIN, trigger, res)
         return res
 
@@ -3798,10 +3926,10 @@ class Account(object):
         already 只在当天还没有记录时才补写：保留当天真实签到时间（可能是 9 点
         那轮定时器签的），不要被用户晚上又点一次覆盖成点击时刻。
         """
-        today = time.strftime("%Y-%m-%d")
+        today = wb_time.strftime("%Y-%m-%d")
         if state == "already" and str(self.last_checkin or "").startswith(today):
             return
-        self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_checkin = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
 
@@ -3863,7 +3991,7 @@ class Account(object):
         base = None if self.realm == "cn" else self.chat_base_url()
         if not wb_tasks.report_events(self, [event], base=base):
             return {"ok": False, "error": "活跃上报被上游拒绝（未返回 code=0）"}
-        self.last_activity_report = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_activity_report = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
         days = wb_tasks.fetch_streak_days(self)
@@ -3913,7 +4041,7 @@ class Account(object):
                 ts = float(raw_create)
                 if ts > 1e11:
                     ts /= 1000.0
-                create_time = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+                create_time = wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(ts))
             except Exception:
                 create_time = str(raw_create)
 
@@ -3928,7 +4056,7 @@ class Account(object):
         if expire_time_str:
             try:
                 clean_time = expire_time_str.replace("T", " ")[:19]
-                end_ts = time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
+                end_ts = wb_time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
                 diff_sec = end_ts - time.time()
                 if diff_sec > EXPIRY_SENTINEL_DAYS * 86400.0:
                     no_expiry = True
@@ -4046,6 +4174,36 @@ class Account(object):
         msg = str(self.last_error or err_str)
         return False, {"ok": False, "error": msg}
 
+    def _fetch_checkin_status(self, headers):
+        """每日签到状态快照（`credits.checkin`）；拿不到返回 None。
+
+        国内版详细积分路径与国际版 fallback 路径共用：签到状态端点两端都在
+        `chat_upstream` 上，且和签到本身一样要求 Electron 渲染进程 UA，沿用
+        billing_ua 会拿不到 today_checked_in。失败一律吞掉，不影响积分刷新。
+        """
+        cfg = get_realm_config(self.realm)
+        try:
+            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
+            checkin_headers = dict(headers)
+            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
+            checkin_headers.pop("Accept-Language", None)
+            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
+                              timeout=10, proxy=self.proxy)
+            c_data = c_res.get("data") or {}
+            if not isinstance(c_data, dict) or not (
+                    "today_checked_in" in c_data or "active" in c_data):
+                return None
+            return {
+                "today_checked_in": c_data.get("today_checked_in", False),
+                "streak_days": c_data.get("streak_days", 0),
+                "daily_credit": c_data.get("daily_credit", 0),
+                "today_credit": c_data.get("today_credit", 0),
+                "active": c_data.get("active", True),
+                "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        except Exception:
+            return None
+
     def _fetch_credits_cn_detailed(self):
         cfg = get_realm_config(self.realm)
         headers = self.headers(purpose="billing")
@@ -4070,6 +4228,8 @@ class Account(object):
             if not ok:
                 return recovered
             s_res = recovered
+            headers = self.headers(purpose="billing")
+            headers["X-Client-Platform"] = "web"
         if s_res.get("code") != 0:
             return {"ok": False, "error": s_res.get("msg") or f"code {s_res.get('code')}"}
         s_data = s_res.get("data") or {}
@@ -4104,25 +4264,7 @@ class Account(object):
                 paid_url, {"PackageCodes": pkg_codes, "Status": [0, 3], "NeedRenewInfo": True}, headers)
 
         # 4. 每日签到状态
-        checkin_info = None
-        try:
-            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
-            checkin_headers = dict(headers)
-            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
-            checkin_headers.pop("Accept-Language", None)
-            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
-                              timeout=10, proxy=self.proxy)
-            c_data = c_res.get("data") or {}
-            if c_data:
-                checkin_info = {
-                    "today_checked_in": c_data.get("today_checked_in", False),
-                    "streak_days": c_data.get("streak_days", 0),
-                    "daily_credit": c_data.get("daily_credit", 0),
-                    "today_credit": c_data.get("today_credit", 0),
-                    "active": c_data.get("active", True),
-                }
-        except Exception:
-            pass
+        checkin_info = self._fetch_checkin_status(headers)
 
         packages = []
         seen_account_ids = set()
@@ -4188,7 +4330,7 @@ class Account(object):
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4196,7 +4338,7 @@ class Account(object):
 
     def _fetch_credits_fallback(self):
         cfg = get_realm_config(self.realm)
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        now = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         body = {
             "PageNumber": 1,
             "PageSize": 100,
@@ -4221,6 +4363,7 @@ class Account(object):
                 if not ok:
                     return recovered
                 res = recovered
+                headers = self.headers(purpose="billing")
             else:
                 return {"ok": False, "error": err_str}
         data = res.get("data", {}).get("Response", {}).get("Data", {})
@@ -4256,6 +4399,16 @@ class Account(object):
                 "days_left": ep["days_left"],
             }
 
+        prev_credits = getattr(self, "credits", None)
+        prev_checkin = (prev_credits.get("checkin")
+                        if isinstance(prev_credits, dict) else None)
+        prev_updated_iso = (str(prev_credits.get("updated_iso") or "")
+                            if isinstance(prev_credits, dict) else "")
+        checkin_info = self._fetch_checkin_status(headers) if self.realm == "intl" else None
+        if checkin_info is None and isinstance(prev_checkin, dict):
+            checkin_info = dict(prev_checkin)
+            if not checkin_info.get("updated_iso") and prev_updated_iso:
+                checkin_info["updated_iso"] = prev_updated_iso
         self.credits = {
             "remain": tot_remain,
             "used": tot_used,
@@ -4265,11 +4418,11 @@ class Account(object):
             # 国际版的 `get-user-resource` 没有档位字段，这里用计费摘要的结论
             # （#505）；摘要还没跑过时按免费处理，与旧行为一致。
             "is_paid_user": bool(self.tier_paid()),
-            "checkin": getattr(self, "credits", {}).get("checkin") if isinstance(getattr(self, "credits", None), dict) else None,
+            "checkin": checkin_info,
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4376,7 +4529,7 @@ class Account(object):
             "earliest_expiring": None,
             "packages": [package] if size > 0 else [],
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -5314,6 +5467,9 @@ class AccountPool(object):
         self.logins = {}
         # Slots picked by a login whose auth/state request is still in flight.
         self._login_slot_reserved = set()
+        # Per-slot in-flight reservation counts for capped slots (max_accounts > 0).
+        self._login_slot_cap_reserved = {}
+        self._enable_slot_reserved = {}
         self._lock = threading.RLock()
         self._cursor = 0
         # Smooth weighted round-robin state for the expiring-credits window,
@@ -5472,10 +5628,18 @@ class AccountPool(object):
                     account.last_checkin = existing.last_checkin
                 if not account.last_daily_chat and existing.last_daily_chat:
                     account.last_daily_chat = existing.last_daily_chat
+                if not account.device_token and existing.device_token:
+                    account.device_token = existing.device_token
                 if not account.proxy_slot and existing.proxy_slot:
                     account.proxy_slot = existing.proxy_slot
                 if not account.proxy_legacy and existing.proxy_legacy:
                     account.proxy_legacy = existing.proxy_legacy
+                if not getattr(account, "_product_explicit", False):
+                    account.product = existing.product
+                if (not getattr(account, "_warmup_explicit", False)
+                        and getattr(account, "warmup_until", 0.0) <= 0
+                        and getattr(existing, "warmup_until", 0.0) > 0):
+                    account.warmup_until = existing.warmup_until
                 if not account.note and existing.note:
                     account.note = existing.note
                 if not account.group and existing.group:
@@ -5496,6 +5660,13 @@ class AccountPool(object):
                     account.last_error_detail = ""
                 idx = self.accounts.index(existing)
             else:
+                if (not getattr(account, "_product_explicit", False)
+                        and not getattr(account, "is_api_key", False)):
+                    pool_dir = getattr(self, "dir", "")
+                    if pool_dir:
+                        account.product = wb_identity.normalize_product(
+                            wb_settings.default_login_product(pool_dir, account.realm)
+                        )
                 idx = -1
             # Save to disk BEFORE mutating pool list (pool._lock not held during flock wait).
             # On failure list is untouched (no failed intermediate object ever enters pool).
@@ -5665,11 +5836,125 @@ class AccountPool(object):
 
         account.save(directory, _before_write=apply)
 
-    def set_enabled(self, uid, enabled, tasks_enabled=None):
-        account = self.get(uid)
-        if account is None:
-            return None
-        self._save_account_enabled(account, self.dir, enabled, tasks_enabled)
+    def _slot_max_accounts(self, slot_id):
+        slot_id = str(slot_id or "").strip()
+        if not slot_id or not getattr(self, "dir", ""):
+            return 0
+        slot = wb_settings.find_proxy_slot(self.dir, slot_id)
+        if not slot:
+            return 0
+        try:
+            return max(0, int(slot.get("max_accounts") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _reserve_enable_slot_locked(self, slot_id, uid):
+        """Reserve one "about to be enabled" seat for uid on slot_id.
+
+        The reservation is keyed by uid (a set per slot), not a bare counter:
+        while an account is being enabled its `enabled` flag flips to True
+        inside the save callback -- before the finally releases the seat. A
+        plain counter would then count that same seat twice (1 enabled + 1
+        reserved == 2) and every concurrent caller would see a full slot and
+        be refused, leaving the slot under-filled. A uid set lets
+        `_slot_used_locked` take the union of enabled accounts and pending
+        uids, so a seat is counted once while it transitions.
+        """
+        en_res = getattr(self, "_enable_slot_reserved", None)
+        if en_res is None:
+            en_res = {}
+            self._enable_slot_reserved = en_res
+        seats = en_res.get(slot_id)
+        if not isinstance(seats, set):
+            seats = set()
+            en_res[slot_id] = seats
+        seats.add(str(uid))
+        return slot_id
+
+    def _release_enable_slot_locked(self, slot_id, uid):
+        """Release the seat reserved by ``_reserve_enable_slot_locked``."""
+        en_res = getattr(self, "_enable_slot_reserved", None)
+        if not isinstance(en_res, dict):
+            return
+        seats = en_res.get(slot_id)
+        if isinstance(seats, set):
+            seats.discard(str(uid))
+            if not seats:
+                en_res.pop(slot_id, None)
+
+    def _slot_used_locked(self, slot_id, exclude_uid="", extra_bound=0,
+                          ignore_login_state="", now=None):
+        """Count seats occupied on a slot (enabled accounts, pending logins, reservations)."""
+        occupied_uids = {
+            a.uid for a in self.accounts
+            if a.proxy_slot == slot_id and a.enabled and a.uid != exclude_uid
+        }
+        count = len(occupied_uids)
+        en_res = getattr(self, "_enable_slot_reserved", None)
+        if isinstance(en_res, dict):
+            seats = en_res.get(slot_id)
+            if isinstance(seats, set):
+                # Count the union: an account that just flipped `enabled`
+                # while its reservation is still held occupies one seat.
+                pending = seats - occupied_uids
+                if exclude_uid:
+                    pending.discard(exclude_uid)
+                count += len(pending)
+            elif seats:
+                count += int(seats)
+        cap_res = getattr(self, "_login_slot_cap_reserved", None)
+        if isinstance(cap_res, dict):
+            count += cap_res.get(slot_id, 0)
+        login_res = getattr(self, "_login_slot_reserved", None)
+        if login_res and slot_id in login_res:
+            count += 1
+        now_ts = time.time() if now is None else float(now)
+        logins = getattr(self, "logins", None)
+        if isinstance(logins, dict):
+            for st, info in logins.items():
+                if st == ignore_login_state or not isinstance(info, dict):
+                    continue
+                if info.get("proxy_slot") != slot_id:
+                    continue
+                if now_ts - float(info.get("created", 0) or 0) > LOGIN_TTL_SECONDS:
+                    continue
+                ruid = str(info.get("relogin_uid") or "").strip()
+                if ruid and ruid in occupied_uids:
+                    continue
+                count += 1
+        return count + max(0, int(extra_bound or 0))
+
+    def _slot_enabled_bound_locked(self, slot_id, exclude_uid="", extra_bound=0):
+        return self._slot_used_locked(
+            slot_id, exclude_uid=exclude_uid, extra_bound=extra_bound
+        )
+
+    def set_enabled(self, uid, enabled, tasks_enabled=None, extra_bound=0):
+        enabling = bool(enabled)
+        reserved_slot = ""
+        with self._lock:
+            account = self.get(uid)
+            if account is None:
+                return None
+            if enabling and not account.enabled and account.proxy_slot:
+                max_accounts = self._slot_max_accounts(account.proxy_slot)
+                if max_accounts > 0:
+                    bound = self._slot_enabled_bound_locked(
+                        account.proxy_slot, exclude_uid=account.uid,
+                        extra_bound=extra_bound,
+                    )
+                    if bound >= max_accounts:
+                        raise ProxySlotFullError(
+                            account.proxy_slot, bound, max_accounts
+                        )
+                    reserved_slot = self._reserve_enable_slot_locked(
+                        account.proxy_slot, account.uid)
+        try:
+            self._save_account_enabled(account, self.dir, enabling, tasks_enabled)
+        finally:
+            if reserved_slot:
+                with self._lock:
+                    self._release_enable_slot_locked(reserved_slot, account.uid)
         self.apply_proxy_slots()
         return account.public()
 
@@ -5777,9 +6062,14 @@ class AccountPool(object):
             for account in self.accounts:
                 slot = by_id.get(account.proxy_slot)
                 if slot:
-                    account.proxy = slot["url"]
+                    account.proxy = wb_settings.resolve_proxy_url(
+                        slot["url"], uid=account.uid
+                    )
                 else:
-                    account.proxy = account.proxy_legacy
+                    account.proxy = (
+                        wb_settings.resolve_proxy_url(account.proxy_legacy, uid=account.uid)
+                        if account.proxy_legacy else ""
+                    )
 
     def apply_reserve_credits(self, values=None, free_models=None):
         """Re-resolve the low-credit guard for every account.
@@ -5970,37 +6260,100 @@ class AccountPool(object):
                              "cleared" % (str(account.uid)[:8], mid))
         return values
 
-    def set_proxy_slot(self, uid, slot_id):
+    def set_warmup_until(self, uid, warmup_until):
+        """Set or clear (0) an account's post-login low-priority warm-up deadline."""
         account = self.get(uid)
         if account is None:
             return None
-        slot_id = str(slot_id or "").strip()
-        account.proxy_slot = slot_id
-        if not slot_id:
-            # Selecting "direct" must mean direct. A stale legacy URL left in
-            # place kept routing traffic through it, so the panel showed
-            # direct while the account was still proxied.
-            account.proxy_legacy = ""
+        try:
+            val = float(warmup_until or 0.0)
+        except (TypeError, ValueError):
+            return None
+        account.warmup_until = val if val > 0 else 0.0
         account.save(self.dir)
+        return account.public()
+
+    def set_proxy_slot(self, uid, slot_id, extra_bound=0):
+        slot_id = str(slot_id or "").strip()
+        with self._lock:
+            account = self.get(uid)
+            if account is None:
+                return None
+            if slot_id and slot_id != account.proxy_slot:
+                max_accounts = self._slot_max_accounts(slot_id)
+                if max_accounts > 0:
+                    bound = self._slot_enabled_bound_locked(
+                        slot_id, exclude_uid=account.uid,
+                        extra_bound=extra_bound,
+                    )
+                    if bound >= max_accounts:
+                        raise ProxySlotFullError(slot_id, bound, max_accounts)
+            prev_slot = account.proxy_slot
+            prev_legacy = account.proxy_legacy
+            account.proxy_slot = slot_id
+            if not slot_id:
+                # Selecting "direct" must mean direct. A stale legacy URL left in
+                # place kept routing traffic through it, so the panel showed
+                # direct while the account was still proxied.
+                account.proxy_legacy = ""
+        try:
+            account.save(self.dir)
+        except Exception:
+            with self._lock:
+                account.proxy_slot = prev_slot
+                account.proxy_legacy = prev_legacy
+            raise
         self.apply_proxy_slots()
         return account.public()
 
-    def set_all_enabled(self, enabled, realm=None):
+    def _try_save_enabled_respecting_cap(self, account, enabled, extra_counts=None):
+        enabling = bool(enabled)
+        reserved_slot = ""
+        with self._lock:
+            if enabling and not account.enabled and account.proxy_slot:
+                max_accounts = self._slot_max_accounts(account.proxy_slot)
+                if max_accounts > 0:
+                    extra = int((extra_counts or {}).get(account.proxy_slot, 0) or 0)
+                    bound = self._slot_enabled_bound_locked(
+                        account.proxy_slot, exclude_uid=account.uid,
+                        extra_bound=extra,
+                    )
+                    if bound >= max_accounts:
+                        self.log(
+                            "account %s skipped on bulk enable: proxy slot %s is full (%d/%d)"
+                            % (str(account.uid)[:8], account.proxy_slot, bound, max_accounts)
+                        )
+                        return False
+                    reserved_slot = self._reserve_enable_slot_locked(
+                        account.proxy_slot, account.uid)
+        try:
+            self._save_account_enabled(account, self.dir, enabling)
+        finally:
+            if reserved_slot:
+                with self._lock:
+                    self._release_enable_slot_locked(reserved_slot, account.uid)
+        return True
+
+    def set_all_enabled(self, enabled, realm=None, extra_counts=None):
         with self._lock:
             targets = [a for a in self.accounts if not realm or a.realm == realm]
         for account in targets:
-            self._save_account_enabled(account, self.dir, enabled)
+            self._try_save_enabled_respecting_cap(
+                account, enabled, extra_counts=extra_counts
+            )
         self.apply_proxy_slots()
 
-    def set_enabled_many(self, uids, enabled):
+    def set_enabled_many(self, uids, enabled, extra_counts=None):
         """Enable/disable exactly the selected accounts (no pool._lock held during save)."""
         wanted = {str(uid) for uid in uids if uid}
         with self._lock:
             targets = [a for a in self.accounts if str(a.uid) in wanted]
         changed = []
         for account in targets:
-            self._save_account_enabled(account, self.dir, enabled)
-            changed.append(account.uid)
+            if self._try_save_enabled_respecting_cap(
+                account, enabled, extra_counts=extra_counts
+            ):
+                changed.append(account.uid)
         self.apply_proxy_slots()
         return changed
 
@@ -6023,7 +6376,7 @@ class AccountPool(object):
             changed.append(account.uid)
         return changed
 
-    def set_group_enabled(self, group, enabled):
+    def set_group_enabled(self, group, enabled, extra_counts=None):
         """Enable/disable exactly the accounts carrying one non-empty group."""
         group = str(group or "").strip()
         if not group:
@@ -6032,8 +6385,10 @@ class AccountPool(object):
             targets = [a for a in self.accounts if a.group == group]
         changed = []
         for account in targets:
-            self._save_account_enabled(account, self.dir, enabled)
-            changed.append(account.uid)
+            if self._try_save_enabled_respecting_cap(
+                account, enabled, extra_counts=extra_counts
+            ):
+                changed.append(account.uid)
         self.apply_proxy_slots()
         return changed
 
@@ -6132,6 +6487,8 @@ class AccountPool(object):
                 today_snap = [a for a in today_snap if wb_pool_scope.in_scope(a, scope)]
             if allowed is not None:
                 today_snap = [a for a in today_snap if a.uid in allowed]
+            now_ts = time.time()
+            today_snap = [a for a in today_snap if not a.in_login_warmup(now_ts)]
             picked_today = self._pick_expiring_today_first(today_snap, exclude, model)
             if picked_today is not None:
                 return picked_today
@@ -6183,6 +6540,37 @@ class AccountPool(object):
                 defer_bind.append(account.uid)
         return account
 
+    def _pick_from(self, snapshot, exclude, model, page=None):
+        account = self._pick_expiring_today_first(snapshot, exclude, model)
+        if account is not None:
+            return account
+        # Expiring-credits preference: accounts whose soonest-expiring credit
+        # package is inside the window are served first, so credits about to
+        # lapse get spent. It only reorders who is offered; an account the
+        # window covers is still skipped when it is cooling down, over a daily
+        # limit, or excluded. When the window covers nobody - or everyone it
+        # covers is unavailable right now - the pool falls back to the plain
+        # round-robin it always had, so a single lapsed account can never wedge
+        # the realm.
+        # 手动权重优先：面板给账号设了 >1 的权重时，这些账号先于一切自动
+        # 偏好接单，彼此之间按权重平滑加权轮询——权重高的先被选中、分到的
+        # 流量也多，但同层之内仍有轮转，谁也不独占。它们此刻都不可用（冷却、
+        # 限额、被排除）时照旧落回下面的自动偏好与轮询，一条偏好卡不住池子。
+        # 全部权重都是 1（默认）时这一层直接返回 None，分派与从前完全一致。
+        account = self._pick_weighted_first(snapshot, exclude, model)
+        if account is not None:
+            return account
+        account = self._pick_expiring_first(snapshot, exclude, model)
+        if account is not None:
+            return account
+        # 剩余用量优先调度（开关默认关）：估计剩余接近耗尽的 (账号, 模型) 接着
+        # 被优先交出（见 _pick_remaining_first）。权重表为空时这条路径直接
+        # 返回 None，落到与从前完全相同的纯轮询上。
+        account = self._pick_remaining_first(snapshot, exclude, model)
+        if account is not None:
+            return account
+        return self._rotate_pick(snapshot, exclude, model, cursor_key=page)
+
     def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,
              scope=None):
         exclude = exclude or set()
@@ -6227,35 +6615,15 @@ class AccountPool(object):
             snapshot = self._page_slice(snapshot, page)
         if not snapshot:
             return None
-        account = self._pick_expiring_today_first(snapshot, exclude, model)
+        now_ts = time.time()
+        warming = [a for a in snapshot if a.in_login_warmup(now_ts)]
+        if not warming or len(warming) == len(snapshot):
+            return self._pick_from(snapshot, exclude, model, page=page)
+        mature = [a for a in snapshot if not a.in_login_warmup(now_ts)]
+        account = self._pick_from(mature, exclude, model, page=page)
         if account is not None:
             return account
-        # Expiring-credits preference: accounts whose soonest-expiring credit
-        # package is inside the window are served first, so credits about to
-        # lapse get spent. It only reorders who is offered; an account the
-        # window covers is still skipped when it is cooling down, over a daily
-        # limit, or excluded. When the window covers nobody - or everyone it
-        # covers is unavailable right now - the pool falls back to the plain
-        # round-robin it always had, so a single lapsed account can never wedge
-        # the realm.
-        # 手动权重优先：面板给账号设了 >1 的权重时，这些账号先于一切自动
-        # 偏好接单，彼此之间按权重平滑加权轮询——权重高的先被选中、分到的
-        # 流量也多，但同层之内仍有轮转，谁也不独占。它们此刻都不可用（冷却、
-        # 限额、被排除）时照旧落回下面的自动偏好与轮询，一条偏好卡不住池子。
-        # 全部权重都是 1（默认）时这一层直接返回 None，分派与从前完全一致。
-        account = self._pick_weighted_first(snapshot, exclude, model)
-        if account is not None:
-            return account
-        account = self._pick_expiring_first(snapshot, exclude, model)
-        if account is not None:
-            return account
-        # 剩余用量优先调度（开关默认关）：估计剩余接近耗尽的 (账号, 模型) 接着
-        # 被优先交出（见 _pick_remaining_first）。权重表为空时这条路径直接
-        # 返回 None，落到与从前完全相同的纯轮询上。
-        account = self._pick_remaining_first(snapshot, exclude, model)
-        if account is not None:
-            return account
-        return self._rotate_pick(snapshot, exclude, model, cursor_key=page)
+        return self._pick_from(warming, exclude, model, page=page)
 
     def _pick_expiring_today_first(self, snapshot, exclude, model):
         """Hard-drain eligible accounts with credits expiring today by (expire_ts, uid)."""
@@ -6583,7 +6951,8 @@ class AccountPool(object):
             return None, "is ambiguous"
         return None, "was not found"
 
-    def _login_proxy(self, slot_id=None, taken_slots=()):
+    def _login_proxy(self, slot_id=None, taken_slots=(), slot_counts=None,
+                     cap_token=None, relogin_uid=None, realm=None, relogin_out=None):
         """Resolve the egress used by one OAuth login (start + poll).
 
         Order: explicit slot id > LOGIN_SLOT_AUTO (a random enabled slot that
@@ -6592,6 +6961,8 @@ class AccountPool(object):
         this option existed - configured slots are only used when asked for.
         Random rather than list order, so new accounts spread over the free
         exits instead of always taking the head of the list.
+        An explicit slot reserved via ``relogin_uid`` may reuse the seat
+        currently held by that same account (same slot + same realm).
         Returns (slot_id, proxy_url); ("", "") means direct. An auto-picked
         slot is reserved until start_login records (or drops) its state, so two
         concurrent logins cannot pick the same slot; logins past their TTL no
@@ -6601,36 +6972,158 @@ class AccountPool(object):
         if not wanted:
             return "", ""
         slots = [s for s in wb_settings.proxy_slots(self.dir) if s.get("enabled")]
+        now = time.time()
         for s in slots:
             if s["id"] == wanted:
-                return s["id"], s["url"]
+                max_accounts = max(0, int(s.get("max_accounts") or 0))
+                clean_relogin = ""
+                with self._lock:
+                    if relogin_uid:
+                        acct = self.get(str(relogin_uid).strip())
+                        if (acct is not None
+                                and acct.proxy_slot == wanted
+                                and (not realm or acct.realm == realm)):
+                            clean_relogin = acct.uid
+                    if max_accounts > 0:
+                        cap_res = getattr(self, "_login_slot_cap_reserved", None)
+                        if cap_res is None:
+                            cap_res = {}
+                            self._login_slot_cap_reserved = cap_res
+                        extra = int((slot_counts or {}).get(wanted, 0) or 0)
+                        used = self._slot_used_locked(
+                            wanted, exclude_uid=clean_relogin,
+                            extra_bound=extra, now=now,
+                        )
+                        if used >= max_accounts:
+                            raise LoginProxySlotError(
+                                "proxy slot %s is full (%d/%d)"
+                                % (wanted, used, max_accounts)
+                            )
+                        cap_res[wanted] = cap_res.get(wanted, 0) + 1
+                        if cap_token is not None:
+                            cap_token.append(wanted)
+                if clean_relogin and relogin_out is not None:
+                    relogin_out.append(clean_relogin)
+                if clean_relogin:
+                    resolved_url = wb_settings.resolve_proxy_url(
+                        s["url"], uid=clean_relogin
+                    )
+                else:
+                    resolved_url = wb_settings.resolve_proxy_url(
+                        s["url"], session_seed="login-" + uuid.uuid4().hex
+                    )
+                return s["id"], resolved_url
         if wanted != LOGIN_SLOT_AUTO:
             raise LoginProxySlotError(
                 "proxy slot %s does not exist or is disabled" % wanted)
-        now = time.time()
         with self._lock:
+            cap_res = getattr(self, "_login_slot_cap_reserved", None)
             taken = {a.proxy_slot for a in self.accounts if a.proxy_slot}
             taken |= {str(t) for t in (taken_slots or ()) if t}
             taken |= {str(i.get("proxy_slot") or "") for i in self.logins.values()
                       if now - i.get("created", 0) <= LOGIN_TTL_SECONDS}
             taken |= self._login_slot_reserved
+            if isinstance(cap_res, dict):
+                taken |= {sid for sid, cnt in cap_res.items() if cnt > 0}
             free = [s for s in slots if s["id"] not in taken]
             if not free:
                 return "", ""
             pick = random.choice(free)
             self._login_slot_reserved.add(pick["id"])
-        return pick["id"], pick["url"]
+        resolved_url = wb_settings.resolve_proxy_url(
+            pick["url"], session_seed="login-" + uuid.uuid4().hex
+        )
+        return pick["id"], resolved_url
 
     def start_login(self, realm="intl", platform="CLI", proxy_slot=None,
-                    taken_slots=()):
+                    taken_slots=(), slot_counts=None, relogin_uid=None,
+                    product=None, warmup_minutes=None):
+        clean_product = ""
+        if product is not None:
+            if not isinstance(product, str):
+                raise ValueError("product must be a string")
+            raw_prod = product.strip().lower()
+            if raw_prod:
+                if raw_prod not in wb_identity.VALID_PRODUCTS:
+                    raise ValueError("product must be 'workbuddy', 'vscode', or 'cli'")
+                clean_product = raw_prod
+        clean_warmup = None
+        if warmup_minutes is not None:
+            if (isinstance(warmup_minutes, bool)
+                    or (isinstance(warmup_minutes, float) and not warmup_minutes.is_integer())
+                    or not isinstance(warmup_minutes, (int, float))):
+                raise ValueError(
+                    "warmup_minutes must be an integer between 0 and %d"
+                    % wb_settings.LOGIN_WARMUP_MINUTES_MAX
+                )
+            val = int(warmup_minutes)
+            if val < 0 or val > wb_settings.LOGIN_WARMUP_MINUTES_MAX:
+                raise ValueError(
+                    "warmup_minutes must be between 0 and %d"
+                    % wb_settings.LOGIN_WARMUP_MINUTES_MAX
+                )
+            clean_warmup = val
         auto_slot = str(proxy_slot or "").strip() == LOGIN_SLOT_AUTO
-        slot_id, proxy_url = self._login_proxy(proxy_slot, taken_slots)
+        cap_token = []
+        relogin_out = []
+        slot_id, proxy_url = self._login_proxy(
+            proxy_slot, taken_slots, slot_counts=slot_counts,
+            cap_token=cap_token, relogin_uid=relogin_uid,
+            realm=realm, relogin_out=relogin_out,
+        )
         try:
-            return self._start_login(realm, platform, slot_id, proxy_url, auto_slot)
+            started = self._start_login(realm, platform, slot_id, proxy_url, auto_slot)
         finally:
-            if auto_slot and slot_id:  # explicit picks never reserved anything
+            if auto_slot and slot_id:  # explicit picks never reserved anything in _login_slot_reserved
                 with self._lock:
                     self._login_slot_reserved.discard(slot_id)
+            if cap_token:
+                with self._lock:
+                    cap_res = getattr(self, "_login_slot_cap_reserved", None)
+                    if isinstance(cap_res, dict):
+                        for sid in cap_token:
+                            left = cap_res.get(sid, 0) - 1
+                            if left > 0:
+                                cap_res[sid] = left
+                            else:
+                                cap_res.pop(sid, None)
+        state = started.get("state") if isinstance(started, dict) else None
+        if state and (clean_product or clean_warmup is not None or relogin_out):
+            with self._lock:
+                entry = self.logins.get(state)
+                if isinstance(entry, dict):
+                    if clean_product:
+                        entry["product"] = clean_product
+                    if clean_warmup is not None:
+                        entry["warmup_minutes"] = clean_warmup
+                    if relogin_out:
+                        entry["relogin_uid"] = relogin_out[0]
+        if isinstance(started, dict) and (clean_product or clean_warmup is not None or relogin_out):
+            started = dict(started)
+            if clean_product:
+                started["product"] = clean_product
+            if clean_warmup is not None:
+                started["warmupMinutes"] = clean_warmup
+            if relogin_out:
+                started["reloginUid"] = relogin_out[0]
+        return started
+
+    def _login_device_token(self, realm):
+        """Resolve X-Device-Token for OAuth login endpoints (auth/state, auth/token)."""
+        pool_dir = getattr(self, "dir", "")
+        if not device_token_allowed_for_realm(pool_dir, realm):
+            return ""
+        env_tok = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN") or "").strip()
+        if env_tok:
+            return sanitize_header_value(env_tok)
+        env_file = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE") or "").strip()
+        if env_file:
+            tok = _read_device_token_file(env_file)
+            if tok:
+                return sanitize_header_value(tok)
+        if not pool_dir:
+            return ""
+        return sanitize_header_value(resolve_device_token(pool_dir))
 
     def _start_login(self, realm, platform, slot_id, proxy_url, auto_slot):
         cfg = get_realm_config(realm)
@@ -6643,6 +7136,9 @@ class AccountPool(object):
             "Origin": cfg["origin"],
             "Referer": cfg["origin"] + "/",
         }
+        login_device_token = self._login_device_token(realm)
+        if login_device_token:
+            headers["X-Device-Token"] = login_device_token
         payload = http_json(url, data=b"{}", method="POST", headers=headers,
                             timeout=30, retries=3, log=self.log, proxy=proxy_url)
         data = payload.get("data") or {}
@@ -6653,11 +7149,12 @@ class AccountPool(object):
         with self._lock:
             self.logins[state] = {"created": time.time(), "platform": platform,
                                   "realm": realm, "proxy_slot": slot_id,
-                                  "proxy": proxy_url, "auto_slot": auto_slot}
+                                  "proxy": proxy_url, "auto_slot": auto_slot,
+                                  "device_token": login_device_token}
         return {"state": state, "authUrl": auth_url, "realm": realm,
                 "platform": platform, "proxySlot": slot_id, "proxy": proxy_url}
 
-    def poll_login(self, state):
+    def poll_login(self, state, extra_bound=0):
         state = str(state or "").strip()
         with self._lock:
             info = self.logins.get(state)
@@ -6678,6 +7175,11 @@ class AccountPool(object):
             "Origin": cfg["origin"],
             "Referer": cfg["origin"] + "/",
         }
+        login_device_token = sanitize_header_value(
+            info.get("device_token") or self._login_device_token(realm)
+        )
+        if login_device_token:
+            headers["X-Device-Token"] = login_device_token
         try:
             payload = http_json(url, method="GET", headers=headers, timeout=30, retries=2,
                                 proxy=proxy_url)
@@ -6705,6 +7207,7 @@ class AccountPool(object):
         try:
             acct_url = "%s%s?state=%s" % (cfg["chat_upstream"], LOGIN_ACCOUNT_PATH, urllib.parse.quote(state))
             acct_headers = dict(headers)
+            acct_headers.pop("X-Device-Token", None)
             acct_headers["Authorization"] = "Bearer " + token
             req_acct = urllib.request.Request(acct_url, method="GET", headers=acct_headers)
             # Direct logins keep the exact pre-slot path (plain urllib).
@@ -6715,7 +7218,16 @@ class AccountPool(object):
                 profile_data = profile.get("data") or {}
                 nickname = str(profile_data.get("nickname") or "")
         except Exception: pass
-        account = Account({
+        explicit_product = str(info.get("product") or "").strip().lower()
+        warmup_opt = info.get("warmup_minutes")
+        explicit_warmup = isinstance(warmup_opt, int) and not isinstance(warmup_opt, bool)
+        if explicit_warmup:
+            warmup_minutes = max(0, min(int(warmup_opt), wb_settings.LOGIN_WARMUP_MINUTES_MAX))
+        else:
+            pool_dir = getattr(self, "dir", "")
+            warmup_minutes = (wb_settings.login_warmup_minutes(pool_dir)
+                              if pool_dir else 0)
+        acct_data = {
             "uid": uid,
             "nickname": nickname or uid[:8],
             "domain": data.get("domain") or cfg["domain"],
@@ -6730,13 +7242,54 @@ class AccountPool(object):
             # "proxy" field would keep the account on it after the slot is
             # removed/disabled.
             "proxySlot": slot_id,
-        })
-        self.add(account)
-        if realm == "cn":
+        }
+        if login_device_token:
+            acct_data["deviceToken"] = login_device_token
+        if warmup_minutes > 0:
+            acct_data["warmupUntil"] = time.time() + warmup_minutes * 60.0
+        elif explicit_warmup:
+            acct_data["warmupUntil"] = 0.0
+        if explicit_product in wb_identity.VALID_PRODUCTS:
+            acct_data["product"] = explicit_product
+        account = Account(acct_data)
+        reserved_slot = ""
+        if slot_id:
+            max_accounts = self._slot_max_accounts(slot_id)
+            if max_accounts > 0:
+                with self._lock:
+                    used = self._slot_used_locked(
+                        slot_id, exclude_uid=uid,
+                        extra_bound=extra_bound, ignore_login_state=state,
+                    )
+                    if used >= max_accounts:
+                        self.logins.pop(state, None)
+                        expected_relogin = str(info.get("relogin_uid") or "").strip()
+                        if expected_relogin and uid != expected_relogin:
+                            msg = (
+                                "proxy slot %s is full (%d/%d): relogin expected account %s, scanned %s"
+                                % (slot_id, used, max_accounts, expected_relogin[:8], uid[:8])
+                            )
+                        else:
+                            msg = "proxy slot %s is full (%d/%d)" % (slot_id, used, max_accounts)
+                        return {"status": "error", "code": "proxy_slot_full", "message": msg}
+                    reserved_slot = self._reserve_enable_slot_locked(slot_id, uid)
+        try:
+            self.add(account)
+        finally:
+            if reserved_slot:
+                with self._lock:
+                    self._release_enable_slot_locked(reserved_slot, uid)
+        if realm == "cn" and warmup_minutes <= 0 and not getattr(account, "account_banned", False):
             try: account.checkin(trigger="account_add")
             except Exception: pass
         with self._lock: self.logins.pop(state, None)
-        return {"status": "ok", "account": account.public()}
+        result = {"status": "ok", "account": account.public()}
+        if login_device_token:
+            acct_data["deviceToken"] = login_device_token
+        if warmup_minutes > 0:
+            result["warmupMinutes"] = warmup_minutes
+            result["warmupUntil"] = account.warmup_until
+        return result
 
     def cancel_login(self, state):
         with self._lock: return self.logins.pop(state, None) is not None
@@ -7144,7 +7697,8 @@ def normalise_import_row(row, realm=None):
     except (TypeError, ValueError):
         weight = 1
     tasks_enabled = pick("tasksEnabled")
-    return {
+    raw_product = str(pick("product") or "").strip().lower()
+    out = {
         "uid": uid,
         "nickname": str(pick("nickname") or ""),
         "domain": domain_for_realm(detected, pick("domain")),
@@ -7176,6 +7730,9 @@ def normalise_import_row(row, realm=None):
         "lastError": "",
         "cooldownUntil": 0.0,
     }
+    if raw_product in ("workbuddy", "wb", "desktop", "vscode", "vsc", "ide", "cli", "codebuddy"):
+        out["product"] = wb_identity.normalize_product(raw_product)
+    return out
 
 
 #: 上游 429 / code 14017：国际版新号未完成注册地区与试用激活。
