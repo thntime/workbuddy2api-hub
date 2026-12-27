@@ -203,6 +203,60 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertLess(out.index("\tAgentModels"), out.index("\tPrompt"))
         self.assertIn("\tFreeModelsByRealm map[string][]string          `json:\"free_models_by_realm,omitempty\"`\n", out)
 
+    def test_deep_engine_conflict_v290_keeps_effort_truncation_and_retry_cap(self):
+        ours1 = (
+            "\t\tif provider {\n"
+            "\t\t\teffort = providerRequestEffort(routeName, body)\n"
+            "\t\t}\n"
+        )
+        theirs1 = "\t\tvar providerTruncated string\n"
+        out1 = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(ours1, theirs1, "v2.9.0"),
+            "2.9.0",
+        )
+        self.assertIn("providerRequestEffort(routeName, body)", out1)
+        self.assertIn("var providerTruncated string", out1)
+        self.assertEqual(out1, ours1 + theirs1)
+
+        ours2 = (
+            "\t\t\t\t} else if a.Realm == \"raccoon\" || a.Realm == \"quwork\" {\n"
+            "\t\t\t\t\t// local timing comment\n"
+            "\t\t\t\t\tproviderDone = time.Time{}\n"
+        )
+        theirs2 = (
+            "\t\t\t\t\tif timing.truncatedToolCall != \"\" {\n"
+            "\t\t\t\t\t\tproviderTruncated = timing.truncatedToolCall\n"
+            "\t\t\t\t\t}\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(ours2, theirs2, "v2.9.0"),
+            "2.9.0",
+        )
+        self.assertEqual(out2, theirs2 + ours2)
+        self.assertLess(out2.index("timing.truncatedToolCall"),
+                        out2.index("else if a.Realm"))
+
+        ours3 = (
+            "\t\tretryPreEmit := chat && (status == 401 || out.kind == \"dial_error\" || out.kind == \"header_timeout\" ||\n"
+            "\t\t\ta.Realm == \"quwork\" && out.kind == \"http_error\" && status == 403)\n"
+            "\t\tif (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {\n"
+        )
+        theirs3 = (
+            "\t\tretryPreEmit := chat && (status == 401 || out.kind == \"dial_error\" || out.kind == \"header_timeout\")\n"
+            "\t\tif (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {\n"
+        )
+        out3 = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(ours3, theirs3, "v2.9.0"),
+            "2.9.0",
+        )
+        self.assertIn('a.Realm == "quwork" && out.kind == "http_error" && status == 403', out3)
+        self.assertIn("len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit)", out3)
+        self.assertNotIn("len(input.Exclude) < 2", out3)
+        self.assertEqual(out3.count("retryPreEmit :="), 1)
+
     def test_expiring_priority_conflict_keeps_upstream_boundary_and_local_now(self):
         text = (
             "        now_ts = time.time()\n"
@@ -675,6 +729,87 @@ class ConflictResolutionTests(unittest.TestCase):
         # 新凭证（另一个进程已刷新）属于「没刷新」，返回 False。
         self.assertEqual(out4.count("                    return False\n"), 2)
 
+    def test_codearts_conflict_v290_keeps_credit_snapshot_and_limit_reasons(self):
+        out1 = S.resolve_conflict_text(
+            "backend/wb_codearts.py",
+            conflict(
+                '            self.last_error = ""\n'
+                "        self.pool.save_state()\n",
+                "            if self.cool_until <= time.time():\n"
+                '                self.last_error = ""\n',
+                "v2.9.0",
+            ),
+            "2.9.0",
+        )
+        self.assertIn("if self.cool_until <= time.time():", out1)
+        self.assertTrue(out1.endswith("        self.pool.save_state()\n"))
+        self.assertEqual(
+            out1,
+            "            if self.cool_until <= time.time():\n"
+            '                self.last_error = ""\n'
+            "        self.pool.save_state()\n",
+        )
+
+        ours2 = (
+            '            raw_credit = entry.get("credits_remain")\n'
+            "            if raw_credit is not None and not isinstance(raw_credit, bool):\n"
+            "                try:\n"
+            "                    acct._credit_remain = float(raw_credit)\n"
+            "                except (TypeError, ValueError):\n"
+            "                    acct._credit_remain = None\n"
+            "            try:\n"
+            '                acct._credit_at = float(entry.get("credits_at") or 0.0)\n'
+            "            except (TypeError, ValueError):\n"
+            "                acct._credit_at = 0.0\n"
+        )
+        theirs2 = '            acct.credit_exhausted_streak = int(entry.get("credit_exhausted_streak") or 0)\n'
+        out2 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours2, theirs2, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn('acct._credit_remain = float(raw_credit)', out2)
+        self.assertIn('acct.credit_exhausted_streak = int(entry.get("credit_exhausted_streak") or 0)', out2)
+
+        ours3 = (
+            "                acct.mark_credit_exhausted()\n"
+            "                cooldown = pool.config.get(\n"
+        )
+        theirs3 = "                base = float(pool.config.get(\n"
+        out3 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours3, theirs3, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn("acct.mark_credit_exhausted()", out3)
+        self.assertIn("base = float(pool.config.get(", out3)
+        self.assertNotIn("cooldown = pool.config.get(", out3)
+        self.assertLess(out3.index("mark_credit_exhausted"), out3.index("base = float"))
+
+        ours4 = "    limit_reasons = []\n"
+        theirs4 = "    credit_cooled_until = []\n    other_cooled = False\n"
+        out4 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours4, theirs4, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn("limit_reasons = []", out4)
+        self.assertIn("credit_cooled_until = []", out4)
+        self.assertIn("other_cooled = False", out4)
+
+        ours5 = (
+            "        elif acct.cool_until > now:\n"
+            '            reasons.append("%s 冷却中：%s" % (acct.nickname, acct.last_error or "稍后重试"))\n'
+            "        elif wb_outlet_limits.guard_reason(acct, model):\n"
+            "            reason = wb_outlet_limits.guard_reason(acct, model)\n"
+            '            text = "%s 已达%s（本地限额）" % (\n'
+            "                acct.nickname,\n"
+            "                wb_outlet_limits.REASON_LABELS.get(reason, reason))\n"
+            "            reasons.append(text)\n"
+            "            limit_reasons.append(text)\n"
+        )
+        out5 = S.resolve_conflict_text(
+            "backend/wb_codearts.py", conflict(ours5, "", "v2.9.0"), "2.9.0"
+        )
+        self.assertTrue(out5.startswith("        elif wb_outlet_limits.guard_reason(acct, model):\n"))
+        self.assertIn("limit_reasons.append(text)", out5)
+        # 旧 cool_until 分支不能重复：上游已把它移到 model_usable 之后。
+        self.assertNotIn("elif acct.cool_until > now:", out5)
+
     def test_dispatch_conflict_keeps_rotation_accounts_clone(self):
         ours = (
             "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n"
@@ -691,6 +826,21 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("session key", out)
         self.assertNotIn("release identity alive", out)
         self.assertNotIn("<<<<<<<", out)
+
+    def test_wb_accounts_v290_pick_conflict_defers_rotation_to_ensure(self):
+        ours = (
+            "    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,\n"
+            "             scope=None):\n"
+            + S.WB_ACCOUNTS_ROTATION_PICK_BLOCK
+            + "        if page is not None:\n"
+            "            snapshot = self._page_slice(snapshot, page)\n"
+        )
+        theirs = "    def _pick_from(self, snapshot, exclude, model, page=None):\n"
+        out = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours, theirs, "v2.9.0"), "2.9.0"
+        )
+        # 冲突块先采用上游 _pick_from 定义；本地轮播块由 ensure 重放进上游新 pick()。
+        self.assertEqual(out, theirs)
 
     def test_dashboard_conflict_v288_keeps_early_margin_and_settings_refresh(self):
         ours1 = (
@@ -743,10 +893,101 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertNotIn("tab === 'gateway' && typeof initAcctColResize", out2)
         self.assertNotIn("<<<<<<<", out2)
 
+    def test_dashboard_conflict_v290_keeps_outlet_markers_and_intl_stagger(self):
+        ours1 = (
+            '  <section id="sectionDailyTasks" data-task-outlet-block="intl cn" style="margin-bottom:24px">\n'
+            '    <div class="tw-section-head">\n'
+            '    <div class="tw-separator" data-task-outlet-block="intl">\n'
+            '      <div class="tw-section-head">\n'
+        )
+        theirs1 = (
+            '  <section id="sectionDailyTasks" style="margin-bottom:24px">\n'
+            '    <div class="dt-card dt-card-master">\n'
+            '      <div class="dt-head">\n'
+            '    <div class="dt-card dt-card-intl">\n'
+            '      <div class="dt-head">\n'
+        )
+        out1 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours1, theirs1, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn('class="dt-card dt-card-master"', out1)
+        self.assertIn('<div class="dt-card dt-card-intl" data-task-outlet-block="intl">', out1)
+        self.assertIn('data-task-outlet-block="intl cn"', out1)
+        self.assertNotIn("tw-separator", out1)
+
+        ours2 = (
+            '      <div class="tw-form-actions tw-mb-3">\n'
+            '        <input type="number" id="setIntlCheckinDelayMin" min="0" max="300">\n'
+            '        <input type="number" id="setIntlCheckinJitterMinutes" min="0" max="59">\n'
+            '        <button class="sec" onclick="saveIntlCheckinStagger(this)">保存签到节奏</button>\n'
+            "      </div>\n"
+        )
+        theirs2 = (
+            '      <div class="dt-intl-grid">\n'
+            '        <div class="dt-subbox">\n'
+            '          <div class="tw-help" style="margin:0">默认开启。调度器在签到时段自动领取，关闭后仍可手动补签。</div>\n'
+            "        </div>\n"
+            "      </div>\n"
+        )
+        out2 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours2, theirs2, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn('class="dt-intl-grid"', out2)
+        self.assertIn('id="setIntlCheckinDelayMin"', out2)
+        self.assertIn('id="setIntlCheckinJitterMinutes"', out2)
+        self.assertIn("saveIntlCheckinStagger(this)", out2)
+        self.assertLess(out2.index("关闭后仍可手动补签"), out2.index("setIntlCheckinDelayMin"))
+        self.assertNotIn("tw-mb-3", out2)
+
+        ours3 = (
+            '    <div class="tw-separator tw-mt-4" data-task-outlet-block="cn">\n'
+            '      <div class="tw-section-head">\n'
+        )
+        theirs3 = (
+            '    <div class="dt-card dt-card-cn">\n'
+            '      <div class="dt-head">\n'
+        )
+        out3 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours3, theirs3, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn('<div class="dt-card dt-card-cn" data-task-outlet-block="cn">', out3)
+
+        ours4 = (
+            "      ? ' <span class=\"badge mini\" style=\"font-size:10px;font-weight:600\">'"
+            " + esc(realmShortLabel(m.realm)) + '</span>'\n"
+        )
+        theirs4 = (
+            "      ? ' <span class=\"badge mini model-realm-tag\" style=\"font-size:10px;font-weight:600\">'"
+            " + esc(realmTagMap[m.realm] || m.realm) + '</span>'\n"
+            "      : '';\n"
+            "    const realmBadgeMobile = (window.VIEW_REALM === 'all' && m.realm)\n"
+            "      ? ' <span class=\"badge mini model-realm-mobile\" style=\"font-size:10px;font-weight:600\">'"
+            " + esc(realmTagMap[m.realm] || m.realm) + '</span>'\n"
+            "      : '';\n"
+        )
+        out4 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours4, theirs4, "v2.9.0"), "2.9.0"
+        )
+        self.assertEqual(out4.count("esc(realmShortLabel(m.realm))"), 2)
+        self.assertIn("realmBadgeMobile", out4)
+        self.assertIn("model-realm-mobile", out4)
+        self.assertNotIn("realmTagMap", out4)
+
+        ours5 = '    "轮播模式": "輪播模式",\n'
+        theirs5 = '    "新登预热后置": "新登預熱後置"\n'
+        out5 = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours5, theirs5, "v2.9.0"), "2.9.0"
+        )
+        self.assertIn("轮播模式", out5)
+        self.assertIn("新登预热后置", out5)
+        self.assertIn('"新登預熱後置",\n', out5)
+
     def test_new_conflict_rules_are_registered(self):
         for path in (
             "backend/wb_accounts.py",
             "backend/wb_codearts.py",
+            "backend/wb_management_accounts.py",
+            "backend/wb_management_pool.py",
             "frontend/dashboard.html",
             "gateway/cmd/wb-gateway/catalog_metadata.go",
             "gateway/internal/dispatch/dispatch.go",
@@ -754,9 +995,70 @@ class ConflictResolutionTests(unittest.TestCase):
             self.assertIn(path, S.CONFLICT_RULES)
             self.assertIn(path, S.CONFLICT_MERGERS)
         S.check_conflict_paths(["backend/wb_accounts.py", "backend/wb_codearts.py",
+                                "backend/wb_management_accounts.py",
+                                "backend/wb_management_pool.py",
                                 "frontend/dashboard.html",
                                 "gateway/cmd/wb-gateway/catalog_metadata.go",
                                 "gateway/internal/dispatch/dispatch.go"])
+
+    def test_management_accounts_conflict_keeps_local_registry_and_upstream_raccoon_import(self):
+        text = conflict(
+            "import wb_realm_registry\n",
+            "import wb_raccoon\n",
+            "v2.9.0",
+        )
+        out = S.resolve_conflict_text("backend/wb_management_accounts.py", text, "2.9.0")
+        self.assertIn("import wb_realm_registry\n", out)
+        self.assertIn("import wb_raccoon\n", out)
+        self.assertNotIn("<<<<<<<", out)
+        self.assertEqual(
+            out,
+            "import wb_raccoon\nimport wb_realm_registry\n",
+        )
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "backend/wb_management_accounts.py",
+                conflict("x = 1\n", "y = 2\n", "v2.9.0"),
+                "2.9.0",
+            )
+
+    def test_management_pool_conflict_keeps_raccoon_and_quwork_slot_counts(self):
+        text = (
+            "    try:\n"
+            "<<<<<<< HEAD\n"
+            "        for account in wb_quwork.pool_for(\n"
+            "                app.ACCOUNTS_DIR, trigger_auto=False).accounts:\n"
+            "=======\n"
+            "        for account in wb_raccoon.pool_for(app.ACCOUNTS_DIR, trigger_auto=False).accounts:\n"
+            ">>>>>>> v2.9.0\n"
+            "            slot_id = account.proxy_slot\n"
+            "            if slot_id and not account.disabled:\n"
+            "                counts[slot_id] = counts.get(slot_id, 0) + 1\n"
+            "    except Exception:\n"
+            "<<<<<<< HEAD\n"
+            "        # QuWork is optional too; never let its account file break the panel.\n"
+            "=======\n"
+            ">>>>>>> v2.9.0\n"
+            "        pass\n"
+            "    out = []\n"
+        )
+        out = S.resolve_conflict_text("backend/wb_management_pool.py", text, "2.9.0")
+        self.assertIn("for account in wb_raccoon.pool_for(", out)
+        self.assertIn("for account in wb_quwork.pool_for(", out)
+        self.assertEqual(out.count("except Exception:"), 2)
+        self.assertIn("QuWork is optional too", out)
+        self.assertNotIn("<<<<<<<", out)
+        # 合并后的代码必须仍是合法 Python：两个 try/except 各自闭合，共享正文
+        # 归到 QuWork 的 for 循环上。
+        compile("def f():\n" + out, "<merged>", "exec")
+        self.assertLess(out.index("wb_raccoon.pool_for("),
+                        out.index("wb_quwork.pool_for("))
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "backend/wb_management_pool.py",
+                conflict("x = 1\n", "y = 2\n", "v2.9.0"),
+                "2.9.0",
+            )
 
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")
@@ -959,6 +1261,103 @@ class LocalSemanticFixTests(unittest.TestCase):
             finally:
                 os.chdir(old)
             self.assertIn("首字计时语义块", str(caught.exception))
+
+    def test_provider_first_measurement_v290_replayed_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_engine(
+                tmp, "\twritten.onContent = func() {}\n" + S.PROVIDER_FIRST_ELSE_OLD_V290
+            )
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_provider_first_measurement()
+                again = S.ensure_provider_first_measurement()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["gateway/cmd/wb-gateway/deep_engine.go"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn(S.PROVIDER_FIRST_ELSE_NEW_V290, merged)
+            self.assertIn("timing.truncatedToolCall", merged)
+            self.assertIn('a.Realm == "raccoon" || a.Realm == "quwork"', merged)
+            self.assertEqual(merged.count("first = 0"), 1)
+
+    def test_wb_accounts_pick_rotation_is_replayed_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "backend")
+            os.makedirs(directory)
+            path = os.path.join(directory, "wb_accounts.py")
+            text = (
+                "class AccountPool(object):\n"
+                "    def _pick_from(self, snapshot, exclude, model, page=None):\n"
+                "        return None\n"
+                "\n"
+                "    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,\n"
+                "             scope=None):\n"
+                "        exclude = exclude or set()\n"
+                "        with self._lock:\n"
+                "            snapshot = [a for a in self.accounts if not realm or a.realm == realm]\n"
+                "        if scope is not None:\n"
+                "            snapshot = [a for a in snapshot if wb_pool_scope.in_scope(a, scope)]\n"
+                "        if allowed is not None:\n"
+                "            snapshot = [a for a in snapshot if a.uid in allowed]\n"
+                "        if page is not None:\n"
+                "            snapshot = self._page_slice(snapshot, page)\n"
+                "        if not snapshot:\n"
+                "            return None\n"
+                "        now_ts = time.time()\n"
+                "        warming = [a for a in snapshot if a.in_login_warmup(now_ts)]\n"
+                "        if not warming or len(warming) == len(snapshot):\n"
+                "            return self._pick_from(snapshot, exclude, model, page=page)\n"
+                "        mature = [a for a in snapshot if not a.in_login_warmup(now_ts)]\n"
+                "        account = self._pick_from(mature, exclude, model, page=page)\n"
+                "        if account is not None:\n"
+                "            return account\n"
+                "        return self._pick_from(warming, exclude, model, page=page)\n"
+                "\n"
+                "    def _pick_expiring_today_first(self, snapshot, exclude, model):\n"
+                "        return None\n"
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_wb_accounts_pick_rotation()
+                again = S.ensure_wb_accounts_pick_rotation()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["backend/wb_accounts.py"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn(S.WB_ACCOUNTS_ROTATION_PICK_BLOCK, merged)
+            self.assertEqual(merged.count('getattr(allowed, "rotation_order", None)'), 1)
+            self.assertIn("in_login_warmup", merged)
+            self.assertLess(merged.index('rotation_order'), merged.index("if page is not None:"))
+            compile(merged, "<merged>", "exec")
+
+    def test_wb_accounts_pick_rotation_fails_when_anchor_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "backend")
+            os.makedirs(directory)
+            with io.open(os.path.join(directory, "wb_accounts.py"), "w",
+                         encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    "class AccountPool(object):\n"
+                    "    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,\n"
+                    "             scope=None):\n"
+                    "        return None\n"
+                )
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                with self.assertRaises(SystemExit) as caught:
+                    S.ensure_wb_accounts_pick_rotation()
+            finally:
+                os.chdir(old)
+            self.assertIn("allowed/page 锚点", str(caught.exception))
 
 
 class MergeFlowTests(unittest.TestCase):

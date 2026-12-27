@@ -884,10 +884,19 @@ class CodeArtsAccount(wb_outlet_limits.OutletGuardMixin):
             return False
 
     def credit_exhausted(self, now=None):
-        """已知零/负积分且快照不超过6小时：不健康，也不得被选中。"""
+        """已知零/负积分且快照不超过6小时：不健康，也不得被选中。
+
+        v2.9.0 起上游对 CREDIT_EXHAUSTED 有指数退避（credit_exhausted_streak）：
+        退避冷却到期后要允许再探活一次，否则本地 6 小时零额度快照会把上游的
+        恢复路径整段盖住（cool_until 到期也永远选不到）。没有 streak 的普通
+        零快照仍按原 6 小时语义拦。
+        """
         if self._credit_remain is None or float(self._credit_remain) > 0.0:
             return False
         now = time.time() if now is None else float(now)
+        if (int(getattr(self, "credit_exhausted_streak", 0) or 0) > 0
+                and now >= self.cool_until):
+            return False
         return self._credit_at > 0.0 and now - self._credit_at <= CREDIT_SNAPSHOT_TTL
 
     def mark_credit_exhausted(self, now=None):

@@ -81,6 +81,10 @@ CONFLICT_RULES = {
     "gateway/cmd/wb-gateway/catalog_metadata.go": [],
     # v2.8.8 起：上游重写会话亲和注释，本地保留轮播账号名单的拷贝。
     "gateway/internal/dispatch/dispatch.go": [],
+    # v2.9.0 起：上游在 accounts 里新增 wb_raccoon 导入，与本地 wb_realm_registry
+    # 导入相邻；management_pool 里两边各补一个出口的槽位计数。都逐块合并。
+    "backend/wb_management_accounts.py": [],
+    "backend/wb_management_pool.py": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -170,6 +174,27 @@ def _merge_deep_engine_conflict(ours, theirs):
             raise SystemExit("deep_engine.go 的 deepRow 未找到 providerDone，需人工处理")
         combined = ", ".join(ours_args + extra_args)
         return ours_call.group(1) + "row := deepRow(" + combined + ")\n" + ours_call.group(3)
+    if "providerRequestEffort" in ours and "var providerTruncated string" in theirs:
+        # v2.9.0：上游新增 provider 工具调用截断变量；本地对 provider 的 effort
+        # 覆盖必须保留。
+        return ours + theirs
+    if ("timing.truncatedToolCall" in theirs
+            and 'a.Realm == "raccoon" || a.Realm == "quwork"' in ours):
+        # v2.9.0：上游在 timing != nil 内记录 truncatedToolCall；本地的
+        # raccoon/quwork 首字分支是接在这个 if 后面的 else if，故上游片段在前。
+        return theirs + ours
+    if ("deepRetryCap" in theirs
+            and 'a.Realm == "quwork" && out.kind == "http_error" && status == 403' in ours):
+        # v2.9.0：上游把固定 2 次重试换成 deepRetryCap(...)；本地 quwork 403
+        # 也进入 retryPreEmit，沿用同一上限表达式。
+        old = "len(input.Exclude) < 2"
+        if old not in ours:
+            raise SystemExit("deep_engine.go 重试上限冲突形状已变化，需人工处理")
+        return ours.replace(
+            old,
+            "len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit)",
+            1,
+        )
     raise SystemExit("deep_engine.go 冲突形状已变化，需人工处理")
 
 
@@ -197,6 +222,13 @@ def _merge_expiring_priority_conflict(ours, theirs):
 
 def _merge_wb_accounts_conflict(ours, theirs):
     """wb_accounts.py：上游按账号文件锁/回滚 + 本地轮播名单同步。"""
+    if ("def _pick_from(self, snapshot, exclude, model, page=None):" in theirs
+            and 'getattr(allowed, "rotation_order", None)' in ours):
+        # v2.9.0：上游把 pick() 拆成 pick()+_pick_from() 并加登录预热分流。
+        # 本地轮播顺序块与上游新 pick() 不在同一个冲突块里：这里先采用上游
+        # 的 _pick_from 定义，ensure_wb_accounts_pick_rotation() 随后把本地
+        # 轮播块重放进上游新 pick()。
+        return theirs
     if "created = False" in ours and "Outermost per-uid _account_path_lock" in theirs:
         # v2.8.8 把 add() 的最外层锁提前到 per-uid 文件锁，列表更新改为保存成功后
         # 重新按 uid 查找。本地不再需要 created 变量：轮播名单同步改用
@@ -425,6 +457,32 @@ def _merge_wb_codearts_conflict(ours, theirs):
         if old_tail not in out:
             raise SystemExit("wb_codearts.py 刷新失败分支形状已变化，需人工处理")
         return out.replace(old_tail, new_tail, 1)
+    if ("if self.cool_until <= time.time():" in theirs
+            and "self.pool.save_state()" in ours
+            and "self.last_error" in ours):
+        # v2.9.0：上游只在冷却结束后清 last_error；本地新加的「清认证标记后
+        # 立刻落盘」save_state 保留在 if not manual_disabled 块之后。
+        return theirs + "        self.pool.save_state()\n"
+    if "credit_exhausted_streak" in theirs and "credits_remain" in ours:
+        # v2.9.0：上游加载 credit_exhausted_streak；本地加载余额快照。两边都留。
+        return ours + theirs
+    if ("acct.mark_credit_exhausted()" in ours
+            and "base = float(pool.config.get(" in theirs):
+        # v2.9.0：上游把积分耗尽改成指数退避；本地先标记零额度快照再走同一退避。
+        head = "                acct.mark_credit_exhausted()\n"
+        if head not in ours:
+            raise SystemExit("wb_codearts.py CREDIT_EXHAUSTED 冲突形状已变化，需人工处理")
+        return head + theirs
+    if "limit_reasons = []" in ours and "credit_cooled_until = []" in theirs:
+        # v2.9.0：上游新增积分冷却统计；本地保留限额原因列表。
+        return ours + theirs
+    if ("wb_outlet_limits.guard_reason(acct, model)" in ours
+            and not theirs.strip()):
+        # v2.9.0：上游把 cool_until 分支移到 model_usable 之后；本地限额分支
+        # 插在 needs_relogin 之后、model_usable 之前。只留本地限额块，旧的
+        # cool_until 分支由上游的新位置接住。
+        start = ours.index("        elif wb_outlet_limits.guard_reason(acct, model):")
+        return ours[start:]
     raise SystemExit("wb_codearts.py 冲突形状已变化，需人工处理")
 
 
@@ -443,6 +501,43 @@ def _merge_dispatch_conflict(ours, theirs):
             and "session key" in theirs):
         return "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n" + theirs
     raise SystemExit("dispatch.go 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_management_accounts_conflict(ours, theirs):
+    """wb_management_accounts.py：本地 realm 登记表导入与上游 wb_raccoon 导入并存。"""
+    lines = [line for line in (ours + theirs).splitlines() if line.strip()]
+    if (lines
+            and all(line.startswith("import ") for line in lines)
+            and any("wb_realm_registry" in line for line in lines)
+            and any("wb_raccoon" in line for line in lines)):
+        # 两条导入都在文件顶部的 wb_pool_scope 之后、wb_settings 之前，按字母序
+        # 排好；不能只取一侧，否则不是丢了本地出口登记就是丢了上游槽位计数。
+        return "\n".join(sorted(lines)) + "\n"
+    raise SystemExit("wb_management_accounts.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_management_pool_conflict(ours, theirs):
+    """wb_management_pool.py：上游补 Raccoon 槽位计数，本地补 QuWork，两者都留。"""
+    if "wb_quwork.pool_for(" in ours and "wb_raccoon.pool_for(" in theirs:
+        # 第一处：两边在同一个 try 里各加了一个 for 头，后面的共享正文与 except
+        # 只有一份。先用上游 Raccoon 块闭合它自己的 try，再开一个本地 QuWork 的
+        # try，让后面的共享正文/except 接在 QuWork 上。
+        if not theirs.rstrip().endswith(":"):
+            raise SystemExit("wb_management_pool.py Raccoon 计数冲突形状已变化，需人工处理")
+        return (
+            theirs.rstrip("\n") + "\n"
+            "            slot_id = account.proxy_slot\n"
+            "            if slot_id and not account.disabled:\n"
+            "                counts[slot_id] = counts.get(slot_id, 0) + 1\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "    try:\n"
+            + ours
+        )
+    if "QuWork is optional too" in ours and not theirs.strip():
+        # 第二处：QuWork 的 except 注释只能留本地这一行。
+        return ours
+    raise SystemExit("wb_management_pool.py 冲突形状已变化，需人工处理")
 
 
 def _merge_dashboard_conflict(ours, theirs):
@@ -530,6 +625,75 @@ def _merge_dashboard_conflict(ours, theirs):
             + "\n  };\n"
             + "  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, quwork: 0, models: 0 };\n"
         )
+    if ('data-task-outlet-block="intl cn"' in ours
+            and 'class="dt-card dt-card-master"' in theirs):
+        # v2.9.0 把每日任务重排成三张 dt-card：以上游新布局为骨架，保留本地
+        # 自动化出口页签依赖的 data-task-outlet-block 标记（外层 intl cn，
+        # 国际版卡片 intl，国内版卡片在下一个冲突块处理）。
+        out = theirs.replace(
+            '<section id="sectionDailyTasks" style="margin-bottom:24px">',
+            '<section id="sectionDailyTasks" data-task-outlet-block="intl cn" style="margin-bottom:24px">',
+            1,
+        ).replace(
+            '<div class="dt-card dt-card-intl">',
+            '<div class="dt-card dt-card-intl" data-task-outlet-block="intl">',
+            1,
+        )
+        if ('data-task-outlet-block="intl cn"' not in out
+                or 'data-task-outlet-block="intl"' not in out):
+            raise SystemExit("dashboard.html 每日任务卡片出口标记冲突形状已变化，需人工处理")
+        return out
+    if "setIntlCheckinDelayMin" in ours and 'class="dt-intl-grid"' in theirs:
+        # v2.9.0 把国际版每日签到卡片重排为 dt-intl-grid。本地新增的国际版
+        # 签到节奏输入（单独写 checkin_stagger.intl）放进第二个子卡，跟在
+        # 上游新帮助文案之后；不新增 dt-card，保持三张卡片。
+        anchor = '          <div class="tw-help" style="margin:0">默认开启。调度器在签到时段自动领取，关闭后仍可手动补签。</div>\n'
+        if anchor not in theirs:
+            raise SystemExit("dashboard.html 国际版签到卡片锚点已变化，需人工处理")
+        block = (
+            '          <div class="tw-form-actions" style="flex-wrap:wrap;gap:10px;align-items:center">\n'
+            '            <label class="tw-check-row">\n'
+            '              <span>账号间签到随机延时</span>\n'
+            '              <input type="number" id="setIntlCheckinDelayMin" min="0" max="300" step="1" class="tw-control-compact tw-input-90" style="width:68px">\n'
+            '              <span>~</span>\n'
+            '              <input type="number" id="setIntlCheckinDelayMax" min="0" max="600" step="1" class="tw-control-compact tw-input-90" style="width:68px">\n'
+            '              <span>s</span>\n'
+            '            </label>\n'
+            '            <label class="tw-check-row">\n'
+            '              <span>定时整点错峰窗口</span>\n'
+            '              <input type="number" id="setIntlCheckinJitterMinutes" min="0" max="59" step="1" class="tw-control-compact tw-input-90" style="width:68px">\n'
+            '              <span>m</span>\n'
+            '            </label>\n'
+            '            <button class="sec" onclick="saveIntlCheckinStagger(this)">保存签到节奏</button>\n'
+            '          </div>\n'
+        )
+        return theirs.replace(anchor, anchor + block, 1)
+    if ('data-task-outlet-block="cn"' in ours and 'tw-separator' in ours
+            and '<div class="dt-card dt-card-cn">' in theirs):
+        # v2.9.0 国内版每日福利卡片改名 dt-card-cn，保留本地出口页签标记。
+        out = theirs.replace(
+            '<div class="dt-card dt-card-cn">',
+            '<div class="dt-card dt-card-cn" data-task-outlet-block="cn">',
+            1,
+        )
+        if 'data-task-outlet-block="cn"' not in out:
+            raise SystemExit("dashboard.html 国内版每日福利卡片出口标记冲突形状已变化，需人工处理")
+        return out
+    if "realmTagMap[m.realm]" in theirs and "realmShortLabel(m.realm)" in ours:
+        # v2.9.0 新增 model-realm-tag / model-realm-mobile 两处徽标；本地已把
+        # 展示名统一到 REALM_META 的 realmShortLabel（realmTagMap 已删除）。
+        out = theirs.replace("realmTagMap[m.realm] || m.realm", "realmShortLabel(m.realm)")
+        if "realmTagMap" in out:
+            raise SystemExit("dashboard.html 模型出口徽标冲突形状已变化，需人工处理")
+        return out
+    if '"轮播模式": "輪播模式"' in ours and '"新登预热后置"' in theirs:
+        # v2.9.0 的繁体词典新增登录身份/预热词条，本地新增轮播与提前切换余量
+        # 词条；两组键不重叠，两边都留。上游块最后一行没有逗号（原对象末项），
+        # 拼上本地块时必须补一个，否则对象字面量直接语法错误。
+        head = theirs.rstrip("\n")
+        if not head.rstrip().endswith(","):
+            head += ","
+        return head + "\n" + ours.rstrip("\n") + "\n"
     raise SystemExit("dashboard.html 冲突形状已变化，需人工处理")
 
 
@@ -541,6 +705,8 @@ CONFLICT_MERGERS = {
     "frontend/dashboard.html": _merge_dashboard_conflict,
     "gateway/cmd/wb-gateway/catalog_metadata.go": _merge_catalog_metadata_conflict,
     "gateway/internal/dispatch/dispatch.go": _merge_dispatch_conflict,
+    "backend/wb_management_accounts.py": _merge_wb_management_accounts_conflict,
+    "backend/wb_management_pool.py": _merge_wb_management_pool_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
@@ -567,6 +733,35 @@ PROVIDER_FIRST_ELSE_NEW = (
     "\t\t\t\t}\n"
 )
 
+# v2.9.0 在 timing != nil 里新增了 truncatedToolCall 记录；本地对
+# raccoon/quwork 首字的 else-if 仍要保留，形状随上游一起演进。
+PROVIDER_FIRST_ELSE_OLD_V290 = (
+    "\t\t\t\t\tfirst = timing.first\n"
+    "\t\t\t\t\tproviderDone = timing.done\n"
+    '\t\t\t\t\tif timing.truncatedToolCall != "" {\n'
+    "\t\t\t\t\t\tproviderTruncated = timing.truncatedToolCall\n"
+    "\t\t\t\t\t}\n"
+    "\t\t\t\t} else {\n"
+    "\t\t\t\t\tfirst = 0\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t}\n"
+)
+PROVIDER_FIRST_ELSE_NEW_V290 = (
+    "\t\t\t\t\tfirst = timing.first\n"
+    "\t\t\t\t\tproviderDone = timing.done\n"
+    '\t\t\t\t\tif timing.truncatedToolCall != "" {\n'
+    "\t\t\t\t\t\tproviderTruncated = timing.truncatedToolCall\n"
+    "\t\t\t\t\t}\n"
+    '\t\t\t\t} else if a.Realm == "raccoon" || a.Realm == "quwork" {\n'
+    "\t\t\t\t\t// 本地 deepWriter.onContent 已在首个正文帧回填这些 Provider\n"
+    "\t\t\t\t\t// 路径的 first；上游 timing 只覆盖 CodeArts，不能在这里清零。\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t} else {\n"
+    "\t\t\t\t\tfirst = 0\n"
+    "\t\t\t\t\tproviderDone = time.Time{}\n"
+    "\t\t\t\t}\n"
+)
+
 
 def ensure_provider_first_measurement():
     """合并后保留本地 Provider 首字计时；已修过则幂等跳过。"""
@@ -575,11 +770,17 @@ def ensure_provider_first_measurement():
         text = io.open(path, encoding="utf-8").read()
     except FileNotFoundError:
         return []
-    if PROVIDER_FIRST_ELSE_NEW in text:
+    if PROVIDER_FIRST_ELSE_NEW in text or PROVIDER_FIRST_ELSE_NEW_V290 in text:
         return []
     if "written.onContent = func()" not in text:
         # 本地 deepWriter.onContent 已不存在时无需重放，不阻塞上游后续重构。
         return []
+    if PROVIDER_FIRST_ELSE_OLD_V290 in text:
+        io.open(path, "w", encoding="utf-8", newline="\n").write(
+            text.replace(PROVIDER_FIRST_ELSE_OLD_V290, PROVIDER_FIRST_ELSE_NEW_V290, 1)
+        )
+        print("  本地语义保留：Provider 首字统计")
+        return [path]
     if PROVIDER_FIRST_ELSE_OLD not in text:
         raise SystemExit(
             "deep_engine.go 的 Provider 首字计时语义块已变化，需人工处理"
@@ -588,6 +789,89 @@ def ensure_provider_first_measurement():
         text.replace(PROVIDER_FIRST_ELSE_OLD, PROVIDER_FIRST_ELSE_NEW, 1)
     )
     print("  本地语义保留：Provider 首字统计")
+    return [path]
+
+
+WB_ACCOUNTS_PICK_HEADER = (
+    "    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,\n"
+    "             scope=None):\n"
+)
+WB_ACCOUNTS_PICK_ALLOWED_PAGE_ANCHOR = (
+    "        if allowed is not None:\n"
+    "            snapshot = [a for a in snapshot if a.uid in allowed]\n"
+    "        if page is not None:\n"
+)
+WB_ACCOUNTS_ROTATION_PICK_BLOCK = (
+    '        rotation = getattr(allowed, "rotation_order", None)\n'
+    "        if rotation is not None:\n"
+    "            by_uid = {a.uid: a for a in snapshot}\n"
+    '            if getattr(self, "expiring_today_first", False):\n'
+    "                now_ts = time.time()\n"
+    "                today = []\n"
+    "                seen = set()\n"
+    "                for position, uid in enumerate(rotation):\n"
+    "                    if uid in exclude or uid in seen:\n"
+    "                        continue\n"
+    "                    seen.add(uid)\n"
+    "                    account = by_uid.get(uid)\n"
+    "                    if account is None:\n"
+    "                        continue\n"
+    "                    exp_ts = account.soonest_today_expiring_ts(now=now_ts)\n"
+    "                    if exp_ts is None:\n"
+    "                        continue\n"
+    "                    if not account.ready(model=model, skip_reserve=True):\n"
+    "                        continue\n"
+    "                    # 到期时刻优先；同一秒按轮播列表先后，而不是 uid。\n"
+    "                    today.append((exp_ts, position, account))\n"
+    "                if today:\n"
+    "                    today.sort(key=lambda item: (item[0], item[1]))\n"
+    "                    return today[0][2]\n"
+    "            for uid in rotation:\n"
+    "                if uid in exclude:\n"
+    "                    continue\n"
+    "                account = by_uid.get(uid)\n"
+    "                if account is not None and account.ready(model=model):\n"
+    "                    return account\n"
+    "            return None\n"
+)
+
+
+def ensure_wb_accounts_pick_rotation():
+    """v2.9.0 起上游把 pick() 拆出 _pick_from() 并加登录预热分流。
+
+    本地在 pick() 里的 Key 轮播顺序块与上游新结构不在同一个冲突块内：冲突
+    解决先采用上游的 _pick_from 定义，本函数再把轮播块按锚点重放进上游新
+    pick() 的 allowed 过滤之后（先于 page 切片与预热分流，保持本地语义）。
+    已重放过则幂等跳过；锚点变化就报错，不能静默丢掉轮播。
+    """
+    path = "backend/wb_accounts.py"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    start = text.find(WB_ACCOUNTS_PICK_HEADER)
+    if start < 0:
+        raise SystemExit("wb_accounts.py 找不到 pick()，需人工处理")
+    end = text.find("\n    def ", start + len(WB_ACCOUNTS_PICK_HEADER))
+    if end < 0:
+        end = len(text)
+    body = text[start:end]
+    if 'getattr(allowed, "rotation_order", None)' in body:
+        return []
+    if body.count(WB_ACCOUNTS_PICK_ALLOWED_PAGE_ANCHOR) != 1:
+        raise SystemExit("wb_accounts.py pick() 的 allowed/page 锚点已变化，需人工处理")
+    body = body.replace(
+        WB_ACCOUNTS_PICK_ALLOWED_PAGE_ANCHOR,
+        "        if allowed is not None:\n"
+        "            snapshot = [a for a in snapshot if a.uid in allowed]\n"
+        + WB_ACCOUNTS_ROTATION_PICK_BLOCK
+        + "        if page is not None:\n",
+        1,
+    )
+    io.open(path, "w", encoding="utf-8", newline="\n").write(
+        text[:start] + body + text[end:]
+    )
+    print("  本地语义保留：Key 轮播顺序（wb_accounts.pick）")
     return [path]
 
 
@@ -1101,6 +1385,7 @@ def cmd_merge():
     touched += apply_local_overlays()
     touched += sync_readme_suite_count()
     touched += ensure_provider_first_measurement()
+    touched += ensure_wb_accounts_pick_rotation()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
