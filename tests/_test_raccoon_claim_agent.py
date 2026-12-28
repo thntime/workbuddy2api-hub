@@ -125,6 +125,65 @@ class ClaimAgentTests(unittest.TestCase):
             L.make_session(acct, directory, True, "")
         self.assertIsNone(seen["executable_path"])
 
+    def _session_with_captured_env(self, acct):
+        names = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                 "http_proxy", "https_proxy", "all_proxy")
+        seen = {}
+        class Context:
+            pages = [object()]
+            def add_init_script(self, script): pass
+            def add_cookies(self, cookies): pass
+        class Chromium:
+            def launch_persistent_context(self, profile, **kwargs):
+                seen["env_at_launch"] = {k: os.environ.get(k) for k in names}
+                seen["kwargs"] = kwargs
+                return Context()
+        class Playwright:
+            chromium = Chromium()
+        class Handle:
+            def start(self):
+                seen["env_at_start"] = {k: os.environ.get(k) for k in names}
+                return Playwright()
+        real_import = __import__
+        def fake_import(name, *args, **kwargs):
+            if name == "playwright.sync_api":
+                return types.SimpleNamespace(sync_playwright=lambda: Handle())
+            return real_import(name, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(L.BrowserSession, "__init__", return_value=None), \
+             mock.patch.object(L.BrowserSession, "goto", return_value=None), \
+             mock.patch("builtins.__import__", side_effect=fake_import):
+            L.make_session(acct, directory, True, "")
+        return names, seen
+
+    def test_inherited_proxy_is_omitted_from_browser_launch_env(self):
+        values = {k: "http://127.0.0.1:7897" for k in
+                  ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                   "http_proxy", "https_proxy", "all_proxy")}
+        acct = types.SimpleNamespace(proxy="", access_token=lambda: "token")
+        with mock.patch.dict(os.environ, values, clear=False):
+            names, seen = self._session_with_captured_env(acct)
+            launch_env = seen["kwargs"].get("env") or {}
+            self.assertEqual([launch_env.get(k) for k in names], [None] * len(names))
+            self.assertEqual([seen["env_at_launch"][k] for k in names],
+                             [values[k] for k in names])
+            self.assertEqual([os.environ.get(k) for k in names],
+                             [values[k] for k in names])
+
+    def test_explicit_account_proxy_keeps_launch_env_and_proxy(self):
+        values = {k: "http://127.0.0.1:7897" for k in
+                  ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                   "http_proxy", "https_proxy", "all_proxy")}
+        acct = types.SimpleNamespace(proxy="http://127.0.0.1:13130",
+                                     access_token=lambda: "token")
+        with mock.patch.dict(os.environ, values, clear=False):
+            names, seen = self._session_with_captured_env(acct)
+            self.assertEqual([seen["env_at_start"][k] for k in names],
+                             [values[k] for k in names])
+            self.assertNotIn("env", seen["kwargs"])
+            self.assertEqual(seen["kwargs"]["proxy"],
+                             {"server": "http://127.0.0.1:13130"})
+
     def test_claim_uid_defaults_to_headless_for_server(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.object(A, "_claim_in_process", return_value={"ok": True}) as proc:

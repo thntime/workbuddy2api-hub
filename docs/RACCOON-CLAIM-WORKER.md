@@ -39,6 +39,8 @@
 5. 成功以 `setting_info` 回读 `daily_claim.status == claimed` 为准。`0` 领取成功；`1000204` 记为 `already_claimed`；`1000201` 在每档最多 2 轮内重试；`1000205` 或结果未知只读核验并停止，绝不重放 `daily-claim`；
 6. 画像按 `android-webview` → `iphone-safari` → `chrome-desktop` 顺序，每档最多 2 轮、每轮最多拖动 3 次；全部失败才落 `human_required`，`--wait-human` 人工兜底保留。
 
+**代理环境**：账号没有自己的 proxy 时，`make_session` 给浏览器进程一份去掉继承的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（含小写）的环境（不改 `os.environ`），让 `xiaohuanxiong.com` 走直连；容器全局 Clash 出口经实测会让阿里云滑块稳定返回 `1000201 captcha_invalid`。该处理只影响这次浏览器会话，其它请求仍走原环境；账号级 `proxy` 存在时保持原行为。
+
 自动领取默认 `headless=True`；`--force` 是仅 CLI 的自检参数（默认关，不接入调度/面板），对已领取账号只验证滑块回执，不重复加分。旧 `wb_raccoon_claim_worker.py` 与 `wb_raccoon_claim_browser.py` 仍保持「不自动过验证码」的 mock-first 契约。
 
 ## 启用条件

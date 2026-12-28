@@ -126,6 +126,14 @@ def make_session(acct, profile_dir, headless, executable, profile=None,
                   "--disable-blink-features=AutomationControlled",
                   "--no-sandbox", "--disable-dev-shm-usage"],
         )
+        if not proxy:
+            # 容器的 HTTP(S)_PROXY 是访问 WorkBuddy 的 Clash 出口；同一条出口
+            # 在阿里云滑块上会稳定返回 1000201 captcha_invalid，而
+            # xiaohuanxiong.com 直连可用。只给浏览器进程一份去掉代理变量的
+            # 环境，不改 os.environ，也不影响其它请求；账号级 proxy 仍优先。
+            blocked = {"http_proxy", "https_proxy", "all_proxy"}
+            kwargs["env"] = {key: value for key, value in os.environ.items()
+                             if key.lower() not in blocked}
         if shape.get("user_agent"):
             kwargs.update(user_agent=shape["user_agent"],
                           is_mobile=shape["is_mobile"],

@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.0.0-2496ED?style=flat-square" alt="Version 2.9.0.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.0.1-2496ED?style=flat-square" alt="Version 2.9.0.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -209,6 +209,11 @@ python -X utf8 tests/run_all.py
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.0.1
+
+- **修复小浣熊每日积分滑块在容器内稳定 1000201**：容器继承的 `HTTP_PROXY` / `HTTPS_PROXY`（Clash 出口）会让阿里云滑块返回 `POINTS_DAILY_CLAIM_CAPTCHA_INVALID`。`wb_raccoon_claim_live.make_session` 在账号没有自己的 proxy 时，给浏览器进程一份去掉继承代理变量的环境（不改 `os.environ`），让 `xiaohuanxiong.com` 直连领取；其它请求和账号级 proxy 行为不变。本地 8365271、线上 8365341 / 8825068 均实测 `claimed`（各 +300），留 8840742 未领取；新增 2 条环境隔离单测。
+- **v2.9.0.1 (English)**: The container-inherited `HTTP_PROXY` / `HTTPS_PROXY` (Clash exit) made the Aliyun slider return `POINTS_DAILY_CLAIM_CAPTCHA_INVALID`. When the account has no proxy of its own, `wb_raccoon_claim_live.make_session` now gives the browser process an environment with inherited proxy variables removed (without changing `os.environ`), so `xiaohuanxiong.com` is claimed directly; other requests and account-level proxies are unchanged. Local 8365271 and online 8365341 / 8825068 were each verified `claimed` (+300); 8840742 is left unclaimed; two environment-isolation unit tests were added.
 
 ### v2.9.0
 

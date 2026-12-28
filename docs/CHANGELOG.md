@@ -1,3 +1,6 @@
+## v2.9.0.1
+- **修复小浣熊每日积分滑块在容器内稳定 1000201**：容器继承的 `HTTP_PROXY` / `HTTPS_PROXY` 指向 Clash 出口，浏览器经该出口拖动滑块会被阿里云判 `POINTS_DAILY_CLAIM_CAPTCHA_INVALID`。账号没有账号级 proxy 时，`wb_raccoon_claim_live.make_session` 给浏览器进程一份去掉继承代理变量的环境（不改 `os.environ`；`xiaohuanxiong.com` 直连可用），其它请求和账号级 proxy 行为不变；`tests/_test_raccoon_claim_agent.py` 新增 2 条环境隔离单测。真号验收：本地 8365271、线上 8365341 / 8825068 均 `claimed` 各 +300，留 8840742 未领取。
+
 ## v2.9.0.0
 - **合入社区 PR #259、#260、#261、#263**：
   - **PR #259**：请求列表 CodeArts 行在「账号」列直接显示用户名（`user_name`），悬停显示账号名与完整 ID（含备注），按需懒加载缓存。
