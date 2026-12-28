@@ -54,6 +54,7 @@ def panel_options(app):
                          daily_chat_random=not bool(
                              wb_settings.daily_chat_times(app.ACCOUNTS_DIR))),
         "token_keepalive": wb_settings.token_keepalive(app.ACCOUNTS_DIR),
+        "session_heartbeat": wb_settings.session_heartbeat_config(app.ACCOUNTS_DIR),
         "ui_language": wb_settings.ui_language(app.ACCOUNTS_DIR),
         "pricing_variant_inherit": wb_settings.pricing_variant_inherit(app.ACCOUNTS_DIR),
         "pricing_enabled": wb_settings.pricing_enabled(app.ACCOUNTS_DIR),
@@ -233,6 +234,70 @@ def panel_options(app):
         "settings_file": wb_settings.settings_path(app.ACCOUNTS_DIR),
         "settings_parse_error": wb_settings.settings_load_error(app.ACCOUNTS_DIR),
     }
+
+
+DEVICE_TOKEN_PUT_MAX_BYTES = 256 * 1024
+
+
+def device_token_get(app, handler):
+    """Return redacted device-token status without exposing any token value."""
+    return handler._json(200, app._panel_device_token_status(app.ACCOUNTS_DIR))
+
+
+def device_token_account_get(app, handler, uid):
+    """Return redacted per-account X-Device-Token resolution diagnostics."""
+    acct = app.POOL.get(uid) if getattr(app, "POOL", None) is not None else None
+    if acct is None:
+        return handler._error(404, "account not found", "invalid_request_error")
+    return handler._json(200, wb_accounts.account_device_token_status(app.ACCOUNTS_DIR, acct))
+
+
+def device_token_put(app, handler, uid=""):
+    """Accept a pushed global or per-UID device token (max 256 KiB body)."""
+    import json as _json
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        return handler._error(400, "invalid Content-Length", "invalid_request_error")
+    if length < 0 or length > DEVICE_TOKEN_PUT_MAX_BYTES:
+        return handler._error(400, "invalid body (max 256 KiB)", "invalid_request_error")
+    try:
+        raw = handler.rfile.read(length) if length > 0 else b""
+        if len(raw) > DEVICE_TOKEN_PUT_MAX_BYTES:
+            return handler._error(400, "invalid body (max 256 KiB)", "invalid_request_error")
+        payload = _json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        return handler._error(400, "invalid json", "invalid_request_error")
+    if not isinstance(payload, dict):
+        return handler._error(400, "body must be a JSON object", "invalid_request_error")
+    token = payload.get("token")
+    ttl_seconds = payload.get("ttl_seconds", 0)
+    if ttl_seconds is None:
+        ttl_seconds = 0
+    try:
+        status = wb_accounts.set_pushed_device_token(
+            app.ACCOUNTS_DIR, token, uid=uid, ttl_seconds=ttl_seconds
+        )
+    except ValueError as exc:
+        return handler._error(400, str(exc), "invalid_request_error")
+    except Exception as exc:
+        app.log("device token push failed: %s" % type(exc).__name__,
+                level="WARN", tag="settings")
+        return handler._error(500, "device token push failed", "server_error")
+    return handler._json(200, {"ok": True, "device_token_status": status})
+
+
+def device_token_delete(app, handler, uid="", clear_all=False):
+    """Clear pushed global, single-UID, or all device tokens."""
+    try:
+        status = wb_accounts.clear_pushed_device_token(
+            app.ACCOUNTS_DIR, uid=uid, clear_all=clear_all
+        )
+    except Exception as exc:
+        app.log("device token clear failed: %s" % type(exc).__name__,
+                level="WARN", tag="settings")
+        return handler._error(500, "device token clear failed", "server_error")
+    return handler._json(200, {"ok": True, "device_token_status": status})
 
 
 def device_token_reload(app, handler):
@@ -502,6 +567,12 @@ def _limits_and_schedule(app, handler, payload, reply):
         try:
             reply["token_keepalive"] = wb_settings.set_token_keepalive(
                 app.ACCOUNTS_DIR, payload.get("token_keepalive"))
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
+    if "session_heartbeat" in payload:
+        try:
+            reply["session_heartbeat"] = wb_settings.set_session_heartbeat_config(
+                app.ACCOUNTS_DIR, payload.get("session_heartbeat"))
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
     if "ui_language" in payload:

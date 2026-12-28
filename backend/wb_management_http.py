@@ -1093,6 +1093,18 @@ class ManagementRoutes:
         self.end_headers()
         self.wfile.write(payload)
 
+    def _route_device_token_get(self):
+        return wb_management_settings.device_token_get(app, self)
+
+    def _route_device_token_account_get(self, uid):
+        return wb_management_settings.device_token_account_get(app, self, uid)
+
+    def _route_device_token_put(self, uid=""):
+        return wb_management_settings.device_token_put(app, self, uid=uid)
+
+    def _route_device_token_delete(self, uid="", clear_all=False):
+        return wb_management_settings.device_token_delete(app, self, uid=uid, clear_all=clear_all)
+
     def _route_device_token_reload(self):
         return wb_management_settings.device_token_reload(app, self)
 
@@ -1669,6 +1681,13 @@ class ManagementRoutes:
 
     def _route_accounts_sync_profile(self, payload):
         result = wb_management_accounts.accounts_sync_profile(app, payload)
+        return self._json_panel(200, result)
+
+    def _route_accounts_session_probe(self, payload):
+        try:
+            result = wb_management_accounts.accounts_session_probe(app, payload)
+        except wb_management_accounts.AccountRequestError as exc:
+            return self._error(*exc.args)
         return self._json_panel(200, result)
 
     def _route_accounts_test(self, payload):

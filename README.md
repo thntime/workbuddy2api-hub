@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.0.1-2496ED?style=flat-square" alt="Version 2.9.0.1"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.2.0-2496ED?style=flat-square" alt="Version 2.9.2.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -205,15 +205,29 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 426 个套件：320 个 Python + 106 个 JS（`node` 须在 `PATH` 上）。
+- 428 个套件：320 个 Python + 108 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
-### v2.9.0.1
+### v2.9.2
 
-- **修复小浣熊每日积分滑块在容器内稳定 1000201**：容器继承的 `HTTP_PROXY` / `HTTPS_PROXY`（Clash 出口）会让阿里云滑块返回 `POINTS_DAILY_CLAIM_CAPTCHA_INVALID`。`wb_raccoon_claim_live.make_session` 在账号没有自己的 proxy 时，给浏览器进程一份去掉继承代理变量的环境（不改 `os.environ`），让 `xiaohuanxiong.com` 直连领取；其它请求和账号级 proxy 行为不变。本地 8365271、线上 8365341 / 8825068 均实测 `claimed`（各 +300），留 8840742 未领取；新增 2 条环境隔离单测。
-- **v2.9.0.1 (English)**: The container-inherited `HTTP_PROXY` / `HTTPS_PROXY` (Clash exit) made the Aliyun slider return `POINTS_DAILY_CLAIM_CAPTCHA_INVALID`. When the account has no proxy of its own, `wb_raccoon_claim_live.make_session` now gives the browser process an environment with inherited proxy variables removed (without changing `os.environ`), so `xiaohuanxiong.com` is claimed directly; other requests and account-level proxies are unchanged. Local 8365271 and online 8365341 / 8825068 were each verified `claimed` (+300); 8840742 is left unclaimed; two environment-isolation unit tests were added.
+- **桌面端会话上报、定时心跳、状态探测与构建元数据版本号兼容**：对齐官方桌面端 `5.13.x` 的 `/v2/plugin/auth/sessions/report` 与 `/heartbeat` 协议（默认关闭，按指纹上报、动态间隔调度、`404/501` 退避、`401/12153` 自动停机直至重登）；设置页新增「桌面端会话上报与心跳」配置卡，账号编辑弹窗新增生命周期状态与一键探测（`POST /accounts/session-probe`）；`wb_updates.is_newer()` 支持剥离本机合法 SemVer 2.0 `+build.meta` 后缀。
+- **Desktop session reporting, heartbeat, revocation probe & build-metadata SemVer compatibility**: Clean-room implementation of official desktop `5.13.x` `/v2/plugin/auth/sessions/report` and `/heartbeat` (opt-in, default off; per-account device headers, dynamic `next_heartbeat_seconds`, `404/501` backoff, auto-stop on `401/12153` until re-login), Settings heartbeat card, account lifecycle probe UI (`POST /accounts/session-probe`), and SemVer `+build.meta` stripping for local version comparisons in `wb_updates.is_newer()`.
+- **模型清单页移动端精简顶部（PR #268）**：`frontend/dashboard.html` 在手机壳断点（≤860px）隐藏重复的「模型清单」标题（`h2.next-models-heading > span`）、版本后缀 `#modelsRealmTag`、标题下的说明文字（`.tw-inline-actions`）与数据来源横幅 `#modelsSourceLine`，只保留已选计数 `#availModelCount`、搜索框与操作按钮；测试 `tests/_test_model_catalog_mobile.js` 增加 4 项断言。
+- **Trim the model catalogue header on phones (PR #268)**: Hides the duplicated 模型清单 heading, `#modelsRealmTag`, description line and `#modelsSourceLine` at ≤860px while keeping count badge, search box and action buttons (`tests/_test_model_catalog_mobile.js` 24 → 28 checks).
+- **CLI 身份默认支持 `X-Device-Token` 与三产品供给脚本（整合 PR #270 + `128 KiB / 256 KiB` 上限放宽）**：移除 Python/Go 中 CLI 身份跳过 `X-Device-Token` 的旧限制（CN 默认开启、Intl 仍由 `upstream.device_token_intl` 控制，未配置时不发头且不伪造错误头）；`scripts/device-token/generate.cjs` 新增 `--client workbuddy|cli|vscode`（含 VSCode `@tencent/turing-shield-sdk@1.6.3` `initialize`/`fetchRiskDetect`）并保留变体防呆校验；令牌上限放宽至 **`128 KiB`（131072 字节）**、HTTP 推送请求体放宽至 **`256 KiB`**、Go 状态文件上限放宽至 **`32 MiB`**。新增 `tests/_test_device_token_generator.js` 与 Go `disk_cli_device_token_test.go`。
+- **Enable `X-Device-Token` for CLI by default, 3-client feeder script & 128 KiB / 256 KiB caps (integrates PR #270)**: Removed the legacy CLI exemption in Python and Go (CN enabled by default; Intl still gated by `upstream.device_token_intl`; missing tokens omit headers cleanly); expanded `scripts/device-token/generate.cjs` with `--client workbuddy|cli|vscode` while preserving `turing-sdk-variant.json` guardrails; raised token cap to `128 KiB`, push body cap to `256 KiB`, and Go state file cap to `32 MiB`. Adds `tests/_test_device_token_generator.js` and `disk_cli_device_token_test.go`.
+
+- **外部设备令牌面板可视化、单账号诊断接口与国内版 401/12153 说明**：新增脱敏单账号诊断接口 `GET /settings/device-token/accounts/<uid>`（严格按五层优先级与 CLI/国际版边界返回命中来源、前缀、字节数与提示，绝不回显原文）；设置页「设备 Token 文件」卡片新增脱敏状态徽章、一键复制推送 curl 模板、一键「清空推送」（`DELETE /settings/device-token?all=1`）及可折叠的国内版 401/12153 本地说明块；账号详情编辑弹窗新增「外部设备令牌」区域（支持逐号立即检查、复制按号推送 curl 与清除该号推送）。新增 `tests/_test_device_token_panel_ui.js`。
+- **External device-token dashboard visualization, per-account status API & CN 401/12153 notice**: Added redacted `GET /settings/device-token/accounts/<uid>` diagnostics mirroring the 5-layer precedence and CLI/Intl gates (never echoing full tokens); enhanced the Settings card with status pills, placeholder push `curl` copy, one-click clear-pushes (`DELETE /settings/device-token?all=1`), and a collapsible local CN 401/12153 notice; added an External Device Token section to the account edit dialog with per-account check, push `curl` copy, and per-account clear. Adds `tests/_test_device_token_panel_ui.js`.
+
+### v2.9.1
+
+- **修复 `device_token_file` 的 1KB 上限把官方 SDK 产出的完整 v3 令牌判空（合并 PR #265，关闭 #264）**：`native/turing-sdk` 生成的真实 `v3:` 设备令牌实测 1054–1250 字节，Python 与 Go 双内核上限统一从 `1024` 放宽到 `4096` 字节（读取留 64B 换行余量），并严格校验**单行可见 ASCII**（`0x21..0x7e`）。
+- **Fix 1KB `device_token_file` limit rejecting valid v3 SDK tokens (PR #265, fixes #264)**: Raised both Python and Go caps from `1024` to `4096` bytes (with 64B trailing-whitespace slack) and enforced single-line visible ASCII (`0x21..0x7e`).
+- **`X-Device-Token` 五层优先级、按号目录、5s 热读、双内核推送 API 与外部供给脚本**：新增按号/全局推送 API（`PUT/GET/DELETE /settings/device-token*`，落盘于 `0600` 权限 `.wb-device-tokens.state` 且排除出备份，Python/Go 双内核 5s 共读并在请求路径动态刷新、删号自动清理）；`device_token_file` 支持按号目录模式（`<dir>/<uid>.txt` → `<dir>/<uid>`，缺号严格不回退全局，登录发起读 `default.txt`）；附带零依赖外部供给脚本 `scripts/device-token/generate.cjs`（支持 `--out` 与 `--push`，不内置任何官方二进制）；看板状态卡补齐目录/推送/陈旧状态展示；修复 `tests/_test_checkin_state.py` 跨零点硬编码日期。
+- **5-layer `X-Device-Token` precedence, per-UID directory mode, 5s cache, dual-engine push API & feeder script**: Added `PUT/GET/DELETE /settings/device-token*` backed by a `0600` `.wb-device-tokens.state` store excluded from backups and hot-read every 5s by both Python and Go (with auto-cleanup on account deletion); `device_token_file` now supports directory mode (`<dir>/<uid>.txt` → `<dir>/<uid>`, strict no-fallback for missing UIDs, `default.txt` on login start); added standalone `scripts/device-token/generate.cjs` (`--out` / `--push`, no bundled official binaries); updated dashboard status display; fixed hardcoded date in `tests/_test_checkin_state.py`.
 
 ### v2.9.0
 

@@ -47,6 +47,7 @@ type deepPolicy struct {
 	Renew                                  map[string]int64           `json:"renew"`
 	MediaBudgets                           map[string]deepMediaBudget `json:"media_budgets"`
 	AccountsDir                            string                     `json:"accounts_dir"`
+	AccountDeviceTokens                    map[string]string          `json:"-"`
 	local                                  *autonomy
 
 	Profiles        map[string]string              `json:"profiles"`
@@ -1334,6 +1335,19 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					rescueStage = cached
 					rescueFromCache = true
 				}
+			}
+		}
+		if p.AccountsDir != "" && !provider && plan.Upstream.Headers != nil {
+			upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
+			if diskDeviceTokenAllowed(upCfg, a.Realm) {
+				freshDevTok := resolveDiskDeviceToken(p.AccountsDir, upCfg, a.Realm, a.UID, p.AccountDeviceTokens[a.UID], "")
+				if freshDevTok != "" {
+					plan.Upstream.Headers["X-Device-Token"] = freshDevTok
+				} else {
+					delete(plan.Upstream.Headers, "X-Device-Token")
+				}
+			} else {
+				delete(plan.Upstream.Headers, "X-Device-Token")
 			}
 		}
 		out := g.attempt(r.Context(), plan, emitFrame)

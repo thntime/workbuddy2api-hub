@@ -31,6 +31,7 @@ type diskAccountOptions struct {
 	}
 	IdentityVersions   map[string]string            `json:"identity_versions"`
 	Upstream           diskUpstreamDeviceConfig     `json:"upstream"`
+	AccountsDir        string                       `json:"-"`
 	Limits             map[string]map[string]*float64
 	Reserve            float64 `json:"reserve_credits"`
 	ExpiringTodayFirst bool    `json:"expiring_today_first"`
@@ -140,6 +141,8 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 	}
 	slices.Sort(ids)
 	p.AccountsDir = dir
+	opts.AccountsDir = dir
+	p.AccountDeviceTokens = make(map[string]string)
 	p.Accounts = nil
 	p.RouteModels = make(map[string]map[string][]string)
 	p.Profiles = make(map[string]string)
@@ -200,6 +203,13 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 		realm, base, h, profile, ok := diskIdentity(doc, info, opts)
 		if !ok {
 			continue
+		}
+		acctDevTok := strings.TrimSpace(info.DeviceToken)
+		if acctDevTok == "" {
+			acctDevTok = strings.TrimSpace(info.Device)
+		}
+		if acctDevTok != "" {
+			p.AccountDeviceTokens[uid] = acctDevTok
 		}
 		// Renewal is independent of admission, including cold starts where
 		// every usable OAuth account has already expired.
