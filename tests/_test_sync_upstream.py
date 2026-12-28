@@ -842,6 +842,39 @@ class ConflictResolutionTests(unittest.TestCase):
         # 冲突块先采用上游 _pick_from 定义；本地轮播块由 ensure 重放进上游新 pick()。
         self.assertEqual(out, theirs)
 
+    def test_wb_accounts_v292_remove_keeps_device_token_cleanup_and_rotation(self):
+        ours = (
+            "        try:\n"
+            "            wb_settings.remove_account_from_rotation_keys(self.dir, uid)\n"
+            "        except Exception as exc:\n"
+            '            self.log("rotation list sync on remove failed for %s: %s"\n'
+            '                     % (str(uid or "")[:8], exc))\n'
+            "        return True\n"
+        )
+        theirs = (
+            '            if getattr(self, "dir", ""):\n'
+            "                try:\n"
+            "                    clear_pushed_device_token(self.dir, uid=uid)\n"
+            "                except Exception:\n"
+            "                    pass\n"
+            "            return True\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_accounts.py", conflict(ours, theirs, "v2.9.2"), "2.9.2"
+        )
+        self.assertIn("clear_pushed_device_token(self.dir, uid=uid)", out)
+        self.assertIn("remove_account_from_rotation_keys(self.dir, uid)", out)
+        self.assertEqual(out.count("return True"), 1)
+        self.assertLess(out.index("clear_pushed_device_token"),
+                        out.index("remove_account_from_rotation_keys"))
+        compile(
+            "class Pool:\n"
+            "    def remove(self, uid):\n"
+            "        with _account_path_lock(self.dir, uid):\n" + out,
+            "<merged>",
+            "exec",
+        )
+
     def test_dashboard_conflict_v288_keeps_early_margin_and_settings_refresh(self):
         ours1 = (
             "    await postJSON('/settings/save', {\n"
@@ -991,6 +1024,7 @@ class ConflictResolutionTests(unittest.TestCase):
             "frontend/dashboard.html",
             "gateway/cmd/wb-gateway/catalog_metadata.go",
             "gateway/internal/dispatch/dispatch.go",
+            "tests/_test_checkin_state.py",
         ):
             self.assertIn(path, S.CONFLICT_RULES)
             self.assertIn(path, S.CONFLICT_MERGERS)
@@ -999,7 +1033,101 @@ class ConflictResolutionTests(unittest.TestCase):
                                 "backend/wb_management_pool.py",
                                 "frontend/dashboard.html",
                                 "gateway/cmd/wb-gateway/catalog_metadata.go",
-                                "gateway/internal/dispatch/dispatch.go"])
+                                "gateway/internal/dispatch/dispatch.go",
+                                "tests/_test_checkin_state.py"])
+
+    def test_checkin_state_conflict_keeps_local_dynamic_today(self):
+        text = conflict(
+            '                "updated_iso": today + " 00:10:00",\n'
+            '                "checkin": {"today_checked_in": False, "today_credit": 25},\n'
+            "            }\n"
+            '            account.last_checkin = today + " 09:00:00"\n',
+            '                "updated_iso": f"{today} 00:10:00",\n'
+            '                "checkin": {"today_checked_in": False, "today_credit": 25},\n'
+            "            }\n"
+            '            account.last_checkin = f"{today} 09:00:00"\n',
+            "v2.9.2",
+        )
+        out = S.resolve_conflict_text(
+            "tests/_test_checkin_state.py", text, "2.9.2"
+        )
+        self.assertIn('today + " 00:10:00"', out)
+        self.assertIn('today + " 09:00:00"', out)
+        self.assertNotIn("<<<<<<<", out)
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "tests/_test_checkin_state.py",
+                conflict("x = 1\n", "y = 2\n", "v2.9.2"),
+                "2.9.2",
+            )
+
+    def test_dashboard_v292_expiring_subpanel_keeps_rotation_sentence(self):
+        sentence = (
+            "轮播模式的 API Key 也生效，但只在其轮播名单内优先，"
+            "今日候选耗尽或不可用时回到名单原顺序。"
+        )
+        ours = (
+            '                <div class="tw-meta tw-mt-0.5">\n'
+            "                  开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗"
+            "（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；"
+            "今日临期池耗尽或不可用时自动回退正常路由。" + sentence + "默认关闭。\n"
+            "                </div>\n"
+        )
+        theirs = (
+            '                <div class="settings-subpanel">\n'
+            '                  <div class="settings-subpanel-row">\n'
+            '                    <div class="tw-meta">\n'
+            "                      开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗"
+            "（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；"
+            "今日临期池耗尽或不可用时自动回退正常路由。默认关闭。\n"
+            "                    </div>\n"
+            "                  </div>\n"
+            "                </div>\n"
+        )
+        out = S.resolve_conflict_text(
+            "frontend/dashboard.html", conflict(ours, theirs, "v2.9.2"), "2.9.2"
+        )
+        self.assertIn("settings-subpanel", out)
+        self.assertIn(sentence + "默认关闭。", out)
+        self.assertEqual(out.count("默认关闭。"), 1)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_wb_updates_conflict_restores_four_part_version_regex(self):
+        theirs = (
+            'VERSION_RE = re.compile(r"^v?(\\d+)\\.(\\d+)\\.(\\d+)$")\n'
+            "# SemVer 2.0 build metadata\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_updates.py", conflict("", theirs, "v2.9.2"), "2.9.2"
+        )
+        self.assertIn(
+            'VERSION_RE = re.compile(r"^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?$")',
+            out,
+        )
+        self.assertIn("SemVer 2.0 build metadata", out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_dashboard_v292_worker_layout_uses_upstream_settings_classes(self):
+        cases = [
+            (
+                '<div class="tw-section-head worker-mode-head">\n',
+                '<div class="tw-section-head settings-section-divider">\n',
+            ),
+            (
+                '          <div class="worker-custom-row">\n',
+                '          <div class="settings-worker-custom">\n',
+            ),
+            (
+                '        <div id="workerMonitor" hidden>\n',
+                '        <div id="workerMonitor" class="settings-worker-monitor" hidden>\n',
+            ),
+        ]
+        for ours, theirs in cases:
+            out = S.resolve_conflict_text(
+                "frontend/dashboard.html", conflict(ours, theirs, "v2.9.2"), "2.9.2"
+            )
+            self.assertEqual(out, theirs)
+            self.assertNotIn("<<<<<<<", out)
 
     def test_management_accounts_conflict_keeps_local_registry_and_upstream_raccoon_import(self):
         text = conflict(
@@ -1245,6 +1373,64 @@ class LocalSemanticFixTests(unittest.TestCase):
             self.assertNotIn("phanthy", merged)
             self.assertIn("first = timing.first", merged)
             self.assertEqual(merged.count("first = 0"), 1)
+
+    def test_checkin_state_today_dedupe_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            path = os.path.join(tmp, "tests", "_test_checkin_state.py")
+            text = (
+                "    def test_prev_checkin_keeps_its_own_updated_iso(self):\n"
+                "        import wb_time\n"
+                '        today = wb_time.strftime("%Y-%m-%d")\n'
+                "        with tempfile.TemporaryDirectory() as directory:\n"
+                '            account.realm = "intl"\n'
+                '            today = wb_time.strftime("%Y-%m-%d")\n'
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_checkin_state_today()
+                again = S.ensure_checkin_state_today()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["tests/_test_checkin_state.py"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertNotIn("        import wb_time\n", merged)
+            self.assertEqual(merged.count('today = wb_time.strftime("%Y-%m-%d")'), 1)
+            self.assertIn('account.realm = "intl"', merged)
+
+    def test_dashboard_worker_style_cleanup_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "frontend")
+            os.makedirs(directory)
+            path = os.path.join(directory, "dashboard.html")
+            text = (
+                "#chatScheduling{min-width:0}\n"
+                + S.DASHBOARD_WORKER_LOCAL_CSS
+                + "</style>\n"
+                '<div class="settings-worker-custom"></div>\n'
+                '<div class="settings-worker-monitor"></div>\n'
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_dashboard_worker_styles()
+                again = S.ensure_dashboard_worker_styles()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["frontend/dashboard.html"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertNotIn("worker-mode-head", merged)
+            self.assertIn("#chatScheduling{min-width:0}", merged)
+            self.assertIn("settings-worker-custom", merged)
 
     def test_provider_first_measurement_fails_when_else_anchor_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

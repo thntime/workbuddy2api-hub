@@ -78,7 +78,7 @@ POLL_SECONDS = 300
 
 # 只认 vX.Y.Z 这种能排序的稳定版本号。带后缀的（-rc1）、日期 tag、移动分支名
 # 一律跳过：猜一个顺序比不报更糟。
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 # SemVer 2.0 构建元数据后缀（仅用于剥离本机版本号进行比较，不改变远端 tag 过滤）。
 BUILD_META_RE = re.compile(r"\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$")
 

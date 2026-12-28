@@ -65,6 +65,10 @@ CONFLICT_RULES = {
     ],
     "backend/wb_updates.py": [
         ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
+        # v2.9.2 上游把 VERSION_RE 收紧为三段以配合 SemVer 构建元数据；本仓库
+        # 的四段版本号（a.b.c.d）仍要能被解析，否则自建发行版检查更新失效。
+        ('VERSION_RE = re.compile(r"^v?(\\d+)\\.(\\d+)\\.(\\d+)$")',
+         'VERSION_RE = re.compile(r"^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?$")'),
     ],
     "backend/wb_update_portable.py": [
         ("niyouqianma/workbuddy2api-hub", "thntime/workbuddy2api-hub"),
@@ -85,6 +89,9 @@ CONFLICT_RULES = {
     # 导入相邻；management_pool 里两边各补一个出口的槽位计数。都逐块合并。
     "backend/wb_management_accounts.py": [],
     "backend/wb_management_pool.py": [],
+    # v2.9.2 起：两边都把 checkin 测试里写死的日期改成动态 today，语义相同、
+    # 写法不同（本地用字符串拼接 / 上游用 f-string），冲突块保留本地写法。
+    "tests/_test_checkin_state.py": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -222,6 +229,16 @@ def _merge_expiring_priority_conflict(ours, theirs):
 
 def _merge_wb_accounts_conflict(ours, theirs):
     """wb_accounts.py：上游按账号文件锁/回滚 + 本地轮播名单同步。"""
+    if ("remove_account_from_rotation_keys" in ours
+            and "clear_pushed_device_token" in theirs):
+        # v2.9.2：上游在 remove() 成功后清理该账号推送的 device token（仍在
+        # 文件锁内）；本地在锁外同步轮播名单。先保留上游的 token 清理块，
+        # 再接上本地原有的轮播清理与 return True。
+        if "            return True\n" not in theirs:
+            raise SystemExit("wb_accounts.py 删除账号冲突形状已变化，需人工处理")
+        if "        return True\n" not in ours:
+            raise SystemExit("wb_accounts.py 删除账号冲突形状已变化，需人工处理")
+        return theirs.replace("            return True\n", "", 1) + ours
     if ("def _pick_from(self, snapshot, exclude, model, page=None):" in theirs
             and 'getattr(allowed, "rotation_order", None)' in ours):
         # v2.9.0：上游把 pick() 拆成 pick()+_pick_from() 并加登录预热分流。
@@ -540,8 +557,46 @@ def _merge_wb_management_pool_conflict(ours, theirs):
     raise SystemExit("wb_management_pool.py 冲突形状已变化，需人工处理")
 
 
+def _merge_checkin_state_conflict(ours, theirs):
+    """tests/_test_checkin_state.py：两边都把写死的日期换成动态 today。
+
+    本地在 account.realm 后取 today 并用字符串拼接，上游在测试开头 import
+    wb_time 后用 f-string。语义相同，冲突块保留本地写法；非冲突区多出来的
+    上游 today 取值由 ensure_checkin_state_today() 合并后清掉。
+    """
+    if "today + " in ours and 'f"{today}' in theirs:
+        return ours
+    raise SystemExit("tests/_test_checkin_state.py 冲突形状已变化，需人工处理")
+
+
 def _merge_dashboard_conflict(ours, theirs):
     """dashboard.html：上游 rc-v2 总览卡片 + 本地 QuWork 卡片与刷新联动。"""
+    if "settings-subpanel" in theirs and "轮播模式的 API Key 也生效" in ours:
+        # v2.9.2：上游把临期优先区改成 details + settings-subpanel 折叠布局。
+        # 采用上游新布局，但保留本地「轮播模式的 API Key 也生效」这句说明
+        # （词典键也随之保持一致）。
+        local_sentence = (
+            "轮播模式的 API Key 也生效，但只在其轮播名单内优先，"
+            "今日候选耗尽或不可用时回到名单原顺序。"
+        )
+        plain = "今日临期池耗尽或不可用时自动回退正常路由。默认关闭。"
+        if local_sentence not in ours or plain not in theirs:
+            raise SystemExit("dashboard.html 临期设置冲突形状已变化，需人工处理")
+        return theirs.replace(
+            plain,
+            "今日临期池耗尽或不可用时自动回退正常路由。"
+            + local_sentence
+            + "默认关闭。",
+            1,
+        )
+    if "settings-section-divider" in theirs and "worker-mode-head" in ours:
+        # v2.9.2：上游把 worker 设置区的内联样式改成 settings-* 语义类，
+        # 与本地 worker-mode-* 是同一处样式重构；采用上游统一后的标记。
+        return theirs
+    if "settings-worker-custom" in theirs and "worker-custom-row" in ours:
+        return theirs
+    if "settings-worker-monitor" in theirs and 'id="workerMonitor"' in ours:
+        return theirs
     if "free_cap_early_margin_m: earlyMargin" in ours and "policy_pending" in theirs:
         # 上游把模型降级链保存改成看返回的 policy_pending 再提示；本地仍把
         # free_cap_early_margin_m 一起提交。把本地的多行调用嵌回上游结构。
@@ -707,6 +762,7 @@ CONFLICT_MERGERS = {
     "gateway/internal/dispatch/dispatch.go": _merge_dispatch_conflict,
     "backend/wb_management_accounts.py": _merge_wb_management_accounts_conflict,
     "backend/wb_management_pool.py": _merge_wb_management_pool_conflict,
+    "tests/_test_checkin_state.py": _merge_checkin_state_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
@@ -872,6 +928,61 @@ def ensure_wb_accounts_pick_rotation():
         text[:start] + body + text[end:]
     )
     print("  本地语义保留：Key 轮播顺序（wb_accounts.pick）")
+    return [path]
+
+
+def ensure_checkin_state_today():
+    """v2.9.2：两边都把写死的日期改成动态 today；合并后只留本地一处取值。
+
+    上游在测试开头加了 `import wb_time` 与 `today = ...`（非冲突区自动并进来），
+    本地在 `account.realm = "intl"` 之后也取了一次 today。两者语义相同，保留
+    本地写法，删掉上游开头那两行，避免重复赋值和冗余导入。
+    """
+    path = "tests/_test_checkin_state.py"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    old = (
+        "    def test_prev_checkin_keeps_its_own_updated_iso(self):\n"
+        "        import wb_time\n"
+        '        today = wb_time.strftime("%Y-%m-%d")\n'
+    )
+    new = "    def test_prev_checkin_keeps_its_own_updated_iso(self):\n"
+    if old in text:
+        io.open(path, "w", encoding="utf-8", newline="\n").write(
+            text.replace(old, new, 1)
+        )
+        print("  去掉重复的动态 today 取值：tests/_test_checkin_state.py")
+        return [path]
+    return []
+
+
+DASHBOARD_WORKER_LOCAL_CSS = (
+    "#chatScheduling .worker-mode-head{margin-top:22px}\n"
+    "#chatScheduling .worker-mode-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}\n"
+    "#chatScheduling .worker-custom-row{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0}\n"
+    "#workerMonitor{overflow-x:auto;margin-top:10px}\n"
+    "#workerMonitor .schedule-metrics{margin:10px 0}\n"
+    "#workerMonitor table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}\n"
+)
+
+
+def ensure_dashboard_worker_styles():
+    """v2.9.2：上游把 worker 区改成 settings-* 类，本地旧类规则已无标记使用。"""
+    path = "frontend/dashboard.html"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    if "settings-worker-custom" not in text or "settings-worker-monitor" not in text:
+        return []
+    if DASHBOARD_WORKER_LOCAL_CSS not in text:
+        return []
+    io.open(path, "w", encoding="utf-8", newline="\n").write(
+        text.replace(DASHBOARD_WORKER_LOCAL_CSS, "", 1)
+    )
+    print("  清理已被上游 settings-* 取代的本地 worker 样式")
     return [path]
 
 
@@ -1386,6 +1497,8 @@ def cmd_merge():
     touched += sync_readme_suite_count()
     touched += ensure_provider_first_measurement()
     touched += ensure_wb_accounts_pick_rotation()
+    touched += ensure_checkin_state_today()
+    touched += ensure_dashboard_worker_styles()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
