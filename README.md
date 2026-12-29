@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.2.0-2496ED?style=flat-square" alt="Version 2.9.2.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.4.0-2496ED?style=flat-square" alt="Version 2.9.4.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -205,10 +205,34 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 428 个套件：320 个 Python + 108 个 JS（`node` 须在 `PATH` 上）。
+- 431 个套件：322 个 Python + 109 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.4
+
+- **账号表表头多选筛选（WPS / Excel 风格）**：WorkBuddy（`档位 / 标签 / 调用 / 状态 / 任务 / 活动 / 出口`）、CodeArts（`状态 / 出口 / 签到`）与小浣熊（`标签 / 状态 / 活动 / 出口`）三张账号表支持表头漏斗多选筛选（列内 OR、跨列 AND、联动计数、保留 0 命中已选项、搜索/全选/反选/清空/仅选），点击漏斗不触发排序，状态与 `th.textContent` 保持干净；新增 `tests/_test_account_col_filter.js`。
+- **WPS/Excel-style column-header multi-select filters on account tables**: Adds funnel multi-select filtering across WorkBuddy (`档位 / 标签 / 调用 / 状态 / 任务 / 活动 / 出口`), CodeArts (`状态 / 出口 / 签到`), and Raccoon (`标签 / 状态 / 活动 / 出口`) with within-column OR, cross-column AND, cross-filtered counts, search/invert/select-all/only actions, and sort-click guards (`tests/_test_account_col_filter.js`).
+- **Go 网关按账号 UID 隔离上游 TCP/TLS 连接池**：新增 LRU `accountTransportPool`（上限 256 槽，单号 `MaxIdleConns=16` / `MaxIdleConnsPerHost=6`），覆盖聊天、媒体与 Provider 上游调用，避免多账号在直连或同代理槽下复用同一条 TLS keep-alive 连接，传输故障仅清理故障号空闲连接；新增 `gateway/cmd/wb-gateway/account_transport_pool_test.go`。
+- **Per-account Go upstream TCP/TLS connection pool isolation**: Adds an LRU `accountTransportPool` (max 256 slots, `MaxIdleConns=16` / `MaxIdleConnsPerHost=6`) across chat, media, and provider calls to prevent cross-account keep-alive reuse and isolate transport failures to the affected account (`account_transport_pool_test.go`).
+- **修复桌面指纹旧版本与统一硬件参数硬编码**：`backend/wb_fingerprint.py` 移除硬编码 `5.8.4` 与全池统一的 `10.0.26220` / `20 核 24G`，改为同步当前出站版本并按账号 UID 确定性派生 Windows / macOS / Linux 系统与硬件规格（`wb_tasks.py` 同步接入）；新增 `tests/_test_fingerprint_and_linux_platform.py`。
+- **Deterministic per-UID desktop hardware/OS fingerprint profiles**: Replaces hardcoded `5.8.4` and uniform `10.0.26220` / `20 cores / 24 GB` in `backend/wb_fingerprint.py` with synced outbound versions and deterministic per-UID profiles across Windows/macOS/Linux (`wb_tasks.py` updated, `tests/_test_fingerprint_and_linux_platform.py`).
+- **实验性 CN Linux `5.11.8` 出站身份（默认关闭，仅 CN 桌面端）**：新增 `upstream.client_platform`（`""` 默认 Windows / `"linux"` Linux 5.11.8，支持 `WB_CN_CLIENT_PLATFORM` 覆盖），Python 与 Go 双内核同步支持 5.11.8 / CLI `2.176.0` / SDK `6.25.0` / 进程级 UUIDv7 `acp-connection-id` / 4 成员 `baggage`，对话与媒体请求改发 64 字符官方报错原文 `X-Device-Token-Error` 且不发 `X-Device-Token`（刷新同时省略两头），国际版 / CLI / VSCode 不受影响；设置页「出站身份版本号」卡片内新增紧凑切换按钮。
+- **Experimental CN Linux `5.11.8` outbound client platform (default off, CN desktop only)**: Adds `upstream.client_platform` (`""` / `"linux"`, env `WB_CN_CLIENT_PLATFORM`) across Python and Go with Linux 5.11.8 headers, process-level UUIDv7 `acp-connection-id`, 4-member `baggage`, and `X-Device-Token-Error` (omitting `X-Device-Token`, and omitting both on refresh), scoped strictly to CN desktop, plus compact toggle buttons inside Settings → "出站身份版本号".
+- **流式 `tool_calls` 省略空 `function.name`（整合 PR #276 + Go 对齐）**：Python `wb_classic_content.py::_clean_chunk_obj` 与 Go `native_chat.go::cleanChatDelta` 仅删除 `delta.tool_calls[].function.name == ""` 的空占位字段，保留有效工具名、索引、ID 与参数分片。
+- **Omit empty `function.name` in streaming `tool_calls` deltas (integrates PR #276 + Go parity)**: Drops only blank placeholder `function.name == ""` fields in both Python (`_clean_chunk_obj`) and Go (`cleanChatDelta`) while preserving valid names, IDs, indices, and argument fragments.
+- **防止旋转 `refresh_token` 响应丢失后重放并合并并发续期（整合 PR #277）**：Python 刷新区分「确认尚未发送（`RefreshNotSent`）」与「发出后响应丢失 / 5xx / 重定向 / 残缺回包（`_RefreshUncertain`）」，未知结果按 `uncertainRefreshDigest` 落盘跨重启保护且保留未过期 `accessToken`；`Account.refresh()` 与各刷新入口统一 `RLock` + `prepare_refresh()` 单飞合并；新增 `tests/_test_refresh_coordination.py`、Go `refresh_contract_test.go` 与 `docs/REFRESH-ENGINE-PARITY.md`。
+- **Refresh token replay protection & concurrent single-flight coordination (integrates PR #277)**: Separates proven pre-send faults (`RefreshNotSent`) from ambiguous post-send failures (`_RefreshUncertain` persisted via `uncertainRefreshDigest`), enforces `Connection: close` / no-redirect on refresh exchanges, unifies concurrent refresh callers via `RLock` + `prepare_refresh()`, and adds `tests/_test_refresh_coordination.py`, `refresh_contract_test.go`, and `docs/REFRESH-ENGINE-PARITY.md`.
+
+### v2.9.3
+
+- **Windows 本机可选官方 `turing-sdk` 自动供给器（默认关闭）**：新增 `backend/wb_device_token_feeder.py` 与设置组 `device_token_feeder`，支持自动探测本机最高版本 `domestic` 官方 SDK 并通过同目录 `WorkBuddy-app.exe`（`ELECTRON_RUN_AS_NODE=1` + `CREATE_NO_WINDOW`）静默签发，原子写入共享 `0600` `.wb-device-tokens.state` 供 Python / Go 双内核 5 秒热读；面板新增一键探测/立即刷新与 `docs/DEVICE-TOKEN.md` 方案 0 说明。
+- **Opt-in Windows local official `turing-sdk` auto-feeder (default off)**: Adds `backend/wb_device_token_feeder.py` and the `device_token_feeder` settings group to detect the highest-version domestic SDK under `%LOCALAPPDATA%\Programs\WorkBuddy`, silently invoke sibling `WorkBuddy-app.exe` (`ELECTRON_RUN_AS_NODE=1`, `CREATE_NO_WINDOW`), and write tokens into the shared `0600` `.wb-device-tokens.state` store hot-read by both Python and Go, with panel detect/refresh controls and `docs/DEVICE-TOKEN.md` Option 0.
+- **修复 Go 网关未列明聊天模型报 `admission denied`（修复 #272）**：仅为 WorkBuddy `cn`/`intl` 聊天账号开启未列明聊天模型兜底（如 `hy4flash-free` 等未出现在缓存 `/v1/models` 中的模型），保持 `/v1/models` 清洁无通配符、严格保留禁用/冷却/白名单与 API Key 权限，并将笼统的 `admission denied` 替换为具体可读拒绝原因；同步托管快照 `wb_gateway_policy.py`。
+- **Allow unlisted chat models on Go gateway (fixes #272)**: Enables unlisted chat fallback strictly on WorkBuddy `cn`/`intl` chat accounts (e.g. `hy4flash-free`) while keeping `/v1/models` clean, preserving disabled/cooldown/allowlist and API key guards, replacing generic `"admission denied"` messages with explicit reasons, and forwarding `allow_unlisted_chat=True` in `wb_gateway_policy.py`.
+- **两轮 Go 网关 ↔ Python 经典内核口径对齐与缺陷修复**：修复 Go gzip 压缩体 `11-128` 救援与数字码 `11128`、桌面 `harnessVersion: 2.185.0`、双向 `prompt_redact`、异常 `finish_reason` 与计费头剥离、`/v1/messages` 流式 `stop_reason: "tool_use"` / `delta.function_call` / DSML 恢复、Gemini chunked 传输与 4xx 状态保留；修复 Go `model_fallback`（`6004`）运行时切换与 Key 权限校验、反代 `ip_blacklist`、`403/11140` 默认禁用与域级波次熔断、`429/14018` 至次日 04:00 CST、`X-Device-Token` 上限与 VSCode 互斥、`deepSecret` 鉴权头；修复 CodeArts `max_tokens` 65536 兜底/默认并发与 Raccoon/CodeArts 的 `/v1/messages` & `/v1/responses` 多轮兼容及 `protocolResponses` 空指针；补齐 `/v1/balance-summary` 实时扣减与 `realm=all`、`/v1/models` 过滤开关、TTS `stream_format` 校验、常驻模式 CORS `OPTIONS` 预检、生图 `quality` 与生视频 `watermark`、账本时区与 `cost_policy`。
+- **Two-round Go ↔ Python parity & bug-fix sweep**: Fixes Go gzip `11-128` rescue & numeric `11128`, desktop `harnessVersion: 2.185.0`, bidirectional `prompt_redact`, abnormal `finish_reason` & billing-header stripping, `/v1/messages` streaming `stop_reason: "tool_use"` / `delta.function_call` / DSML recovery, chunked Gemini + 4xx pass-through, Go `model_fallback` (`6004`) runtime switching & key checks, reverse-proxy `ip_blacklist`, `403/11140` default ban + wave hold, `429/14018` CST reset, `X-Device-Token` caps & VSCode header mutex, `deepSecret` auth headers, CodeArts 65536 `max_tokens` fallback & concurrency, CodeArts/Raccoon `/v1/messages` & `/v1/responses` compatibility + `protocolResponses` nil guard, `/v1/balance-summary` live spend deduction & `realm=all`, `/v1/models` catalog flags, TTS `stream_format` validation, resident CORS `OPTIONS`, image `quality` & video `watermark` forwarding, and ledger TZ/`cost_policy`.
 
 ### v2.9.2
 

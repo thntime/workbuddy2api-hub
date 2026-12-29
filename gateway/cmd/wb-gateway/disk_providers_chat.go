@@ -44,6 +44,7 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 	c := diskThirdPartyConfig{hidden: true, ttl: 1800}
 	switch realm {
 	case "codearts":
+		c.maxConcurrent = 1
 		base := os.Getenv("WB_CODEARTS_SNAP_HOST")
 		if base == "" {
 			base = "https://snap-access.cn-north-4.myhuaweicloud.com"
