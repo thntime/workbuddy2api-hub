@@ -271,7 +271,7 @@ func catalogAliases(p *deepPolicy, realm string) map[string]string {
 				}
 				names[name] = target
 			} else {
-				for _, r := range []string{"cn", "intl", "codearts", "raccoon"} {
+				for _, r := range []string{"cn", "intl", "codearts", "raccoon", "quwork"} {
 					if target := strings.TrimSpace(row[r]); target != "" && !strings.EqualFold(target, name) {
 						names[name] = target
 						break

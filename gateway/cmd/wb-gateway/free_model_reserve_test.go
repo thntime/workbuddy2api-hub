@@ -115,7 +115,7 @@ func TestFreeModelAdmissionBelowReserve(t *testing.T) {
 
 			paid := httptest.NewRecorder()
 			g.deepRequest(paid, reserveChatRequest(t, "deepseek-v4.1-flash-sg"), "chat")
-			if paid.Code != http.StatusServiceUnavailable || !strings.Contains(paid.Body.String(), "admission denied") {
+			if paid.Code != http.StatusServiceUnavailable || !strings.Contains(paid.Body.String(), "no eligible account for requested model") {
 				t.Fatalf("paid model with balance %d got %d: %s", tc.credits, paid.Code, paid.Body.String())
 			}
 			mu.Lock()
@@ -197,7 +197,7 @@ func Test6004ExhaustedFreeDoesNotSpendReserve(t *testing.T) {
 	g, _ := newReserveGateway(t, 75, nil, handler)
 	rec := httptest.NewRecorder()
 	g.deepRequest(rec, reserveChatRequest(t, "deepseek-v4.1-flash"), "chat")
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "admission denied") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "no eligible account for requested model") {
 		t.Fatalf("exhausted free model with no payable account got %d: %s", rec.Code, rec.Body.String())
 	}
 	mu.Lock()

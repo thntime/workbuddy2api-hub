@@ -1188,6 +1188,266 @@ class ConflictResolutionTests(unittest.TestCase):
                 "2.9.0",
             )
 
+    def test_scheduler_conflict_keeps_realm_pause_and_prepare_refresh(self):
+        ours = (
+            "                        acct_touched = _pause_if_needed(acct_touched, acc.realm)\n"
+            "                        if acc.refresh():\n"
+        )
+        theirs = (
+            "                        acct_touched = _pause_if_needed(acct_touched)\n"
+            "                        if renew():\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_scheduler.py", conflict(ours, theirs, "v2.9.4"), "2.9.4"
+        )
+        self.assertIn("_pause_if_needed(acct_touched, acc.realm)", out)
+        self.assertIn("if renew():", out)
+        self.assertNotIn("if acc.refresh():", out)
+        self.assertNotIn("<<<<<<<", out)
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "backend/wb_scheduler.py",
+                conflict("x = 1\n", "y = 2\n", "v2.9.4"),
+                "2.9.4",
+            )
+
+    def test_disk_providers_chat_conflict_keeps_switch_and_codearts_default_concurrency(self):
+        ours = '\tswitch realm {\n\tcase "codearts":\n'
+        theirs = '\tif realm == "codearts" {\n\t\tc.maxConcurrent = 1\n'
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/disk_providers_chat.go",
+            conflict(ours, theirs, "v2.9.4"),
+            "2.9.4",
+        )
+        self.assertIn('\tswitch realm {\n\tcase "codearts":\n\t\tc.maxConcurrent = 1\n', out)
+        self.assertNotIn('if realm == "codearts"', out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_disk_settings_schedule_conflict_keeps_comment_and_cst_names(self):
+        comment = (
+            "\t// WorkBuddy 的 expire_time 不带时区时按 UTC+8 解析（见下面的\n"
+            "\t// ParseInLocation），所以“今日”也必须固定用北京时间日界。\n"
+        )
+        ours = (
+            comment
+            + '\tbeijing := time.FixedZone("UTC+8", 8*3600)\n'
+            "\tnowBeijing := now.In(beijing)\n"
+            "\tendOfToday := time.Date(nowBeijing.Year(), nowBeijing.Month(), nowBeijing.Day(), 23, 59, 59, 0, beijing)\n"
+        )
+        theirs = (
+            '\tcst := time.FixedZone("CST", 8*3600)\n'
+            "\tnowCST := now.In(cst)\n"
+            "\tendOfToday := time.Date(nowCST.Year(), nowCST.Month(), nowCST.Day(), 23, 59, 59, 0, cst)\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/disk_settings_schedule.go",
+            conflict(ours, theirs, "v2.9.4"),
+            "2.9.4",
+        )
+        self.assertIn("固定用北京时间日界", out)
+        self.assertIn('cst := time.FixedZone("CST", 8*3600)', out)
+        self.assertNotIn("beijing :=", out)
+        self.assertNotIn("nowBeijing", out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_gateway_routing_conflict_keeps_unlisted_default_and_quwork(self):
+        ours = (
+            "\t\torder := slices.Clone(p.RealmPriority)\n"
+            '\t\torder = append(order, p.Default, "cn", "intl", "codearts", "raccoon", "quwork")\n'
+            "\t\tfor _, realm := range order {\n"
+            "\t\t\tif supported[realm] {\n"
+            "\t\t\t\tprimary = realm\n"
+            "\t\t\t\tbreak\n"
+        )
+        theirs = (
+            "\t\tif unlisted && supported[p.Default] {\n"
+            "\t\t\tprimary = p.Default\n"
+            "\t\t} else {\n"
+            "\t\t\torder := slices.Clone(p.RealmPriority)\n"
+            '\t\t\torder = append(order, p.Default, "cn", "intl", "codearts", "raccoon")\n'
+            "\t\t\tfor _, realm := range order {\n"
+            "\t\t\t\tif supported[realm] {\n"
+            "\t\t\t\t\tprimary = realm\n"
+            "\t\t\t\t\tbreak\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/routing.go",
+            conflict(ours, theirs, "v2.9.4"),
+            "2.9.4",
+        )
+        self.assertIn("if unlisted && supported[p.Default]", out)
+        self.assertIn('"codearts", "raccoon", "quwork")', out)
+        self.assertEqual(out.count("quwork"), 1)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_dispatch_routing_conflict_keeps_key_allowsmodel_and_serves_unlisted(self):
+        ours = (
+            "// AllowsModel 判断 Key 的模型限制是否允许 model；空列表表示不限制。\n"
+            "func (k Key) AllowsModel(model string) bool {\n"
+            "\treturn allows(k.Models, strings.ToLower(model))\n"
+            "}\n"
+            "\n"
+            "// AllowsModel 对齐 dispatch 对账号的空列表即不限制规则。Key.Serves 刻意要求\n"
+            "// 账号模型列表非空，因此配额降级的可用性检查使用这个更宽松的账号侧判断。\n"
+            "func (a Account) AllowsModel(model string) bool {\n"
+            "\treturn len(a.Models) == 0 || allows(a.Models, strings.ToLower(model))\n"
+        )
+        theirs = (
+            "// ServesUnlisted reports whether an account with AllowUnlistedChat can serve\n"
+            "// a model absent from every realm's catalog while still enforcing key and\n"
+            "// per-account restrictions.\n"
+            "func (k Key) ServesUnlisted(a Account, model string, clientNames ...string) bool {\n"
+            "\tmodel = strings.ToLower(strings.TrimSpace(model))\n"
+            "\tif !a.Enabled || !a.AllowUnlistedChat || (a.Expires > 0 && a.Expires <= time.Now().Unix()) ||\n"
+            "\t\tlen(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) ||\n"
+            "\t\t!a.AllowsModel(model) {\n"
+            "\t\treturn false\n"
+            "\t}\n"
+            "\tif allows(k.Models, model) {\n"
+            "\t\treturn true\n"
+            "\t}\n"
+            "\treturn false\n"
+        )
+        text = conflict(ours, theirs, "v2.9.4") + "}\n"
+        out = S.resolve_conflict_text(
+            "gateway/internal/dispatch/routing.go", text, "2.9.4"
+        )
+        self.assertIn("func (k Key) AllowsModel(model string) bool", out)
+        self.assertIn("func (k Key) ServesUnlisted(", out)
+        self.assertNotIn("func (a Account) AllowsModel", out)
+        self.assertIn("!k.AllowsAccount(a.UID)", out)
+        self.assertNotIn("slices.Contains", out)
+        self.assertEqual(out.count("{"), out.count("}"))
+
+    def test_portable_conflict_keeps_local_and_upstream_modules(self):
+        ours = "wb_account_probe.py\nwb_checkin_schedule.py\n"
+        theirs = "wb_device_token_feeder.py\n"
+        out = S.resolve_conflict_text(
+            "release/portable.txt", conflict(ours, theirs, "v2.9.4"), "2.9.4"
+        )
+        self.assertEqual(
+            out,
+            "wb_account_probe.py\nwb_checkin_schedule.py\nwb_device_token_feeder.py\n",
+        )
+
+    def test_deep_engine_v294_conflict_adds_model_filter_fields(self):
+        ours = (
+            "\tDefault     string            `json:\"default_realm\"`\n"
+            "\tAliases     map[string]string `json:\"aliases\"`\n"
+            "\tAgentModels []string          `json:\"agent_models,omitempty\"`\n"
+            "\tPrompt      string            `json:\"prompt\"`\n"
+        )
+        theirs = (
+            "\tDefault             string                       `json:\"default_realm\"`\n"
+            "\tAliases             map[string]string            `json:\"aliases\"`\n"
+            "\tAgentModels         []string                     `json:\"agent_models,omitempty\"`\n"
+            "\tModelsOnlyAvailable bool                         `json:\"models_only_available,omitempty\"`\n"
+            "\tFilterModelsByKey   *bool                        `json:\"filter_models_by_key,omitempty\"`\n"
+            "\tExposedModels       map[string][]string          `json:\"exposed_models,omitempty\"`\n"
+            "\tPrompt              string                       `json:\"prompt\"`\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(ours, theirs, "v2.9.4"),
+            "2.9.4",
+        )
+        self.assertIn("ModelsOnlyAvailable", out)
+        self.assertIn("FilterModelsByKey", out)
+        self.assertIn("ExposedModels", out)
+        self.assertLess(out.index("AgentModels"), out.index("ModelsOnlyAvailable"))
+        self.assertLess(out.index("ModelsOnlyAvailable"), out.index("Prompt"))
+        self.assertEqual(out.count("Default"), 1)
+        self.assertEqual(out.count("Prompt"), 1)
+        line = [ln for ln in out.splitlines() if "ModelsOnlyAvailable" in ln][0]
+        self.assertEqual(
+            line.split(),
+            ["ModelsOnlyAvailable", "bool", '`json:"models_only_available,omitempty"`'],
+        )
+
+    def test_deep_engine_v294_lookup_conflict_uses_local_route_requested(self):
+        ours = (
+            "\t\t\tcandidates = routeCandidates(p, cfg, secret, routeRequested, realm)\n"
+            "\t\t\tfor candidateIndex < len(candidates) && d.blocked.Load() && !isFreeModelPolicyRealm(p, routeModel(p, routeRequested, candidates[candidateIndex]), candidates[candidateIndex]) {\n"
+        )
+        theirs = (
+            "\t\t\tcandidates = routeCandidates(p, cfg, secret, lookupModel, realm)\n"
+            "\t\t\tfor candidateIndex < len(candidates) && d.blocked.Load() && !isFreeModelPolicyRealm(p, routeModel(p, lookupModel, candidates[candidateIndex]), candidates[candidateIndex]) {\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(ours, theirs, "v2.9.4"),
+            "2.9.4",
+        )
+        self.assertEqual(out, ours)
+        out2 = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(
+                "\t\t\tmodel = routeModel(p, routeRequested, realm)\n",
+                "\t\t\tmodel = routeModel(p, lookupModel, realm)\n",
+                "v2.9.4",
+            ),
+            "2.9.4",
+        )
+        self.assertEqual(out2, "\t\t\tmodel = routeModel(p, routeRequested, realm)\n")
+
+    def test_deep_engine_v294_keeps_both_6004_and_429_fallback_blocks(self):
+        ours = (
+            "\t\tif saw6004 && !blocked && written.status == 0 && len(usage) == 0 && fallbackHops < maxModelFallbackHops {\n"
+            "\t\t\tnext := d.pickFallbackModel(p, lease.Key, cfg.Accounts, a.Realm, model, requested, fallbackHops, visitedModels)\n"
+            '\t\t\tif next != "" {\n'
+            "\t\t\t\tcontinue\n"
+            "\t\t\tsaw6004 = false\n"
+        )
+        theirs = (
+            "\t\tif chat && !provider && status == 429 && p.ModelFallback.Enabled && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {\n"
+            "\t\t\tif fallbackModels == nil {\n"
+            "\t\t\t\tfor _, cand := range resolveModelFallbackCandidates(p, a.Realm, initialModel, cfg.Accounts) {\n"
+            "\t\t\t\t\tfallbackModels = append(fallbackModels, cand)\n"
+            "\t\t\t\t}\n"
+            "\t\t\t}\n"
+            "\t\t\tif fallbackIdx < len(fallbackModels) {\n"
+            "\t\t\t\tnextModel := fallbackModels[fallbackIdx]\n"
+            "\t\t\t\tfallbackActive = true\n"
+            "\t\t\t\tinitialModel = nextModel\n"
+            "\t\t\t\tlease = nil\n"
+        )
+        text = conflict(ours, theirs, "v2.9.4") + "\t\t\t\tcontinue\n\t\t\t}\n\t\t}\n"
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", text, "2.9.4"
+        )
+        self.assertIn("if saw6004 && !blocked", out)
+        self.assertIn("if chat && !provider && status == 429", out)
+        self.assertNotIn("fallbackActive", out)
+        self.assertIn("routeRequested = nextModel", out)
+        self.assertIn("visitedModels[strings.ToLower(nextModel)] = true", out)
+        self.assertIn("fallbackFrom = initialModel", out)
+        self.assertRegex(
+            out,
+            r"saw6004 = false\n\t\t\t\tcontinue\n\t\t\t}\n\t\t}\n\t\tif chat",
+        )
+        self.assertEqual(out.count("{"), out.count("}"))
+
+    def test_deep_engine_v294_deeprow_keeps_fallback_and_iso(self):
+        ours = (
+            '\trow := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0 || fallbackFrom != "", effort, providerDone)\n'
+            '\tif fallbackFrom != "" {\n'
+            '\t\trow["fallback_from"] = fallbackFrom\n'
+        )
+        theirs = (
+            '\trow := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0, effort, providerDone)\n'
+            "\tif p != nil && p.zone != nil {\n"
+            '\t\trow["iso"] = time.UnixMilli(int64(row["at"].(float64) * 1000)).In(p.zone).Format("2006-01-02T15:04:05")\n'
+        )
+        text = conflict(ours, theirs, "v2.9.4") + "\t}\n"
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go", text, "2.9.4"
+        )
+        self.assertIn('len(input.Exclude) > 0 || fallbackFrom != ""', out)
+        self.assertIn('row["fallback_from"] = fallbackFrom', out)
+        self.assertIn('row["iso"] =', out)
+        self.assertEqual(out.count("row := deepRow("), 1)
+        self.assertEqual(out.count("{"), out.count("}"))
+
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")
         self.assertEqual(
@@ -1431,6 +1691,44 @@ class LocalSemanticFixTests(unittest.TestCase):
             self.assertNotIn("worker-mode-head", merged)
             self.assertIn("#chatScheduling{min-width:0}", merged)
             self.assertIn("settings-worker-custom", merged)
+
+    def test_deep_engine_fallback_unification_removes_dead_lookup_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = (
+                "\tfallbackActive := false\n"
+                "\tload := func() {\n"
+                "\t\tlookupModel := requested\n"
+                "\t\tif fallbackActive {\n"
+                "\t\t\tlookupModel = initialModel\n"
+                "\t\t}\n"
+                "\t\t_ = lookupModel\n"
+                "\t}\n"
+            )
+            path = self._write_engine(tmp, text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                with self.assertRaises(SystemExit):
+                    # `_ = lookupModel` 说明还有真实引用，不能悄悄删声明。
+                    S.ensure_deep_engine_fallback_unification()
+            finally:
+                os.chdir(old)
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text.replace("\t\t_ = lookupModel\n", ""))
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_deep_engine_fallback_unification()
+                again = S.ensure_deep_engine_fallback_unification()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["gateway/cmd/wb-gateway/deep_engine.go"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertNotIn("lookupModel", merged)
+            self.assertNotIn("fallbackActive", merged)
+            self.assertIn("load := func()", merged)
 
     def test_provider_first_measurement_fails_when_else_anchor_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

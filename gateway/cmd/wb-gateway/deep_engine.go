@@ -38,7 +38,6 @@ type deepPolicy struct {
 	EffortAliases                          map[string]string
 	ModelEfforts                           map[string]string
 	AutoTrim, ContextGuard, RetryTransient bool
-	ModelFallback                          modelFallbackPolicy                 `json:"model_fallback"`
 	FreeCapEarlyMarginM                    int                                 `json:"free_cap_early_margin_m"`
 	ModelCaps                              map[string]map[string]modelCapState `json:"-"`
 	Guards                                 creditScopes                        `json:"credit_guard,omitempty"`
@@ -50,9 +49,9 @@ type deepPolicy struct {
 	AccountDeviceTokens                    map[string]string          `json:"-"`
 	local                                  *autonomy
 
-	Profiles        map[string]string              `json:"profiles"`
-	IntlModels      map[string]string              `json:"intl_models"`
-	RouteModels     map[string]map[string][]string `json:"route_models"`
+	Profiles           map[string]string              `json:"profiles"`
+	IntlModels         map[string]string              `json:"intl_models"`
+	RouteModels        map[string]map[string][]string `json:"route_models"`
 	EmbeddingRealms    map[string]string              `json:"embedding_realms"`
 	EmbeddingMaxInputs int                            `json:"embedding_max_inputs,omitempty"`
 	dispatch.Config
@@ -1627,6 +1626,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				first = 0
 				effort = ""
 				saw6004 = false
+				continue
 			}
 		}
 		if chat && !provider && status == 429 && p.ModelFallback.Enabled && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {

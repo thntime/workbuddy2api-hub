@@ -295,10 +295,11 @@ func TestDeep6004FallbackChain(t *testing.T) {
 			t.Fatalf("no chain should not switch: code=%d models=%#v", code, got)
 		}
 	})
-	t.Run("non-6004-429-no-switch", func(t *testing.T) {
+	t.Run("non-6004-429-switches", func(t *testing.T) {
+		// v2.9.4 上游新增：ModelFallback 启用时，429 也会按同一降级链换模型。
 		code, got := runCase(t, 9999, nil)
-		if code != 429 || len(got) != 1 || got[0] != "deepseek-v4.1-flash" {
-			t.Fatalf("ordinary 429 should not switch: code=%d models=%#v", code, got)
+		if code != 200 || len(got) != 2 || got[0] != "deepseek-v4.1-flash" || got[1] != "deepseek-v4.1-flash-sg" {
+			t.Fatalf("ordinary 429 should switch to fallback model: code=%d models=%#v", code, got)
 		}
 	})
 	t.Run("key-whitelist", func(t *testing.T) {

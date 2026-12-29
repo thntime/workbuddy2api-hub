@@ -38,18 +38,45 @@ func TestDeepRowChatCostPolicyByRealm(t *testing.T) {
 	}
 }
 
-func TestDeepRowNonChatDoesNotGainCostPolicy(t *testing.T) {
-	for _, kind := range []string{"embedding", "image", "video", "audio", "web"} {
-		for _, realm := range []string{"codearts", "raccoon", "quwork"} {
-			lease := &dispatch.Lease{
-				Key:     dispatch.Key{ID: "key"},
-				Account: dispatch.Account{UID: "account", Realm: realm},
+func TestDeepRowNonChatCostPolicy(t *testing.T) {
+	// v2.9.4 起上游 deepRow 的 cost_policy 口径：CodeArts / Raccoon 整出口
+	// 一律按 realm 标记 unpriced（realm 优先于 kind）；其它出口按 kind 标
+	// embedding / audio / media。本地 QuWork 仍只有 chat 走 quwork:unpriced，
+	// 非 chat 落到 kind 口径（与 Python wb_usage_events 一致）。
+	for _, tc := range []struct {
+		kind, realm, want string
+	}{
+		{"embedding", "codearts", "codearts:unpriced"},
+		{"image", "codearts", "codearts:unpriced"},
+		{"embedding", "raccoon", "raccoon:unpriced"},
+		{"image", "raccoon", "raccoon:unpriced"},
+		{"embedding", "quwork", "embedding"},
+		{"image", "quwork", "media"},
+		{"video", "quwork", "media"},
+		{"tts", "quwork", "audio"},
+		{"asr", "quwork", "audio"},
+		{"web", "quwork", ""},
+		{"audio", "quwork", ""},
+		{"embedding", "intl", "embedding"},
+		{"image", "intl", "media"},
+		{"tts", "cn", "audio"},
+		{"web", "cn", ""},
+	} {
+		lease := &dispatch.Lease{
+			Key:     dispatch.Key{ID: "key"},
+			Account: dispatch.Account{UID: "account", Realm: tc.realm},
+		}
+		row := deepRow("req", lease, "model", "model", tc.kind, "completed", 200,
+			nil, time.Now(), 0, false, false, "")
+		got, ok := row["cost_policy"]
+		if tc.want == "" {
+			if ok {
+				t.Fatalf("kind=%q realm=%q must not carry cost_policy, got %v", tc.kind, tc.realm, got)
 			}
-			row := deepRow("req", lease, "model", "model", kind, "completed", 200,
-				nil, time.Now(), 0, false, false, "")
-			if got, ok := row["cost_policy"]; ok {
-				t.Fatalf("kind=%q realm=%q must not carry cost_policy, got %v", kind, realm, got)
-			}
+			continue
+		}
+		if !ok || got != tc.want {
+			t.Fatalf("kind=%q realm=%q cost_policy=%v present=%v, want %q", tc.kind, tc.realm, got, ok, tc.want)
 		}
 	}
 }

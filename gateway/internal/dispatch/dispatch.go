@@ -72,17 +72,17 @@ func (k Key) AllowsAccount(uid string) bool {
 }
 
 type Account struct {
-	Schedule      CreditSchedule    `json:"-"`
-	Guard         *CreditGuard      `json:"guard,omitempty"`
-	SourceRealm   string            `json:"source_realm,omitempty"`
-	Signing       map[string]string `json:"signing,omitempty"`
-	UID           string            `json:"uid"`
-	Realm         string            `json:"realm"`
-	URL           string            `json:"url"`
-	Proxy         string            `json:"proxy"`
-	Headers       map[string]string `json:"headers"`
-	Enabled       bool              `json:"enabled"`
-	Models        []string          `json:"models"`
+	Schedule    CreditSchedule    `json:"-"`
+	Guard       *CreditGuard      `json:"guard,omitempty"`
+	SourceRealm string            `json:"source_realm,omitempty"`
+	Signing     map[string]string `json:"signing,omitempty"`
+	UID         string            `json:"uid"`
+	Realm       string            `json:"realm"`
+	URL         string            `json:"url"`
+	Proxy       string            `json:"proxy"`
+	Headers     map[string]string `json:"headers"`
+	Enabled     bool              `json:"enabled"`
+	Models      []string          `json:"models"`
 	// AllowUnlistedChat allows WorkBuddy cn/intl chat accounts to serve chat
 	// model IDs omitted from the cached /v1/models catalog (e.g. hy4flash-free
 	// or newly launched promo models), matching Python classic kernel behavior
@@ -93,10 +93,10 @@ type Account struct {
 	Priority          int             `json:"priority"`
 	CachedRemain      *float64        `json:"-"`
 	CachedUpdated     float64         `json:"-"`
-	WarmupUntil   int64             `json:"warmup_until,omitempty"`
-	Expires       int64             `json:"expires"`
-	Weight        int               `json:"weight,omitempty"`
-	MaxConcurrent int               `json:"max_concurrent,omitempty"`
+	WarmupUntil       int64           `json:"warmup_until,omitempty"`
+	Expires           int64           `json:"expires"`
+	Weight            int             `json:"weight,omitempty"`
+	MaxConcurrent     int             `json:"max_concurrent,omitempty"`
 	// HourlyLimit is a rolling 1-hour budget of *successful* upstream calls.
 	// Some vendors (e.g. Raccoon) park an entire account once its rolling
 	// window crosses a fixed count, so staying under it is the only safe way

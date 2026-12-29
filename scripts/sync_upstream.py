@@ -92,6 +92,15 @@ CONFLICT_RULES = {
     # v2.9.2 起：两边都把 checkin 测试里写死的日期改成动态 today，语义相同、
     # 写法不同（本地用字符串拼接 / 上游用 f-string），冲突块保留本地写法。
     "tests/_test_checkin_state.py": [],
+    # v2.9.4 起：上游的 CodeArts 默认并发 1、CST 变量改名、未列明模型 default
+    # 优先、ServesUnlisted、Windows feeder 模块，都与本地多出口 / 北京时间注释 /
+    # quwork 顺序 / Key.AllowsModel / 本地模块清单冲突，逐块合并而非取单侧。
+    "backend/wb_scheduler.py": [],
+    "gateway/cmd/wb-gateway/disk_providers_chat.go": [],
+    "gateway/cmd/wb-gateway/disk_settings_schedule.go": [],
+    "gateway/cmd/wb-gateway/routing.go": [],
+    "gateway/internal/dispatch/routing.go": [],
+    "release/portable.txt": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -137,6 +146,80 @@ def _merge_deep_engine_conflict(ours, theirs):
 
     本轮出现三种形状，按内容识别；认不出就报错，绝不静默取单侧。
     """
+    if ("ModelsOnlyAvailable" in theirs and "FilterModelsByKey" in theirs
+            and "ExposedModels" in theirs and "ModelsOnlyAvailable" not in ours):
+        # v2.9.4：上游 deepPolicy 新增三个模型过滤/暴露字段；本地把整块字段
+        # gofmt 对齐过，冲突只是对齐差异。保留本地对齐，把上游新字段插进同一组。
+        new_fields = {}
+        for line in theirs.splitlines():
+            match = re.match(r"^\t([A-Za-z0-9_]+)\s+(.+?)\s+(`[^`]+`)\s*$", line)
+            if match and match.group(1) in (
+                    "ModelsOnlyAvailable", "FilterModelsByKey", "ExposedModels"):
+                new_fields[match.group(1)] = (match.group(2), match.group(3))
+        if len(new_fields) != 3:
+            raise SystemExit("deep_engine.go 的 deepPolicy 新字段形状已变化，需人工处理")
+        rows = []
+        for line in ours.splitlines():
+            match = re.match(r"^\t([A-Za-z0-9_]+)\s+(.+?)\s+(`[^`]+`)\s*$", line)
+            if match:
+                rows.append((match.group(1), (match.group(2), match.group(3))))
+                if match.group(1) == "AgentModels":
+                    for name in ("ModelsOnlyAvailable", "FilterModelsByKey", "ExposedModels"):
+                        rows.append((name, new_fields[name]))
+            else:
+                rows.append((None, line))
+        if not any(name == "ModelsOnlyAvailable" for name, _ in rows):
+            raise SystemExit("deep_engine.go 的 deepPolicy AgentModels 锚点已丢失，需人工处理")
+        max_name = max(len(name) for name, _ in rows if name)
+        max_type = max(len(value[0]) for name, value in rows if name)
+        out_lines = []
+        for name, value in rows:
+            if name is None:
+                out_lines.append(value)
+            else:
+                out_lines.append(
+                    "\t" + name.ljust(max_name + 1) + value[0].ljust(max_type + 1) + value[1]
+                )
+        return "\n".join(out_lines) + "\n"
+    if "lookupModel" in theirs and "routeRequested" in ours:
+        # v2.9.4：上游用 lookupModel 记住降级后的模型；本地 routeRequested
+        # 做同一件事（所有降级路径都会更新它）。统一用 routeRequested，
+        # 合并后由 ensure_deep_engine_fallback_unification 删掉 lookupModel 声明。
+        return ours
+    if ("saw6004 && !blocked" in ours
+            and "resolveModelFallbackCandidates(p, a.Realm, initialModel, cfg.Accounts)" in theirs):
+        # v2.9.4：上游新增 429 模型降级，本地已有 6004 降级链。两套都是真功能：
+        # 本地块先跑（它会确认候选账号可用）；本地没选出候选时再走上游 429 块。
+        if not ours.rstrip().endswith("saw6004 = false"):
+            raise SystemExit("deep_engine.go 的 6004 降级块形状已变化，需人工处理")
+        old = (
+            "\t\t\t\tfallbackActive = true\n"
+            "\t\t\t\tinitialModel = nextModel\n"
+        )
+        new = (
+            '\t\t\t\tif fallbackFrom == "" {\n'
+            "\t\t\t\t\tfallbackFrom = initialModel\n"
+            "\t\t\t\t}\n"
+            "\t\t\t\trouteRequested = nextModel\n"
+            "\t\t\t\tvisitedModels[strings.ToLower(nextModel)] = true\n"
+            "\t\t\t\tinitialModel = nextModel\n"
+        )
+        if old not in theirs:
+            raise SystemExit("deep_engine.go 的 429 降级块形状已变化，需人工处理")
+        theirs = theirs.replace(old, new, 1)
+        # 原来冲突块后的公共 `continue` 属于本地块的内层 if；拼接后它会被
+        # 上游块接走，所以这里必须给本地块补回 continue 再闭合两层 if。
+        return ours.rstrip("\n") + "\n\t\t\t\tcontinue\n\t\t\t}\n\t\t}\n" + theirs
+    if ('row["iso"]' in theirs and 'row["fallback_from"]' in ours
+            and "deepRow(" in ours and "providerDone" in ours):
+        # v2.9.4：上游在 deepRow 之后补 iso 字段；本地保留 fallback_from 与
+        # 自动重试标记，两段赋值都留。
+        if not ours.rstrip("\n").endswith('row["fallback_from"] = fallbackFrom'):
+            raise SystemExit("deep_engine.go 的 deepRow 冲突形状已变化，需人工处理")
+        lines = theirs.splitlines(keepends=True)
+        if not lines or "row := deepRow(" not in lines[0]:
+            raise SystemExit("deep_engine.go 的 deepRow iso 冲突形状已变化，需人工处理")
+        return ours + "\t}\n" + "".join(lines[1:])
     if "written.onContent = func()" in ours and "var providerDone time.Time" in theirs:
         # 本地 deepWriter.onContent 首字回填回调 + 上游 providerDone 变量声明。
         return ours + theirs
@@ -517,6 +600,11 @@ def _merge_dispatch_conflict(ours, theirs):
     if ("k.RotationAccounts = slices.Clone(k.RotationAccounts)" in ours
             and "session key" in theirs):
         return "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n" + theirs
+    if ("!k.AllowsAccount(a.UID) || !allows(a.Models, in.Model)" in ours
+            and "!a.AllowsModel(in.Model)" in theirs):
+        # v2.9.4：本地轮播账号限制 AllowsAccount 与上游新增的账号级
+        # AllowsModel（含未列明聊天模型兜底）并存，两边都要。
+        return "\t\tif !k.AllowsAccount(a.UID) || !a.AllowsModel(in.Model) {\n"
     raise SystemExit("dispatch.go 冲突形状已变化，需人工处理")
 
 
@@ -752,6 +840,95 @@ def _merge_dashboard_conflict(ours, theirs):
     raise SystemExit("dashboard.html 冲突形状已变化，需人工处理")
 
 
+def _merge_wb_scheduler_conflict(ours, theirs):
+    """wb_scheduler.py：上游把保活刷新改为 prepare_refresh 单飞，本地给暂停间隔传 realm。"""
+    if ("_pause_if_needed(acct_touched, acc.realm)" in ours
+            and "if renew():" in theirs
+            and "_pause_if_needed(acct_touched)" in theirs):
+        out = theirs.replace(
+            "_pause_if_needed(acct_touched)",
+            "_pause_if_needed(acct_touched, acc.realm)",
+        )
+        if "acc.realm" in out and "if renew():" in out:
+            return out
+    raise SystemExit("wb_scheduler.py 冲突形状已变化，需人工处理")
+
+
+def _merge_disk_providers_chat_conflict(ours, theirs):
+    """disk_providers_chat.go：本地 switch 多出口与上游 CodeArts 默认并发 1 并存。"""
+    if ("switch realm {" in ours and 'case "codearts":' in ours
+            and "c.maxConcurrent = 1" in theirs):
+        out = ours.replace(
+            'case "codearts":\n',
+            'case "codearts":\n\t\tc.maxConcurrent = 1\n',
+            1,
+        )
+        if out != ours:
+            return out
+    raise SystemExit("disk_providers_chat.go 冲突形状已变化，需人工处理")
+
+
+def _merge_disk_settings_schedule_conflict(ours, theirs):
+    """disk_settings_schedule.go：两边都固定北京时间日界；保留本地注释与上游 CST 命名。"""
+    if "beijing := time.FixedZone" in ours and "cst := time.FixedZone" in theirs:
+        comments = "\n".join(
+            line for line in ours.splitlines() if line.lstrip().startswith("//")
+        )
+        if comments and comments not in theirs:
+            return comments + "\n" + theirs
+        return theirs
+    raise SystemExit("disk_settings_schedule.go 冲突形状已变化，需人工处理")
+
+
+def _merge_gateway_routing_conflict(ours, theirs):
+    """gateway routing.go：上游 unlisted 模型优先 default 出口，本地候选顺序末尾保留 quwork。"""
+    if ("if unlisted && supported[p.Default]" in theirs
+            and '"codearts", "raccoon")' in theirs):
+        out = theirs.replace(
+            '"codearts", "raccoon")',
+            '"codearts", "raccoon", "quwork")',
+        )
+        if "quwork" in out and out != theirs:
+            return out
+    raise SystemExit("gateway/cmd/wb-gateway/routing.go 冲突形状已变化，需人工处理")
+
+
+def _merge_dispatch_routing_conflict(ours, theirs):
+    """dispatch/routing.go：本地 Key.AllowsModel 与上游 ServesUnlisted 并存。"""
+    if ("func (k Key) AllowsModel(model string) bool" in ours
+            and "func (k Key) ServesUnlisted(" in theirs):
+        marker = "// AllowsModel 对齐 dispatch"
+        if marker in ours:
+            # 上游已在 dispatch.go 定义了更完整的 Account.AllowsModel（含
+            # AllowUnlistedChat），本地在 routing.go 的旧重复定义必须删掉，
+            # 否则 Go 编译报重复方法。
+            ours = ours.split(marker)[0].rstrip("\n") + "\n"
+        old = ("\t\tlen(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) ||\n"
+               "\t\t!a.AllowsModel(model) {")
+        new = ("\t\t!k.AllowsAccount(a.UID) ||\n"
+               "\t\t!a.AllowsModel(model) {")
+        if old not in theirs:
+            raise SystemExit("dispatch/routing.go ServesUnlisted 账号限制形状已变化，需人工处理")
+        theirs = theirs.replace(old, new, 1)
+        if "slices." in theirs:
+            raise SystemExit("dispatch/routing.go 仍引用 slices，需人工处理")
+        return ours.rstrip("\n") + "\n\n" + theirs
+    raise SystemExit("gateway/internal/dispatch/routing.go 冲突形状已变化，需人工处理")
+
+
+def _merge_portable_conflict(ours, theirs):
+    """release/portable.txt：本地新增模块与上游新增模块都保留，去重并保持两侧顺序。"""
+    lines = []
+    for part in (ours, theirs):
+        for line in part.splitlines():
+            line = line.strip()
+            if line and line not in lines:
+                lines.append(line)
+    if not lines or any(line.startswith(("#", "<<<<<<<")) for line in lines):
+        raise SystemExit("release/portable.txt 冲突形状已变化，需人工处理")
+    return "\n".join(lines) + "\n"
+
+
 CONFLICT_MERGERS = {
     "gateway/cmd/wb-gateway/deep_engine.go": _merge_deep_engine_conflict,
     "tests/_test_expiring_priority.py": _merge_expiring_priority_conflict,
@@ -763,6 +940,12 @@ CONFLICT_MERGERS = {
     "backend/wb_management_accounts.py": _merge_wb_management_accounts_conflict,
     "backend/wb_management_pool.py": _merge_wb_management_pool_conflict,
     "tests/_test_checkin_state.py": _merge_checkin_state_conflict,
+    "backend/wb_scheduler.py": _merge_wb_scheduler_conflict,
+    "gateway/cmd/wb-gateway/disk_providers_chat.go": _merge_disk_providers_chat_conflict,
+    "gateway/cmd/wb-gateway/disk_settings_schedule.go": _merge_disk_settings_schedule_conflict,
+    "gateway/cmd/wb-gateway/routing.go": _merge_gateway_routing_conflict,
+    "gateway/internal/dispatch/routing.go": _merge_dispatch_routing_conflict,
+    "release/portable.txt": _merge_portable_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
@@ -983,6 +1166,37 @@ def ensure_dashboard_worker_styles():
         text.replace(DASHBOARD_WORKER_LOCAL_CSS, "", 1)
     )
     print("  清理已被上游 settings-* 取代的本地 worker 样式")
+    return [path]
+
+
+def ensure_deep_engine_fallback_unification():
+    """v2.9.4：本地的 routeRequested 与上游的 lookupModel 是同一个「降级后
+    重新查询路由用的模型」。冲突块统一用 routeRequested 后，上游自动合入的
+    lookupModel 声明与 fallbackActive 赋值就变成死变量，必须删掉，否则 Go
+    编译报 declared and not used。"""
+    path = "gateway/cmd/wb-gateway/deep_engine.go"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    if "lookupModel" not in text and "fallbackActive" not in text:
+        return []
+    original = text
+    text = re.sub(
+        r"\n\t\tlookupModel := requested\n"
+        r"\t\tif fallbackActive \{\n"
+        r"\t\t\tlookupModel = initialModel\n"
+        r"\t\t\}",
+        "",
+        text,
+    )
+    text = text.replace("\tfallbackActive := false\n", "")
+    if "lookupModel" in text or "fallbackActive" in text:
+        raise SystemExit("deep_engine.go 仍残留 lookupModel/fallbackActive，需人工处理")
+    if text == original:
+        return []
+    io.open(path, "w", encoding="utf-8", newline="\n").write(text)
+    print("  统一降级后查询模型变量：deep_engine.go（routeRequested）")
     return [path]
 
 
@@ -1499,6 +1713,7 @@ def cmd_merge():
     touched += ensure_wb_accounts_pick_rotation()
     touched += ensure_checkin_state_today()
     touched += ensure_dashboard_worker_styles()
+    touched += ensure_deep_engine_fallback_unification()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 

@@ -26,11 +26,12 @@ const (
 	limitWindowSeconds      = 24 * 3600
 )
 
-type modelFallbackPolicy struct {
-	Enabled   bool                `json:"enabled"`
-	AutoChain bool                `json:"auto_chain"`
-	Chains    map[string][]string `json:"chains"`
-}
+// v2.9.4 起上游在 routingPolicy 里定义了同名的 model_fallback 配置
+// (modelFallbackConfig)，由 diskRouting 负责解析。两套字段同名会互相遮蔽
+// （deepPolicy 的直接字段优先于内嵌 routingPolicy），导致上游 429 降级
+// 看不到配置。这里改成类型别名并删掉 deepPolicy 的重复字段，统一走
+// routingPolicy.ModelFallback；本地 normalizeModelFallback 仍负责最终清洗。
+type modelFallbackPolicy = modelFallbackConfig
 
 type modelCapState struct {
 	Reset  float64

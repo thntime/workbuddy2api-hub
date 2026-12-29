@@ -369,3 +369,16 @@ func TestDeepRequestQuWorkTelemetry(t *testing.T) {
 		t.Fatalf("QuWork telemetry missing: %#v", row)
 	}
 }
+
+func TestQuWorkUnifiedAliasInAllRealmCatalog(t *testing.T) {
+	// v2.9.4 上游 catalogAliases 新增 realm=="" 的全出口分支，枚举 realm 时
+	// 必须带上本地的 quwork，否则 /v1/models 全出口视图丢失统一模型别名。
+	p := &deepPolicy{routingPolicy: routingPolicy{UnifiedModelsEnabled: true,
+		UnifiedModels: map[string]map[string]string{"deepseek-v4.1-flash": {"quwork": "deepseek-flash"}}}}
+	if got := catalogAliases(p, ""); got["deepseek-v4.1-flash"] != "deepseek-flash" {
+		t.Fatalf("all-realm catalog alias lost quwork target: %#v", got)
+	}
+	if got := catalogAliases(p, "quwork"); got["deepseek-v4.1-flash"] != "deepseek-flash" {
+		t.Fatalf("quwork catalog alias lost: %#v", got)
+	}
+}
