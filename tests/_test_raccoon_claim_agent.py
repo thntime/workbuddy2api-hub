@@ -185,7 +185,10 @@ class ClaimAgentTests(unittest.TestCase):
                              {"server": "http://127.0.0.1:13130"})
 
     def test_claim_uid_defaults_to_headless_for_server(self):
+        # CI 的测试解释器没有装 Playwright：显式指定进程内分支，否则会走
+        # _claim_via_subprocess，mock 的 _claim_in_process 不会被调用。
         with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(A, "_playwright_available", return_value=True), \
              mock.patch.object(A, "_claim_in_process", return_value={"ok": True}) as proc:
             A.claim_uid({}, "1", accounts_dir=directory)
         self.assertIs(proc.call_args[0][2], True)

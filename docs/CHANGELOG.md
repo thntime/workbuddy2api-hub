@@ -1,3 +1,6 @@
+## v2.9.4.1
+- **修复 CI 在无 Playwright 环境下误报**：`tests/_test_raccoon_claim_agent.py::test_claim_uid_defaults_to_headless_for_server` 只 mock 了 `_claim_in_process`，而 CI 的测试解释器没装 Playwright，`claim_uid` 会改走 `_claim_via_subprocess`，导致 `proc.call_args` 为 `None`。该用例现同时 mock `_playwright_available()`，本地与 CI 都能稳定验证 `headless` 默认值。
+
 ## v2.9.4.0
 - **账号表表头多选筛选（WPS / Excel 风格）**：为 WorkBuddy（`档位 / 标签 / 调用 / 状态 / 任务 / 活动 / 出口`）、CodeArts（`状态 / 出口 / 签到`）与小浣熊（`标签 / 状态 / 活动 / 出口`）三张账号表添加表头漏斗多选筛选（列内 OR、跨列 AND、联动计数、保留 0 命中已选项、搜索/全选/反选/清空/仅选），点击漏斗不触发排序且保持 `th.textContent` 清洁；新增 `tests/_test_account_col_filter.js`。
 - **Go 网关按账号 UID 隔离上游 TCP/TLS 连接池**：新增线程安全 LRU `accountTransportPool`（上限 `256` 槽，单号 `MaxIdleConns=16` / `MaxIdleConnsPerHost=6`），覆盖聊天、媒体与 Provider 请求，避免多账号在直连或同代理槽下复用同一条 TLS keep-alive 连接，传输故障仅清理故障账号空闲连接；新增 `gateway/cmd/wb-gateway/account_transport_pool_test.go`。

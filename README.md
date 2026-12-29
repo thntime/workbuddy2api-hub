@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.4.0-2496ED?style=flat-square" alt="Version 2.9.4.0"></a>
+  <a href="https://github.com/thntime/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.4.1-2496ED?style=flat-square" alt="Version 2.9.4.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -209,6 +209,11 @@ python -X utf8 tests/run_all.py
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/thntime/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.4.1
+
+- **修复 CI 在无 Playwright 环境下误报**：`tests/_test_raccoon_claim_agent.py::test_claim_uid_defaults_to_headless_for_server` 只 mock 了 `_claim_in_process`，而 CI 的测试解释器没装 Playwright，`claim_uid` 会改走 `_claim_via_subprocess`，导致 `proc.call_args` 为 `None`。该用例现同时 mock `_playwright_available()`，本地与 CI 都能稳定验证 `headless` 默认值。
+- **Fix CI false failure without Playwright installed**: `test_claim_uid_defaults_to_headless_for_server` mocked only `_claim_in_process`; CI's test interpreter has no Playwright, so `claim_uid` took the subprocess branch and `proc.call_args` was `None`. The test now also mocks `_playwright_available()` so the default `headless` argument is verified deterministically on both local and CI.
 
 ### v2.9.4
 
