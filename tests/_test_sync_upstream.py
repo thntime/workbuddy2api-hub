@@ -1448,6 +1448,440 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertEqual(out.count("row := deepRow("), 1)
         self.assertEqual(out.count("{"), out.count("}"))
 
+    def test_v296_conflict_rules_are_registered(self):
+        paths = [
+            "backend/wb_classic_upstream.py",
+            "backend/wb_management_settings.py",
+            "backend/wb_raccoon.py",
+            "backend/wb_realm_fallback.py",
+            "backend/wb_settings.py",
+        ]
+        for path in paths:
+            self.assertIn(path, S.CONFLICT_RULES)
+            self.assertIn(path, S.CONFLICT_MERGERS)
+        S.check_conflict_paths(paths)
+
+    def test_wb_classic_upstream_v296_keeps_early_margin_and_fallback_guard(self):
+        ours = (
+            '    fb_enabled = bool(fb_cfg.get("enabled"))\n'
+            "    try:\n"
+            "        early_margin_m = int(\n"
+            "            wb_settings.free_cap_early_margin_m(app.ACCOUNTS_DIR) or 0)\n"
+            "    except Exception:\n"
+            "        early_margin_m = 0\n"
+        )
+        theirs = (
+            "    # routing control center may drive the model chain itself\n"
+            '    fb_enabled = bool(fb_cfg.get("enabled")) and allow_model_fallback\n'
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_classic_upstream.py",
+            conflict(ours, theirs, "v2.9.6"),
+            "2.9.6",
+        )
+        self.assertIn("allow_model_fallback", out)
+        self.assertIn("free_cap_early_margin_m", out)
+        self.assertEqual(out.count("fb_enabled ="), 1)
+        self.assertLess(out.index("allow_model_fallback"),
+                        out.index("free_cap_early_margin_m"))
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_wb_management_settings_v296_keeps_quwork_early_margin_and_routing(self):
+        imports = S.resolve_conflict_text(
+            "backend/wb_management_settings.py",
+            conflict("import wb_quwork\n", "import wb_routing_order\n", "v2.9.6"),
+            "2.9.6",
+        )
+        self.assertIn("import wb_quwork\n", imports)
+        self.assertIn("import wb_routing_order\n", imports)
+
+        panel_ours = (
+            '        "free_cap_early_margin_m": wb_settings.free_cap_early_margin_m(\n'
+            "            app.ACCOUNTS_DIR),\n"
+        )
+        panel_theirs = (
+            '        "routing": wb_settings.routing_config(app.ACCOUNTS_DIR),\n'
+            '        "routing_stages": wb_routing_order.stages_view(\n'
+            "            wb_settings.routing_config(app.ACCOUNTS_DIR)),\n"
+        )
+        panel = S.resolve_conflict_text(
+            "backend/wb_management_settings.py",
+            conflict(panel_ours, panel_theirs, "v2.9.6"),
+            "2.9.6",
+        )
+        self.assertIn('"free_cap_early_margin_m"', panel)
+        self.assertIn('"routing":', panel)
+        self.assertIn('"routing_stages":', panel)
+
+        save = S.resolve_conflict_text(
+            "backend/wb_management_settings.py",
+            conflict(
+                '    if "free_cap_early_margin_m" in payload:\n        pass\n',
+                '    if "routing" in payload:\n        pass\n',
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn('if "free_cap_early_margin_m" in payload:', save)
+        self.assertIn('if "routing" in payload:', save)
+        self.assertNotIn("<<<<<<<", save)
+
+    def test_wb_raccoon_v296_keeps_rotation_slow_mode_and_model_guard(self):
+        ours = (
+            '        rotation = getattr(allowed_accounts, "rotation_order", None)\n'
+            "        if rotation is not None:\n"
+            "            order = {uid: index for index, uid in enumerate(rotation)}\n"
+            "            candidates = [\n"
+            "                a for a in accounts\n"
+            "                if a.uid not in exclude\n"
+            "                and (allowed_accounts is None or a.uid in allowed_accounts)\n"
+            "                and a.healthy(now)\n"
+            "                and a.active_concurrent < a.max_concurrent\n"
+            "                and a.model_usable(model, now)\n"
+            "                and not a.model_guard_blocked(model)\n"
+            "            ]\n"
+            "            capable = [a for a in candidates if a.has_model(model)]\n"
+            "            pool = capable or candidates\n"
+            "            if not pool:\n"
+            "                return None\n"
+            "            pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            return pool[0]\n"
+        )
+        theirs = (
+            "            pinned_uid = self._slow_active_uid\n"
+            '        if slow.get("active"):\n'
+            "            def _usable(acct):\n"
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now))\n"
+            "            return None\n"
+        )
+        out = S.resolve_conflict_text(
+            "backend/wb_raccoon.py",
+            conflict(ours, theirs, "v2.9.6"),
+            "2.9.6",
+        )
+        self.assertTrue(out.startswith("            pinned_uid = self._slow_active_uid\n"))
+        self.assertIn("self._eff_max_concurrent(a, slow)", out)
+        self.assertIn("slow.get(\"prefer_expiring\")", out)
+        self.assertIn("self._slow_active_uid = chosen.uid", out)
+        self.assertIn("not acct.model_guard_blocked(model)", out)
+        self.assertLess(out.index("rotation_order"), out.index('if slow.get("active")'))
+        compile(
+            "def pick(self, model='', session_key=None, exclude=None, allowed_accounts=None):\n"
+            "        with self._lock:\n"
+            "            accounts = []\n"
+            "            sticky_uid = None\n"
+            + out
+            + "        return None\n",
+            "<merged-raccoon-pick>",
+            "exec",
+        )
+
+        busy = S.resolve_conflict_text(
+            "backend/wb_raccoon.py",
+            conflict(
+                "            and (model is None or not a.model_guard_blocked(model))\n"
+                "            and a.active_concurrent >= a.max_concurrent\n",
+                "            and a.active_concurrent >= self._eff_max_concurrent(a, slow)\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("not a.model_guard_blocked(model)", busy)
+        self.assertIn("self._eff_max_concurrent(a, slow)", busy)
+        self.assertNotIn("a.active_concurrent >= a.max_concurrent", busy)
+
+    def test_wb_realm_fallback_v296_keeps_registry_and_quwork_with_model_chain(self):
+        imports = S.resolve_conflict_text(
+            "backend/wb_realm_fallback.py",
+            conflict(
+                "import wb_realm_registry\n",
+                "import wb_model_fallback\nimport wb_routing_order\n\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertEqual(
+            imports,
+            "import wb_model_fallback\nimport wb_realm_registry\nimport wb_routing_order\n\n",
+        )
+        bodies = S.resolve_conflict_text(
+            "backend/wb_realm_fallback.py",
+            conflict(
+                "def _open_quwork(payload, session_key, allowed):\n    return 'quwork'\n",
+                "def _model_fallback_config():\n    return {}\n\n"
+                "def _open_realm_first(payload):\n    return 'realm'\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("def _open_quwork", bodies)
+        self.assertIn("def _open_realm_first", bodies)
+        self.assertIn("def _model_fallback_config", bodies)
+        self.assertLess(bodies.index("def _open_realm_first"),
+                        bodies.index("def _open_quwork"))
+
+    def test_wb_settings_v296_keeps_realm_registry_with_new_imports(self):
+        out = S.resolve_conflict_text(
+            "backend/wb_settings.py",
+            conflict(
+                "import wb_realm_registry\n",
+                "import wb_proxy_api\nimport wb_routing_order\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertEqual(
+            out,
+            "import wb_proxy_api\nimport wb_realm_registry\nimport wb_routing_order\n",
+        )
+
+    def test_wb_codearts_v296_keeps_reserve_slow_mode_rotation_and_guard(self):
+        methods = S.resolve_conflict_text(
+            "backend/wb_codearts.py",
+            conflict(
+                "    def set_reserve_credits(self, uid, value):\n        return True\n",
+                "    def slow_active_uid(self):\n        return ''\n\n"
+                "    def _eff_max_concurrent(self, acct, slow=None):\n        return 1\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("def set_reserve_credits", methods)
+        self.assertIn("def slow_active_uid", methods)
+        self.assertIn("def _eff_max_concurrent", methods)
+
+        ours = (
+            '        rotation = getattr(allowed_accounts, "rotation_order", None)\n'
+            "        if rotation is not None:\n"
+            "            order = {uid: index for index, uid in enumerate(rotation)}\n"
+            "            candidates = [\n"
+            "                a for a in accounts\n"
+            "                if a.uid not in exclude\n"
+            "                and (allowed_accounts is None or a.uid in allowed_accounts)\n"
+            "                and a.healthy(now) and a.active_concurrent < a.max_concurrent\n"
+            "                and a.model_usable(model, now)\n"
+            "                and not a.model_guard_blocked(model)\n"
+            "            ]\n"
+            "            capable = [a for a in candidates if a.has_model(model)]\n"
+            "            pool = capable or candidates\n"
+            "            if not pool:\n"
+            "                return None\n"
+            "            pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            return pool[0]\n"
+        )
+        theirs = (
+            "            pinned_uid = self._slow_active_uid\n"
+            '        if slow.get("active"):\n'
+            "            def _usable(acct):\n"
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now))\n"
+            "            return None\n"
+        )
+        picked = S.resolve_conflict_text(
+            "backend/wb_codearts.py",
+            conflict(ours, theirs, "v2.9.6"),
+            "2.9.6",
+        )
+        self.assertTrue(picked.startswith("            pinned_uid = self._slow_active_uid\n"))
+        self.assertIn("self._eff_max_concurrent(a, slow)", picked)
+        self.assertIn("self._slow_active_uid = chosen.uid", picked)
+        self.assertIn("not acct.model_guard_blocked(model)", picked)
+        self.assertLess(picked.index("rotation_order"), picked.index('if slow.get("active")'))
+        compile(
+            "def pick(self, model='', session_key=None, exclude=None, allowed_accounts=None):\n"
+            "        with self._lock:\n"
+            "            accounts = []\n"
+            "            sticky_uid = None\n"
+            + picked
+            + "        return None\n",
+            "<merged-codearts-pick>",
+            "exec",
+        )
+
+        busy = S.resolve_conflict_text(
+            "backend/wb_codearts.py",
+            conflict(
+                "                and (model is None or not acct.model_guard_blocked(model))\n"
+                "                and acct.active_concurrent >= acct.max_concurrent]\n",
+                "                and acct.active_concurrent >= self._eff_max_concurrent(acct, slow)]\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("not acct.model_guard_blocked(model)", busy)
+        self.assertIn("self._eff_max_concurrent(acct, slow)", busy)
+        self.assertNotIn("acct.active_concurrent >= acct.max_concurrent", busy)
+
+    def test_dashboard_v296_merges_styles_nav_settings_summary(self):
+        styles = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                '<style id="overview-default-exit-layout">\n.a{}\n',
+                '<style id="routingCenterStyles">\n#pageRouting{}\n',
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertEqual(styles.count("<style"), 2)
+        self.assertEqual(styles.count("</style>"), 1)
+        self.assertLess(styles.index("overview-default-exit-layout"),
+                        styles.index("routingCenterStyles"))
+
+        section = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                '      <section data-cat="models" data-settings-group="stability" '
+                'data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback 提前 余量 early margin">\n',
+                '      <section data-cat="stability" data-settings-group="stability" '
+                'data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback">\n',
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn('data-cat="stability"', section)
+        self.assertIn("提前 余量 early margin", section)
+        self.assertNotIn('data-cat="models"', section)
+
+        nav = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                "      overview: '总览', gateway: '网关', accounts: '账号', tasks: '自动化任务', analytics: '用量',\n"
+                "      agents: '智能体', api: '接入', settings: '设置', logs: '日志'\n",
+                "      gateway: '网关', accounts: '账号', tasks: '自动化任务', analytics: '用量',\n"
+                "      agents: '智能体', api: '接入', media: '媒体', routing: '路由调度', settings: '设置', logs: '日志'\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("overview: '总览'", nav)
+        self.assertIn("media: '媒体'", nav)
+        self.assertIn("routing: '路由调度'", nav)
+
+        head = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                "    navHead.innerHTML = '<span>设置导航</span><small id=\"nextSettingsCount\"></small>';\n",
+                "    navHead.innerHTML = '<span>设置导航</span><small data-settings-summary data-no-i18n></small>';\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn('id="nextSettingsCount"', head)
+        self.assertIn("data-settings-summary", head)
+
+        counts = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                "    // 总数不再写死：设置项会增减，页面上方的小字必须跟着真实可见项数走。\n"
+                "    var headCount = document.getElementById('nextSettingsCount');\n"
+                "    if(headCount) setTextOnce(headCount, '7 个分组 · ' + total + ' 项');\n",
+                "    var total = 0;\n"
+                "    for(var gk in counts){ if(Object.prototype.hasOwnProperty.call(counts, gk)) total += counts[gk]; }\n"
+                "    var summary = document.querySelector('.next-srail-head [data-settings-summary]');\n"
+                "    if(summary){\n"
+                "      setTextOnce(summary, lang === 'en' ? 'x' : 'y');\n"
+                "    }\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("data-settings-summary", counts)
+        self.assertIn("lang === 'en'", counts)
+        self.assertIn("nextSettingsCount", counts)
+        self.assertIn("'7 个分组 · ' + total + ' 项'", counts)
+        self.assertIn("} else {", counts)
+        self.assertNotIn("var total = 0;", counts)
+
+    def test_deep_engine_v296_merges_revocation_slow_mode_and_6004_fallback(self):
+        revoked = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(
+                "\t\t\tvar coolErr *dispatch.CooldownError\n"
+                "\t\t\tinitialUnavailable := !started\n"
+                "\t\t\tif started && last != nil {\n",
+                "\t\t\tvar revErr *errRevocationBreaker\n"
+                "\t\t\tif errors.As(err, &revErr) {\n"
+                "\t\t\t\trevocationBreakerErr = revErr\n"
+                "\t\t\t}\n"
+                "\t\t\tif started {\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("revocationBreakerErr = revErr", revoked)
+        self.assertIn("initialUnavailable", revoked)
+        self.assertTrue(revoked.endswith("\t\t\tif started && last != nil {\n"))
+        self.assertNotIn("\t\t\tif started {\n", revoked)
+
+        slow = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(
+                "\t\tvisitedModels[strings.ToLower(model)] = true\n"
+                "\t\tif target := d.earlySwitchTarget(p); target != \"\" {\n",
+                "\t\tif prev := prevSlow[a.Realm]; prev != \"\" {\n"
+                "\t\t\tg.dropAccountIdle(prev)\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("dropAccountIdle(prev)", slow)
+        self.assertIn("earlySwitchTarget", slow)
+        self.assertLess(slow.index("dropAccountIdle(prev)"), slow.index("earlySwitchTarget"))
+        self.assertIn("dropAccountIdle(prev)\n\t\t}\n\t\tvisitedModels", slow)
+
+        breaker = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/deep_engine.go",
+            conflict(
+                "\t\tif saw6004 && !blocked && written.status == 0 {\n"
+                "\t\t\tif next != \"\" {\n"
+                "\t\t\t\tcontinue\n",
+                "\t\tif trippedBreakerNow {\n"
+                "\t\t\tif rem := d.revocationHoldRemaining(); rem > 0 {\n"
+                "\t\t\t\tstatus = http.StatusServiceUnavailable\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("if trippedBreakerNow {", breaker)
+        self.assertIn("if saw6004 && !blocked && !trippedBreakerNow &&", breaker)
+        self.assertLess(breaker.index("if trippedBreakerNow"),
+                        breaker.index("if saw6004"))
+        self.assertEqual((breaker + "\t\t\t}\n\t\t}\n").count("{"), (breaker + "\t\t\t}\n\t\t}\n").count("}"))
+
+    def test_dispatch_v296_merges_pick_signature_call_and_slow_rotation(self):
+        signature = S.resolve_conflict_text(
+            "gateway/internal/dispatch/dispatch.go",
+            conflict(
+                "func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool, rotation []string) (*Account, time.Duration, bool) {\n",
+                "func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool, slow ...SlowModeConfig) (*Account, time.Duration, bool) {\n"
+                "\tif len(slow) > 0 && slow[0].Active(in.Realm) {\n"
+                "\t\treturn p.pickSlow(accounts, in, id, limit, now, available, slow[0])\n"
+                "\t}\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("rotation []string, slow ...SlowModeConfig", signature)
+        self.assertIn("slow[0].Active(in.Realm) && rotation == nil", signature)
+        self.assertIn("return p.pickSlow", signature)
+
+        call = S.resolve_conflict_text(
+            "gateway/internal/dispatch/dispatch.go",
+            conflict(
+                "\t\t\tselected, wake, eligible := p.pick(accounts, in, id, cfg.AccountLimit, now, available, rotation)\n",
+                "\t\t\tselected, wake, eligible := p.pick(accounts, in, id, cfg.AccountLimit, now, available, cfg.SlowMode)\n",
+                "v2.9.6",
+            ),
+            "2.9.6",
+        )
+        self.assertIn("available, rotation, cfg.SlowMode)", call)
+        self.assertNotIn("available, cfg.SlowMode)", call)
+
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")
         self.assertEqual(
@@ -1692,6 +2126,31 @@ class LocalSemanticFixTests(unittest.TestCase):
             self.assertIn("#chatScheduling{min-width:0}", merged)
             self.assertIn("settings-worker-custom", merged)
 
+    def test_dashboard_quwork_settings_group_is_normalized_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "frontend")
+            os.makedirs(directory)
+            path = os.path.join(directory, "dashboard.html")
+            text = (
+                '    <section data-cat="network" data-settings-group="api" '
+                'data-setting-keywords="quwork qurwork QuWork 网页积分">\n'
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_dashboard_quwork_settings_group()
+                again = S.ensure_dashboard_quwork_settings_group()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["frontend/dashboard.html"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn('data-cat="api" data-settings-group="api"', merged)
+            self.assertNotIn('data-cat="network"', merged)
+
     def test_deep_engine_fallback_unification_removes_dead_lookup_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             text = (
@@ -1842,6 +2301,88 @@ class LocalSemanticFixTests(unittest.TestCase):
             finally:
                 os.chdir(old)
             self.assertIn("allowed/page 锚点", str(caught.exception))
+
+    def test_realm_fallback_routing_and_quwork_overlay_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "backend")
+            os.makedirs(directory)
+            path = os.path.join(directory, "wb_realm_fallback.py")
+            text = (
+                "def _open_realm_first(payload, session_key, requested, realm, plan, legacy_first,\n"
+                "                      allowed_accounts, primary_opener, kwargs):\n"
+                "    while True:\n"
+                "        for index, target in enumerate(plan):\n"
+                "            try:\n"
+                '                if (target in ("codearts", "raccoon") and index == 0\n'
+                "                        and hops == 0 and primary_opener is not None):\n"
+                "                    pass\n"
+                '                elif target == "raccoon":\n'
+                "                    stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)\n"
+                "                else:\n"
+                "                    pass\n"
+                '                served = (target if target in ("codearts", "raccoon")\n'
+                '                          else str(getattr(account, "realm", "") or target))\n'
+                "            except Exception:\n"
+                "                pass\n"
+                "\n"
+                "def open_cross_upstream(payload, session_key, requested, realm, plan,\n"
+                "                        legacy_first, allowed_accounts, primary_opener, kwargs):\n"
+                "    if True:\n"
+                "        return _open_realm_first(payload, session_key, requested, realm, plan,\n"
+                "                                 legacy_first, allowed_accounts, primary_opener, kwargs)\n"
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_realm_fallback_routing_and_quwork()
+                again = S.ensure_realm_fallback_routing_and_quwork()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["backend/wb_realm_fallback.py"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn("routing_order=None):", merged)
+            self.assertIn("routing_order=routing_order)", merged)
+            self.assertIn('("codearts", "raccoon", "quwork")', merged)
+            self.assertIn('elif target == "quwork":', merged)
+            self.assertIn("_open_quwork(body, session_key, allowed_accounts)", merged)
+            compile(merged, "<merged-realm-fallback>", "exec")
+
+    def test_dispatch_rotation_slow_mode_overlay_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "gateway", "internal", "dispatch")
+            os.makedirs(directory)
+            path = os.path.join(directory, "dispatch.go")
+            text = (
+                "func f() {\n"
+                "\tif rotation != nil {\n"
+                "\t\tfor position, uid := range rotation {\n"
+                "\t\t\ta := byUID[uid]\n"
+                "\t\t\tif limit > 0 && p.accounts[a.UID] >= limit {\n"
+                "\t\t\t\tcontinue\n"
+                "\t\t\t}\n"
+                "\t\t}\n"
+                "\t}\n"
+                "}\n"
+            )
+            with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                first = S.ensure_dispatch_rotation_slow_mode()
+                again = S.ensure_dispatch_rotation_slow_mode()
+            finally:
+                os.chdir(old)
+            self.assertEqual(first, ["gateway/internal/dispatch/dispatch.go"])
+            self.assertEqual(again, [])
+            with io.open(path, encoding="utf-8") as handle:
+                merged = handle.read()
+            self.assertIn("slow[0].EffectiveLimit(limit, a.MaxConcurrent)", merged)
+            self.assertIn("if accLimit > 0 && p.accounts[a.UID] >= accLimit", merged)
 
 
 class MergeFlowTests(unittest.TestCase):

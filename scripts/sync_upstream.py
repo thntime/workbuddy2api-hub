@@ -101,6 +101,13 @@ CONFLICT_RULES = {
     "gateway/cmd/wb-gateway/routing.go": [],
     "gateway/internal/dispatch/routing.go": [],
     "release/portable.txt": [],
+    # v2.9.6 起：上游新增路由顺序、慢速模式与代理健康检查，和本地 QuWork、
+    # 早切余量、小浣熊轮播、模型守卫、出口登记表并存，逐块合并而非取单侧。
+    "backend/wb_classic_upstream.py": [],
+    "backend/wb_management_settings.py": [],
+    "backend/wb_raccoon.py": [],
+    "backend/wb_realm_fallback.py": [],
+    "backend/wb_settings.py": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -146,6 +153,31 @@ def _merge_deep_engine_conflict(ours, theirs):
 
     本轮出现三种形状，按内容识别；认不出就报错，绝不静默取单侧。
     """
+    if ("initialUnavailable" in ours and "revocationBreakerErr = revErr" in theirs
+            and "\t\t\tif started {\n" in theirs):
+        # v2.9.6：上游新增 401 撤销熔断错误分支；本地保留初始无候选时的
+        # 模型降级链与更精确的 started && last != nil 判断。两者都留。
+        marker = "\t\t\tif started {\n"
+        cut = theirs.rfind(marker)
+        if cut < 0:
+            raise SystemExit("deep_engine.go 撤销熔断冲突形状已变化，需人工处理")
+        return theirs[:cut] + ours
+    if ("earlySwitchTarget" in ours and "prevSlow" in theirs
+            and "dropAccountIdle(prev)" in theirs):
+        # v2.9.6：上游在拿到租约后释放慢速模式旧账号的空闲连接；本地随后做
+        # 提前切换模型与费用投影。两个 if 块各自闭合，公共右花括号留给本地块。
+        return theirs.rstrip("\n") + "\n\t\t}\n" + ours
+    if "saw6004 && !blocked" in ours and "trippedBreakerNow" in theirs:
+        # v2.9.6：上游新增 401 撤销熔断状态；本地 6004 模型降级块保留，
+        # 熔断触发时不再继续模型降级。先闭合上游两层 if，再接本地块。
+        if "if saw6004 && !blocked &&" not in ours:
+            raise SystemExit("deep_engine.go 6004 降级冲突形状已变化，需人工处理")
+        local = ours.replace(
+            "if saw6004 && !blocked &&",
+            "if saw6004 && !blocked && !trippedBreakerNow &&",
+            1,
+        )
+        return theirs.rstrip("\n") + "\n\t\t\t}\n\t\t}\n" + local
     if ("ModelsOnlyAvailable" in theirs and "FilterModelsByKey" in theirs
             and "ExposedModels" in theirs and "ModelsOnlyAvailable" not in ours):
         # v2.9.4：上游 deepPolicy 新增三个模型过滤/暴露字段；本地把整块字段
@@ -407,6 +439,66 @@ def _merge_wb_accounts_conflict(ours, theirs):
 
 def _merge_wb_codearts_conflict(ours, theirs):
     """wb_codearts.py：本地跨进程刷新锁 + 上游 strict_refresh 返回值约定。"""
+    if "def set_reserve_credits" in ours and "def slow_active_uid" in theirs:
+        # v2.9.6：上游新增慢速模式三个方法；本地可编辑积分保留列的方法保留。
+        return ours.rstrip("\n") + "\n\n" + theirs
+    if ("rotation_order" in ours and "pinned_uid = self._slow_active_uid" in theirs
+            and 'slow.get("active")' in theirs):
+        # v2.9.6：上游慢速模式与本地轮播顺序并存。轮播仍按名单顺序，
+        # 但并发上限改走慢速模式的有效上限，并同步慢速模式活动账号。
+        pinned = "            pinned_uid = self._slow_active_uid\n"
+        slow_marker = '        if slow.get("active"):\n'
+        if not theirs.startswith(pinned) or slow_marker not in theirs:
+            raise SystemExit("wb_codearts.py 慢速模式冲突形状已变化，需人工处理")
+        if "a.active_concurrent < a.max_concurrent" not in ours:
+            raise SystemExit("wb_codearts.py 轮播并发冲突形状已变化，需人工处理")
+        rotation = ours.replace(
+            "a.active_concurrent < a.max_concurrent",
+            "a.active_concurrent < self._eff_max_concurrent(a, slow)",
+            1,
+        )
+        old_tail = (
+            "            pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            return pool[0]\n"
+        )
+        new_tail = (
+            "            pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            chosen = pool[0]\n"
+            '            if slow.get("active"):\n'
+            "                with self._lock:\n"
+            "                    self._slow_active_uid = chosen.uid\n"
+            "            return chosen\n"
+        )
+        if old_tail not in rotation:
+            raise SystemExit("wb_codearts.py 轮播排序冲突形状已变化，需人工处理")
+        rotation = rotation.replace(old_tail, new_tail, 1)
+        slow = theirs[theirs.index(slow_marker):]
+        old_usable = (
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now))\n"
+        )
+        new_usable = (
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now)\n"
+            "                        and not acct.model_guard_blocked(model))\n"
+        )
+        if old_usable not in slow:
+            raise SystemExit("wb_codearts.py 慢速模式可用性冲突形状已变化，需人工处理")
+        slow = slow.replace(old_usable, new_usable, 1)
+        return pinned + rotation.rstrip("\n") + "\n" + slow
+    if ("model_guard_blocked" in ours and "_eff_max_concurrent" in theirs
+            and "acct.active_concurrent >= acct.max_concurrent" in ours):
+        out = ours.replace(
+            "                and acct.active_concurrent >= acct.max_concurrent]\n",
+            "                and acct.active_concurrent >= self._eff_max_concurrent(acct, slow)]\n",
+            1,
+        )
+        if out != ours:
+            return out
     # v2.8.8：上游新增 _state_io_lock（快照与写盘同锁）与 _lifecycle_lock /
     # 分段加锁的 add()/remove()，同时新增 _adopt_newer_disk_auth 与不确定退避。
     # 本地仍保留 next_checkin_at/credits 快照、轮播名单同步、跨进程刷新锁。
@@ -597,6 +689,23 @@ def _merge_catalog_metadata_conflict(ours, theirs):
 
 def _merge_dispatch_conflict(ours, theirs):
     """dispatch.go：上游重写会话亲和注释，本地保留轮播账号名单的拷贝。"""
+    if ("rotation []string" in ours and "slow ...SlowModeConfig" in theirs
+            and "pickSlow" in theirs):
+        # v2.9.6：上游新增慢速模式并改 pick 为变参；本地保留 rotation 形参。
+        # 慢速模式在无轮播时接管；有轮播时仍走轮播路径（但应用慢速并发上限，
+        # 由 ensure_dispatch_rotation_slow_mode 合并后重放）。
+        return (
+            "func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool, rotation []string, slow ...SlowModeConfig) (*Account, time.Duration, bool) {\n"
+            "\tif len(slow) > 0 && slow[0].Active(in.Realm) && rotation == nil {\n"
+            "\t\treturn p.pickSlow(accounts, in, id, limit, now, available, slow[0])\n"
+            "\t}\n"
+        )
+    if ("selected, wake, eligible := p.pick(" in ours
+            and "cfg.SlowMode" in theirs and "rotation)" in ours):
+        # v2.9.6：调用点同时传本地轮播名单与上游慢速模式配置。
+        out = ours.replace(", rotation)", ", rotation, cfg.SlowMode)")
+        if out != ours:
+            return out
     if ("k.RotationAccounts = slices.Clone(k.RotationAccounts)" in ours
             and "session key" in theirs):
         return "\tk.RotationAccounts = slices.Clone(k.RotationAccounts)\n" + theirs
@@ -659,6 +768,60 @@ def _merge_checkin_state_conflict(ours, theirs):
 
 def _merge_dashboard_conflict(ours, theirs):
     """dashboard.html：上游 rc-v2 总览卡片 + 本地 QuWork 卡片与刷新联动。"""
+    if ("overview-default-exit-layout" in ours
+            and "routingCenterStyles" in theirs):
+        # v2.9.6：上游新增路由调度页样式；本地保留总览五出口布局样式。
+        # 公共 </style> 只闭合后一个 style，这里先闭合本地 style。
+        return ours.rstrip("\n") + "\n</style>\n" + theirs
+    if ("提前 余量 early margin" in ours
+            and 'data-cat="stability"' in theirs
+            and 'data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback"' in theirs):
+        # v2.9.6：上游把设置区块归到 stability 分类；保留本地提前切换余量的
+        # 搜索关键词，同时保证 data-cat 与 data-settings-group 一致。
+        return theirs.replace(
+            'data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback"',
+            'data-setting-keywords="model_fallback 6004 降级链 限流映射 fallback 提前 余量 early margin"',
+            1,
+        )
+    if "overview: '总览'" in ours and "routing: '路由调度'" in theirs:
+        # v2.9.6：上游新增媒体/路由调度导航；本地保留总览入口。
+        out = theirs.replace(
+            "      gateway: '网关'",
+            "      overview: '总览', gateway: '网关'",
+            1,
+        )
+        if "overview: '总览'" in out and "routing: '路由调度'" in out:
+            return out
+    if ('id="nextSettingsCount"' in ours
+            and "data-settings-summary" in theirs
+            and "navHead.innerHTML" in ours):
+        # v2.9.6：上游改用动态汇总占位；保留本地 id，供旧测试与脚本引用。
+        return (
+            "    navHead.innerHTML = '<span>设置导航</span>"
+            '<small id="nextSettingsCount" data-settings-summary data-no-i18n></small>\';\n'
+        )
+    if ("nextSettingsCount" in ours and "data-settings-summary" in theirs
+            and "var total = 0;" in theirs):
+        # v2.9.6：采用上游按语言动态拼接的总数汇总；保留本地 nextSettingsCount
+        # 兜底分支（旧 DOM / 旧测试仍引用），并删掉重复的 total 重新统计。
+        duplicate = (
+            "    var total = 0;\n"
+            "    for(var gk in counts){ if(Object.prototype.hasOwnProperty.call(counts, gk)) total += counts[gk]; }\n"
+        )
+        if duplicate not in theirs:
+            raise SystemExit("dashboard.html 设置汇总冲突形状已变化，需人工处理")
+        body = theirs.replace(duplicate, "", 1).rstrip("\n")
+        if not body.endswith("    }"):
+            raise SystemExit("dashboard.html 设置汇总闭合形状已变化，需人工处理")
+        prefix = body[:-len("    }")].rstrip("\n")
+        return (
+            "    // 总数不再写死：设置项会增减，页面上方的小字必须跟着真实可见项数走。\n"
+            + prefix
+            + "\n    } else {\n"
+            "      var headCount = document.getElementById('nextSettingsCount');\n"
+            "      if(headCount) setTextOnce(headCount, '7 个分组 · ' + total + ' 项');\n"
+            "    }\n"
+        )
     if "settings-subpanel" in theirs and "轮播模式的 API Key 也生效" in ours:
         # v2.9.2：上游把临期优先区改成 details + settings-subpanel 折叠布局。
         # 采用上游新布局，但保留本地「轮播模式的 API Key 也生效」这句说明
@@ -929,6 +1092,133 @@ def _merge_portable_conflict(ours, theirs):
     return "\n".join(lines) + "\n"
 
 
+def _merge_wb_classic_upstream_conflict(ours, theirs):
+    """v2.9.6：上游允许调用方禁止内部模型降级，本地保留免费额度早切余量。"""
+    marker = "    try:\n        early_margin_m = int(\n"
+    if ("free_cap_early_margin_m" in ours
+            and "allow_model_fallback" in theirs
+            and marker in ours
+            and 'fb_enabled = bool(fb_cfg.get("enabled")) and allow_model_fallback' in theirs):
+        return theirs.rstrip("\n") + "\n" + ours[ours.index(marker):]
+    raise SystemExit("wb_classic_upstream.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_management_settings_conflict(ours, theirs):
+    """v2.9.6：路由中心字段/保存与本地 QuWork 导入、早切余量字段/保存并存。"""
+    if "import wb_quwork" in ours and "import wb_routing_order" in theirs:
+        lines = sorted({
+            line for line in (ours + "\n" + theirs).splitlines() if line.strip()
+        })
+        if not lines or any(not line.startswith("import ") for line in lines):
+            raise SystemExit("wb_management_settings.py 导入冲突形状已变化，需人工处理")
+        return "\n".join(lines) + "\n"
+    if ('"free_cap_early_margin_m": wb_settings.free_cap_early_margin_m(' in ours
+            and '"routing": wb_settings.routing_config(' in theirs):
+        return ours.rstrip("\n") + "\n" + theirs
+    if ('if "free_cap_early_margin_m" in payload:' in ours
+            and 'if "routing" in payload:' in theirs):
+        return ours.rstrip("\n") + "\n" + theirs
+    raise SystemExit("wb_management_settings.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_raccoon_conflict(ours, theirs):
+    """v2.9.6：上游慢速模式/每账号并发上限 + 本地轮播顺序与模型守卫。"""
+    if ("rotation_order" in ours and "self._slow_active_uid" in theirs
+            and 'slow.get("active")' in theirs):
+        pinned = "            pinned_uid = self._slow_active_uid\n"
+        slow_marker = '        if slow.get("active"):\n'
+        if not theirs.startswith(pinned) or slow_marker not in theirs:
+            raise SystemExit("wb_raccoon.py 慢速模式冲突形状已变化，需人工处理")
+        if "a.active_concurrent < a.max_concurrent" not in ours:
+            raise SystemExit("wb_raccoon.py 轮播并发冲突形状已变化，需人工处理")
+        rotation = ours.replace(
+            "a.active_concurrent < a.max_concurrent",
+            "a.active_concurrent < self._eff_max_concurrent(a, slow)",
+            1,
+        )
+        old_sort = (
+            "            pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            return pool[0]\n"
+        )
+        new_sort = (
+            '            if slow.get("active") and slow.get("prefer_expiring") and len(pool) > 1:\n'
+            "                def _exp_key(acct):\n"
+            '                    auth = getattr(acct, "auth", None) or {}\n'
+            '                    exp_ts = int(auth.get("credit_expire") or 0)\n'
+            '                    exp_pts = float(auth.get("credit_expire_points") or 0)\n'
+            "                    has_exp = exp_ts > now and exp_pts > 0\n"
+            '                    return (0 if has_exp else 1,\n'
+            '                            exp_ts if has_exp else float("inf"),\n'
+            "                            order.get(acct.uid, len(order)))\n"
+            "                pool.sort(key=_exp_key)\n"
+            "            else:\n"
+            "                pool.sort(key=lambda a: order.get(a.uid, len(order)))\n"
+            "            chosen = pool[0]\n"
+            '            if slow.get("active"):\n'
+            "                with self._lock:\n"
+            "                    self._slow_active_uid = chosen.uid\n"
+            "            return chosen\n"
+        )
+        if old_sort not in rotation:
+            raise SystemExit("wb_raccoon.py 轮播排序冲突形状已变化，需人工处理")
+        rotation = rotation.replace(old_sort, new_sort, 1)
+        slow = theirs[theirs.index(slow_marker):]
+        old_usable = (
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now))\n"
+        )
+        new_usable = (
+            "                return (acct.uid not in exclude\n"
+            "                        and (allowed_accounts is None or acct.uid in allowed_accounts)\n"
+            "                        and acct.healthy(now)\n"
+            "                        and acct.model_usable(model, now)\n"
+            "                        and not acct.model_guard_blocked(model))\n"
+        )
+        if old_usable not in slow:
+            raise SystemExit("wb_raccoon.py 慢速模式可用性冲突形状已变化，需人工处理")
+        slow = slow.replace(old_usable, new_usable, 1)
+        return pinned + rotation.rstrip("\n") + "\n" + slow
+    if ("model_guard_blocked" in ours and "_eff_max_concurrent" in theirs
+            and "a.active_concurrent >= a.max_concurrent" in ours):
+        out = ours.replace(
+            "            and a.active_concurrent >= a.max_concurrent\n",
+            "            and a.active_concurrent >= self._eff_max_concurrent(a, slow)\n",
+            1,
+        )
+        if out != ours:
+            return out
+    raise SystemExit("wb_raccoon.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_realm_fallback_conflict(ours, theirs):
+    """v2.9.6：上游模型链/出口优先与本地出口登记表、QuWork 分支并存。"""
+    if "import wb_realm_registry" in ours and "import wb_routing_order" in theirs:
+        lines = sorted({
+            line for line in (ours + "\n" + theirs).splitlines() if line.strip()
+        })
+        if not lines or any(not line.startswith("import ") for line in lines):
+            raise SystemExit("wb_realm_fallback.py 导入冲突形状已变化，需人工处理")
+        return "\n".join(lines) + "\n\n"
+    if ("def _open_quwork" in ours and "def _open_realm_first" in theirs
+            and "_model_fallback_config" in theirs):
+        return theirs.rstrip("\n") + "\n\n\n" + ours.lstrip("\n").rstrip("\n") + "\n"
+    raise SystemExit("wb_realm_fallback.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_settings_conflict(ours, theirs):
+    """v2.9.6：上游新增代理 API/路由顺序导入，本地保留出口登记表导入。"""
+    if "import wb_realm_registry" in ours and "import wb_routing_order" in theirs:
+        lines = sorted({
+            line for line in (ours + "\n" + theirs).splitlines() if line.strip()
+        })
+        if not lines or any(not line.startswith("import ") for line in lines):
+            raise SystemExit("wb_settings.py 导入冲突形状已变化，需人工处理")
+        return "\n".join(lines) + "\n"
+    raise SystemExit("wb_settings.py 冲突形状已变化，需人工处理")
+
+
 CONFLICT_MERGERS = {
     "gateway/cmd/wb-gateway/deep_engine.go": _merge_deep_engine_conflict,
     "tests/_test_expiring_priority.py": _merge_expiring_priority_conflict,
@@ -946,6 +1236,11 @@ CONFLICT_MERGERS = {
     "gateway/cmd/wb-gateway/routing.go": _merge_gateway_routing_conflict,
     "gateway/internal/dispatch/routing.go": _merge_dispatch_routing_conflict,
     "release/portable.txt": _merge_portable_conflict,
+    "backend/wb_classic_upstream.py": _merge_wb_classic_upstream_conflict,
+    "backend/wb_management_settings.py": _merge_wb_management_settings_conflict,
+    "backend/wb_raccoon.py": _merge_wb_raccoon_conflict,
+    "backend/wb_realm_fallback.py": _merge_wb_realm_fallback_conflict,
+    "backend/wb_settings.py": _merge_wb_settings_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
@@ -1169,6 +1464,32 @@ def ensure_dashboard_worker_styles():
     return [path]
 
 
+def ensure_dashboard_quwork_settings_group():
+    """v2.9.6：主题一致性测试要求 data-cat == data-settings-group；QuWork 随 api 组。"""
+    path = "frontend/dashboard.html"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    old = (
+        '    <section data-cat="network" data-settings-group="api" '
+        'data-setting-keywords="quwork qurwork QuWork 网页积分">'
+    )
+    new = (
+        '    <section data-cat="api" data-settings-group="api" '
+        'data-setting-keywords="quwork qurwork QuWork 网页积分">'
+    )
+    if old in text:
+        text = text.replace(old, new, 1)
+    elif new not in text:
+        raise SystemExit("dashboard.html QuWork 设置分组锚点已变化，需人工处理")
+    else:
+        return []
+    io.open(path, "w", encoding="utf-8", newline="\n").write(text)
+    print("  设置分组一致：QuWork 区块归入 api 组（dashboard）")
+    return [path]
+
+
 def ensure_deep_engine_fallback_unification():
     """v2.9.4：本地的 routeRequested 与上游的 lookupModel 是同一个「降级后
     重新查询路由用的模型」。冲突块统一用 routeRequested 后，上游自动合入的
@@ -1197,6 +1518,123 @@ def ensure_deep_engine_fallback_unification():
         return []
     io.open(path, "w", encoding="utf-8", newline="\n").write(text)
     print("  统一降级后查询模型变量：deep_engine.go（routeRequested）")
+    return [path]
+
+
+def ensure_realm_fallback_routing_and_quwork():
+    """v2.9.6：出口优先链路补回本地 QuWork 分支，并传入路由顺序用于遥测。"""
+    path = "backend/wb_realm_fallback.py"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    original = text
+    old_sig = (
+        "def _open_realm_first(payload, session_key, requested, realm, plan, legacy_first,\n"
+        "                      allowed_accounts, primary_opener, kwargs):\n"
+    )
+    new_sig = (
+        "def _open_realm_first(payload, session_key, requested, realm, plan, legacy_first,\n"
+        "                      allowed_accounts, primary_opener, kwargs,\n"
+        "                      routing_order=None):\n"
+    )
+    if old_sig in text:
+        text = text.replace(old_sig, new_sig, 1)
+    elif new_sig not in text:
+        raise SystemExit("wb_realm_fallback.py 的 _open_realm_first 签名已变化，需人工处理")
+    old_call = (
+        "        return _open_realm_first(payload, session_key, requested, realm, plan,\n"
+        "                                 legacy_first, allowed_accounts, primary_opener, kwargs)\n"
+    )
+    new_call = (
+        "        return _open_realm_first(payload, session_key, requested, realm, plan,\n"
+        "                                 legacy_first, allowed_accounts, primary_opener, kwargs,\n"
+        "                                 routing_order=routing_order)\n"
+    )
+    if old_call in text:
+        text = text.replace(old_call, new_call, 1)
+    elif new_call not in text:
+        raise SystemExit("wb_realm_fallback.py 的出口优先调用点已变化，需人工处理")
+    old_primary = (
+        '                if (target in ("codearts", "raccoon") and index == 0\n'
+        "                        and hops == 0 and primary_opener is not None):\n"
+    )
+    new_primary = (
+        '                if (target in ("codearts", "raccoon", "quwork")\n'
+        "                        and index == 0 and hops == 0\n"
+        "                        and primary_opener is not None):\n"
+    )
+    if old_primary in text:
+        text = text.replace(old_primary, new_primary, 1)
+    elif new_primary not in text:
+        raise SystemExit("wb_realm_fallback.py 的出口优先主开流分支已变化，需人工处理")
+    old_branch = (
+        '                elif target == "raccoon":\n'
+        "                    stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)\n"
+        "                else:\n"
+    )
+    new_branch = (
+        '                elif target == "raccoon":\n'
+        "                    stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)\n"
+        '                elif target == "quwork":\n'
+        "                    stream, account, effort = _open_quwork(body, session_key, allowed_accounts)\n"
+        "                else:\n"
+    )
+    if old_branch in text:
+        text = text.replace(old_branch, new_branch, 1)
+    elif new_branch not in text:
+        raise SystemExit("wb_realm_fallback.py 的出口优先分支已变化，需人工处理")
+    old_served = (
+        '                served = (target if target in ("codearts", "raccoon")\n'
+        '                          else str(getattr(account, "realm", "") or target))\n'
+    )
+    new_served = (
+        '                served = (target if target in ("codearts", "raccoon", "quwork")\n'
+        '                          else str(getattr(account, "realm", "") or target))\n'
+    )
+    if old_served in text:
+        text = text.replace(old_served, new_served, 1)
+    elif new_served not in text:
+        raise SystemExit("wb_realm_fallback.py 的出口优先 served 计算已变化，需人工处理")
+    if text != original:
+        io.open(path, "w", encoding="utf-8", newline="\n").write(text)
+        print("  本地语义保留：QuWork 分支与路由顺序遥测（wb_realm_fallback）")
+        return [path]
+    return []
+
+
+def ensure_dispatch_rotation_slow_mode():
+    """v2.9.6：Go 轮播路径同时遵守慢速模式的有效并发上限。"""
+    path = "gateway/internal/dispatch/dispatch.go"
+    try:
+        text = io.open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        return []
+    old = (
+        "\t\t\tif limit > 0 && p.accounts[a.UID] >= limit {\n"
+        "\t\t\t\tcontinue\n"
+        "\t\t\t}\n"
+    )
+    new = (
+        "\t\t\taccLimit := limit\n"
+        "\t\t\tif len(slow) > 0 && slow[0].Active(in.Realm) {\n"
+        "\t\t\t\taccLimit = slow[0].EffectiveLimit(limit, a.MaxConcurrent)\n"
+        "\t\t\t}\n"
+        "\t\t\tif accLimit > 0 && p.accounts[a.UID] >= accLimit {\n"
+        "\t\t\t\tcontinue\n"
+        "\t\t\t}\n"
+    )
+    if old in text:
+        # 该判断只出现在本地 rotation 分支内。
+        if text.count(old) != 1:
+            raise SystemExit("dispatch.go 轮播并发判断出现多份，需人工处理")
+        text = text.replace(old, new, 1)
+    elif new not in text:
+        raise SystemExit("dispatch.go 轮播并发判断锚点已变化，需人工处理")
+    else:
+        return []
+    io.open(path, "w", encoding="utf-8", newline="\n").write(text)
+    print("  本地语义保留：Go 轮播遵守慢速模式并发上限（dispatch）")
     return [path]
 
 
@@ -1713,7 +2151,10 @@ def cmd_merge():
     touched += ensure_wb_accounts_pick_rotation()
     touched += ensure_checkin_state_today()
     touched += ensure_dashboard_worker_styles()
+    touched += ensure_dashboard_quwork_settings_group()
     touched += ensure_deep_engine_fallback_unification()
+    touched += ensure_realm_fallback_routing_and_quwork()
+    touched += ensure_dispatch_rotation_slow_mode()
     ensure_local_changelog_entries(local_headings, upstream_tag)
     expected = upstream_version + ".0"
 
