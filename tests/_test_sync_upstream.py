@@ -1882,6 +1882,180 @@ class ConflictResolutionTests(unittest.TestCase):
         self.assertIn("available, rotation, cfg.SlowMode)", call)
         self.assertNotIn("available, cfg.SlowMode)", call)
 
+    def test_v297_conflict_rules_are_registered(self):
+        paths = [
+            "backend/wb_management_http.py",
+            "gateway/cmd/wb-gateway/disk_settings_keys.go",
+        ]
+        for path in paths:
+            self.assertIn(path, S.CONFLICT_RULES)
+            self.assertIn(path, S.CONFLICT_MERGERS)
+        S.check_conflict_paths(paths)
+
+    def test_wb_management_http_v297_keeps_pool_scope_and_rotation_fields(self):
+        out = S.resolve_conflict_text(
+            "backend/wb_management_http.py",
+            conflict(
+                '                    "account_mode": account_mode,\n'
+                '                    "rotation_accounts": rotation_accounts,\n',
+                '                    "pool_scope": pool_scope,\n',
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        self.assertIn('"pool_scope": pool_scope,', out)
+        self.assertIn('"account_mode": account_mode,', out)
+        self.assertIn('"rotation_accounts": rotation_accounts,', out)
+        self.assertEqual(out.count('"pool_scope": pool_scope,'), 1)
+        self.assertNotIn("<<<<<<<", out)
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "backend/wb_management_http.py",
+                conflict('                    "other": other,\n',
+                         '                    "pool_scope": pool_scope,\n', "v2.9.7"),
+                "2.9.7",
+            )
+
+    def test_disk_settings_keys_v297_keeps_pool_scope_and_rotation_allowlist(self):
+        out = S.resolve_conflict_text(
+            "gateway/cmd/wb-gateway/disk_settings_keys.go",
+            conflict(
+                '\t\tcase "id", "name", "key", "realm", "models", "accounts", "concurrency_limit", "max_concurrency",\n'
+                '\t\t\t"account_mode", "rotation_accounts", "daily_token_limit", "credit_limit", "enabled",\n'
+                '\t\t\t"created_at", "deleted_at":\n',
+                '\t\tcase "id", "name", "key", "realm", "pool_scope", "models", "accounts", "concurrency_limit", "max_concurrency",\n'
+                '\t\t\t"daily_token_limit", "credit_limit", "enabled", "created_at", "deleted_at":\n',
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        for field in ('"pool_scope"', '"account_mode"', '"rotation_accounts"',
+                      '"created_at", "deleted_at":'):
+            self.assertIn(field, out)
+        self.assertEqual(out.count('"pool_scope"'), 1)
+        self.assertNotIn("<<<<<<<", out)
+        with self.assertRaises(SystemExit):
+            S.resolve_conflict_text(
+                "gateway/cmd/wb-gateway/disk_settings_keys.go",
+                conflict('\t\tcase "other":\n', '\t\tcase "pool_scope":\n', "v2.9.7"),
+                "2.9.7",
+            )
+
+    def test_wb_settings_v297_keeps_pool_scope_and_rotation_fields(self):
+        cleaned = S.resolve_conflict_text(
+            "backend/wb_settings.py",
+            conflict(
+                '        "account_mode": _clean_account_mode(entry.get("account_mode")),\n'
+                '        "rotation_accounts": _clean_account_refs(entry.get("rotation_accounts")),\n',
+                '        "pool_scope": clean_key_pool_scope(entry.get("pool_scope")),\n',
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        self.assertIn('"pool_scope": clean_key_pool_scope(entry.get("pool_scope")),', cleaned)
+        self.assertIn('"account_mode": _clean_account_mode(entry.get("account_mode")),', cleaned)
+        self.assertIn('"rotation_accounts": _clean_account_refs(entry.get("rotation_accounts")),', cleaned)
+        self.assertLess(cleaned.index('"pool_scope"'), cleaned.index('"account_mode"'))
+
+        legacy = S.resolve_conflict_text(
+            "backend/wb_settings.py",
+            conflict(
+                '                    "account_mode": "allow",\n'
+                '                    "rotation_accounts": [],\n',
+                '                    "pool_scope": "",\n',
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        self.assertIn('"pool_scope": "",', legacy)
+        self.assertIn('"account_mode": "allow",', legacy)
+        self.assertIn('"rotation_accounts": [],', legacy)
+        self.assertNotIn("<<<<<<<", legacy)
+
+    def test_dispatch_v297_keeps_pool_scope_rotation_fields_and_allows_account(self):
+        ours = (
+            "\tID               string   `json:\"id\"`\n"
+            "\tRealm            string   `json:\"realm\"`\n"
+            "\tEnabled          bool     `json:\"enabled\"`\n"
+            "\tAccountMode      string   `json:\"account_mode,omitempty\"`\n"
+            "\tRotationAccounts []string `json:\"rotation_accounts,omitempty\"`\n"
+            "}\n\n"
+            "// AllowsAccount reports whether the key's account scope permits uid.\n"
+            "func (k Key) AllowsAccount(uid string) bool {\n"
+            "\treturn k.AccountMode == \"rotation\"\n"
+            "}\n\n"
+            "type Account struct {\n"
+            "\tUID         string   `json:\"uid\"`\n"
+            "\tRealm       string   `json:\"realm\"`\n"
+            "\tModels      []string `json:\"models\"`\n"
+        )
+        theirs = (
+            "\tID          string   `json:\"id\"`\n"
+            "\tRealm       string   `json:\"realm\"`\n"
+            "\tPoolScope   string   `json:\"pool_scope,omitempty\"`\n"
+            "}\n\n"
+            "type Account struct {\n"
+            "\tUID         string   `json:\"uid\"`\n"
+            "\tRealm       string   `json:\"realm\"`\n"
+            "\tPoolScope   string   `json:\"pool_scope,omitempty\"`\n"
+            "\tModels      []string `json:\"models\"`\n"
+        )
+        out = S.resolve_conflict_text(
+            "gateway/internal/dispatch/dispatch.go",
+            conflict(ours, theirs, "v2.9.7"),
+            "2.9.7",
+        )
+        self.assertTrue(out.startswith("\tID               string"))
+        self.assertEqual(out.count("type Account struct {"), 1)
+        self.assertEqual(out.count('`json:"pool_scope,omitempty"`'), 2)
+        self.assertIn("AccountMode", out)
+        self.assertIn("RotationAccounts", out)
+        self.assertIn("func (k Key) AllowsAccount", out)
+        self.assertNotIn("<<<<<<<", out)
+
+    def test_dashboard_v297_keeps_quwork_title_and_pool_scope_disabling(self):
+        banner = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                "    el.title = '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon）/ QuWork，按模型 ID 去重。';\n"
+                "    el.innerHTML = '<b>✓ 全部出口合并模型目录</b>'\n"
+                "      + '<span style=\"color:var(--dim)\">当前共 ' + (Array.isArray(window.MODELS_DATA) ? window.MODELS_DATA.length : 0)\n",
+                "    el.title = '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon），按模型 ID 去重。';\n"
+                "    el.innerHTML = '<span style=\"white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">✓ 全部出口合并模型目录 · 当前共 '\n"
+                "      + (Array.isArray(window.MODELS_DATA) ? window.MODELS_DATA.length : 0)\n",
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        self.assertIn("/ QuWork，按模型 ID 去重", banner)
+        self.assertIn("✓ 全部出口合并模型目录 · 当前共", banner)
+        self.assertNotIn("<b>✓ 全部出口合并模型目录</b>", banner)
+
+        choices = S.resolve_conflict_text(
+            "frontend/dashboard.html",
+            conflict(
+                "      const realmChoices = realmKeyChoices(row.realm);\n"
+                "      const options = realmChoices.map(([val, lbl]) =>\n"
+                "        '<option value=\"' + val + '\"' + ((row.realm || '') === val ? ' selected' : '') + '>' + lbl + '</option>'\n"
+                "      ).join('');\n",
+                "      let realmChoices = REALM_CHOICES.concat(\n"
+                "        (window.REALM_OPTIONS || []).includes('codearts')\n"
+                "          ? [['codearts', '固定 CodeArts 出口']] : []);\n"
+                "      const scopeVal = row.pool_scope || '';\n"
+                "      const options = realmChoices.map(([val, lbl]) => {\n"
+                "        const disabledAttr = (scopeVal === 'media' && val !== '' && val !== 'cn' && val !== 'intl') ? ' disabled' : '';\n"
+                "        return '<option value=\"' + val + '\"' + ((row.realm || '') === val ? ' selected' : '') + disabledAttr + '>' + lbl + '</option>';\n"
+                "      }).join('');\n",
+                "v2.9.7",
+            ),
+            "2.9.7",
+        )
+        self.assertIn("realmKeyChoices(row.realm)", choices)
+        self.assertNotIn("REALM_CHOICES.concat", choices)
+        self.assertIn("const scopeVal = row.pool_scope || '';", choices)
+        self.assertIn("disabledAttr", choices)
+        self.assertLess(choices.index("realmKeyChoices"), choices.index("scopeVal"))
+
     def test_version_anchors_replace_badge_and_nas_tag(self):
         badge = re.compile(r"(Release-v)([\d.]+)(-2496ED)")
         self.assertEqual(

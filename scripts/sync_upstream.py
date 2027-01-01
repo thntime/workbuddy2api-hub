@@ -108,6 +108,9 @@ CONFLICT_RULES = {
     "backend/wb_raccoon.py": [],
     "backend/wb_realm_fallback.py": [],
     "backend/wb_settings.py": [],
+    # v2.9.7 起：上游 API Key 新增 pool_scope 字段，本地保留轮播账号模式字段。
+    "backend/wb_management_http.py": [],
+    "gateway/cmd/wb-gateway/disk_settings_keys.go": [],
 }
 
 # 这些文件的冲突块要保留两边：上游新条目在上，本地条目在下。
@@ -689,6 +692,32 @@ def _merge_catalog_metadata_conflict(ours, theirs):
 
 def _merge_dispatch_conflict(ours, theirs):
     """dispatch.go：上游重写会话亲和注释，本地保留轮播账号名单的拷贝。"""
+    if ("AccountMode" in ours and "RotationAccounts" in ours
+            and "func (k Key) AllowsAccount" in ours
+            and "PoolScope" in theirs and "type Account struct" in theirs):
+        # v2.9.7：上游给 Key/Account 新增 PoolScope；冲突块从 Key 字段开始
+        # （type Key struct { 是块外公共行）。本地 Key 保留 AccountMode /
+        # RotationAccounts 与 AllowsAccount 方法，Account 采用上游新结构。
+        key_end = ours.index("\n}\n") + len("\n}\n")
+        key_block = ours[:key_end]
+        if "PoolScope" not in key_block:
+            anchor = re.search(r'(?m)^\tRealm\s+string\s+`json:"realm"`\n', key_block)
+            if not anchor:
+                raise SystemExit("dispatch.go Key.Realm 锚点已变化，需人工处理")
+            pool_line = '\tPoolScope        string   `json:"pool_scope,omitempty"`\n'
+            key_block = key_block[:anchor.end()] + pool_line + key_block[anchor.end():]
+        allows_start = ours.index("// AllowsAccount reports")
+        account_start = ours.index("type Account struct {", allows_start)
+        # Account 同样以上游新增 PoolScope、本地结构已 gofmt 对齐为准，避免把
+        # 上游未格式化的整块字段对齐带进合并结果。
+        account_block = ours[account_start:]
+        if "PoolScope" not in account_block:
+            anchor = re.search(r'(?m)^\tRealm\s+string\s+`json:"realm"`\n', account_block)
+            if not anchor:
+                raise SystemExit("dispatch.go Account.Realm 锚点已变化，需人工处理")
+            pool_line = '\tPoolScope   string            `json:"pool_scope,omitempty"`\n'
+            account_block = account_block[:anchor.end()] + pool_line + account_block[anchor.end():]
+        return key_block + ours[key_end:account_start] + account_block
     if ("rotation []string" in ours and "slow ...SlowModeConfig" in theirs
             and "pickSlow" in theirs):
         # v2.9.6：上游新增慢速模式并改 pick 为变参；本地保留 rotation 形参。
@@ -768,6 +797,23 @@ def _merge_checkin_state_conflict(ours, theirs):
 
 def _merge_dashboard_conflict(ours, theirs):
     """dashboard.html：上游 rc-v2 总览卡片 + 本地 QuWork 卡片与刷新联动。"""
+    if ("✓ 全部出口合并模型目录" in ours
+            and "✓ 全部出口合并模型目录 · 当前共" in theirs
+            and "QuWork，按模型 ID 去重" in ours):
+        # v2.9.7：上游把总览横幅改成单行省略布局，本地保留标题里的 QuWork。
+        upstream_title = "国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon），按模型 ID 去重。"
+        local_title = "国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon）/ QuWork，按模型 ID 去重。"
+        if upstream_title not in theirs or local_title not in ours:
+            raise SystemExit("dashboard.html 合并目录横幅冲突形状已变化，需人工处理")
+        return theirs.replace(upstream_title, local_title, 1)
+    if ("const realmChoices = realmKeyChoices(row.realm);" in ours
+            and "const scopeVal = row.pool_scope || '';" in theirs):
+        # v2.9.7：上游按 pool_scope 禁用非对话出口选项；本地保留 REALM_META
+        # 驱动的 realmKeyChoices（QuWork 等出口与顺序）。
+        marker = "      const scopeVal = row.pool_scope || '';"
+        if "disabledAttr" not in theirs:
+            raise SystemExit("dashboard.html Key 出口选项冲突形状已变化，需人工处理")
+        return "      const realmChoices = realmKeyChoices(row.realm);\n" + theirs[theirs.index(marker):]
     if ("overview-default-exit-layout" in ours
             and "routingCenterStyles" in theirs):
         # v2.9.6：上游新增路由调度页样式；本地保留总览五出口布局样式。
@@ -1208,7 +1254,7 @@ def _merge_wb_realm_fallback_conflict(ours, theirs):
 
 
 def _merge_wb_settings_conflict(ours, theirs):
-    """v2.9.6：上游新增代理 API/路由顺序导入，本地保留出口登记表导入。"""
+    """v2.9.6/v2.9.7：导入与 API Key 字段并存，本地轮播字段不能丢。"""
     if "import wb_realm_registry" in ours and "import wb_routing_order" in theirs:
         lines = sorted({
             line for line in (ours + "\n" + theirs).splitlines() if line.strip()
@@ -1216,7 +1262,43 @@ def _merge_wb_settings_conflict(ours, theirs):
         if not lines or any(not line.startswith("import ") for line in lines):
             raise SystemExit("wb_settings.py 导入冲突形状已变化，需人工处理")
         return "\n".join(lines) + "\n"
+    ours_lines = [line.strip() for line in ours.splitlines() if line.strip()]
+    theirs_lines = [line.strip() for line in theirs.splitlines() if line.strip()]
+    if (ours_lines == ['"account_mode": _clean_account_mode(entry.get("account_mode")),',
+                       '"rotation_accounts": _clean_account_refs(entry.get("rotation_accounts")),']
+            and theirs_lines == ['"pool_scope": clean_key_pool_scope(entry.get("pool_scope")),']):
+        # v2.9.7：上游新增 pool_scope，本地保留轮播账号字段，两者都留。
+        return theirs + ours
+    if (ours_lines == ['"account_mode": "allow",', '"rotation_accounts": [],']
+            and theirs_lines == ['"pool_scope": "",']):
+        # v2.9.7：旧版默认 Key 也同时补齐上游 pool_scope 与本地轮播字段。
+        return theirs + ours
     raise SystemExit("wb_settings.py 冲突形状已变化，需人工处理")
+
+
+def _merge_wb_management_http_conflict(ours, theirs):
+    """v2.9.7：上游新增 Key 的 pool_scope 字段，本地保留轮播账号模式字段。"""
+    ours_lines = [line.strip() for line in ours.splitlines() if line.strip()]
+    theirs_lines = [line.strip() for line in theirs.splitlines() if line.strip()]
+    if (ours_lines == ['"account_mode": account_mode,',
+                       '"rotation_accounts": rotation_accounts,']
+            and theirs_lines == ['"pool_scope": pool_scope,']):
+        return theirs + ours
+    raise SystemExit("wb_management_http.py 冲突形状已变化，需人工处理")
+
+
+def _merge_disk_settings_keys_conflict(ours, theirs):
+    """v2.9.7：上游新增 pool_scope 元数据白名单，本地保留轮播字段白名单。"""
+    ours_lines = ours.splitlines(keepends=True)
+    theirs_lines = theirs.splitlines(keepends=True)
+    if (len(theirs_lines) == 2 and len(ours_lines) == 3
+            and theirs_lines[0].startswith('\t\tcase "id", "name", "key", "realm", "pool_scope"')
+            and '"account_mode", "rotation_accounts"' in ours_lines[1]
+            and ours_lines[2].strip() == '"created_at", "deleted_at":'):
+        # 上游第一行（含 pool_scope）保留；本地从第二行起的轮播字段与其余
+        # 白名单接在后面，确保两边字段都在且不重复。
+        return theirs_lines[0] + ours_lines[1] + ours_lines[2]
+    raise SystemExit("disk_settings_keys.go 冲突形状已变化，需人工处理")
 
 
 CONFLICT_MERGERS = {
@@ -1241,6 +1323,8 @@ CONFLICT_MERGERS = {
     "backend/wb_raccoon.py": _merge_wb_raccoon_conflict,
     "backend/wb_realm_fallback.py": _merge_wb_realm_fallback_conflict,
     "backend/wb_settings.py": _merge_wb_settings_conflict,
+    "backend/wb_management_http.py": _merge_wb_management_http_conflict,
+    "gateway/cmd/wb-gateway/disk_settings_keys.go": _merge_disk_settings_keys_conflict,
 }
 
 # 上游 v2.8.6 给 CodeArts 加了 providerTiming，并在 timing == nil 时清零 first。
